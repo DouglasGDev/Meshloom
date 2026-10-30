@@ -1,0 +1,28 @@
+# Runtime
+node_modules/
+dist/
+.probe/
+.meshloom/
+*.log
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+userdata/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini

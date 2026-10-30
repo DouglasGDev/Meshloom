@@ -1,0 +1,293 @@
+import { useEffect, useReducer, useState } from 'react'
+import Icon from './components/Icons.jsx'
+import Thread from './components/Thread.jsx'
+import Mirror from './components/Mirror.jsx'
+import Telemetry from './components/Telemetry.jsx'
+import Inspector from './components/Inspector.jsx'
+import Settings from './components/Settings.jsx'
+import { applyEvent, createInitialState, restoreState, sceneView } from './state.js'
+import { fmtInt } from './lib/format.js'
+
+const PHASE = {
+  idle: { label: 'Em espera', tone: 'idle' },
+  thinking: { label: 'Pensando', tone: 'think' },
+  streaming: { label: 'Escrevendo', tone: 'think' },
+  acting: { label: 'Executando', tone: 'act' },
+  stopping: { label: 'Interrompendo', tone: 'stop' },
+}
+
+function reducer(state, action) {
+  if (action.type === 'restore') return restoreState(action.init)
+  if (action.type === 'event') return applyEvent(state, action.event)
+  if (action.type === 'config')
+    return { ...state, config: { ...(state.config || {}), ...action.config } }
+  if (action.type === 'boot-error') return { ...state, booted: true, bootError: action.message }
+  return state
+}
+
+function TopBar({ state, onOpenSettings, onLaunchBlender, onRetryBlender, inspectorOpen, onToggleInspector }) {
+  const phase = PHASE[state.status.phase] || PHASE.idle
+  const scene = sceneView(state)
+  const rev = scene?.rev ?? state.blender?.rev
+  const connected = Boolean(state.blender?.connected)
+
+  return (
+    <header className="topbar">
+      <div className="brand">
+        <span className="brand-mark">
+          <Icon name="mark" size={22} />
+        </span>
+        <span className="brand-copy">
+          <span className="brand-name">Meshloom</span>
+          <span className="brand-sub">live blender loop</span>
+        </span>
+      </div>
+
+      <div className="top-center">
+        <span className={`status-pill ${phase.tone}`}>
+          <span className="status-dot" />
+          <span className="status-label">{phase.label}</span>
+          {state.status.detail && (
+            <span className="status-detail">{state.status.detail}</span>
+          )}
+        </span>
+      </div>
+
+      <div className="top-actions">
+        {connected ? (
+          <span className="chip chip-live" title={state.blender.blender}>
+            <i />
+            Blender {state.blender.blender || 'on'}
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="chip chip-warn"
+            onClick={state.blenderCommand?.ok === false ? onOpenSettings : onLaunchBlender}
+            title={state.blender?.lastError || 'Blender desconectado'}
+          >
+            <i />
+            Blender off
+          </button>
+        )}
+        {!connected && (
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onRetryBlender}
+            title="Tentar reconectar"
+            aria-label="Tentar reconectar"
+          >
+            <Icon name="refresh" size={12} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="chip chip-model"
+          onClick={onOpenSettings}
+          title={`${state.config?.provider || ''} · ${state.config?.baseUrl || ''}`}
+        >
+          {state.config?.model || 'modelo'}
+        </button>
+        <span className="chip chip-rev">rev {fmtInt(rev)}</span>
+        <button
+          type="button"
+          className={`icon-btn ${inspectorOpen ? 'is-on' : ''}`}
+          onClick={onToggleInspector}
+          title="Inspetor"
+          aria-label="Inspetor"
+          aria-pressed={inspectorOpen}
+        >
+          <Icon name="layers" size={14} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onOpenSettings}
+          title="Ajustes"
+          aria-label="Ajustes"
+        >
+          <Icon name="gear" size={14} />
+        </button>
+      </div>
+    </header>
+  )
+}
+
+function Boot({ error }) {
+  return (
+    <div className="boot">
+      <span className="brand-mark">
+        <Icon name="mark" size={34} />
+      </span>
+      <b>Meshloom</b>
+      {error ? <span className="boot-error">{error}</span> : <i className="mini-spinner" />}
+    </div>
+  )
+}
+
+export default function App() {
+  const [state, dispatch] = useReducer(reducer, undefined, createInitialState)
+  const [composer, setComposer] = useState('')
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [lightbox, setLightbox] = useState(null)
+  const [inspectorOpen, setInspectorOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth > 1280
+  )
+
+  useEffect(() => {
+    if (!window.meshloom) {
+      dispatch({ type: 'boot-error', message: 'Ponte do runtime ausente.' })
+      return undefined
+    }
+    const unsubscribe = window.meshloom.onEvent((event) =>
+      dispatch({ type: 'event', event })
+    )
+    window.meshloom
+      .init()
+      .then((init) => dispatch({ type: 'restore', init }))
+      .catch((error) =>
+        dispatch({ type: 'boot-error', message: String(error?.message || error) })
+      )
+    return unsubscribe
+  }, [])
+
+  useEffect(() => {
+    if (!lightbox) return undefined
+    const onKey = (event) => {
+      if (event.key === 'Escape') setLightbox(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [lightbox])
+
+  const reportLocal = (scope, message, hint = '') => {
+    dispatch({
+      type: 'event',
+      event: { type: 'error', ts: Date.now(), data: { scope, message, hint } },
+    })
+  }
+
+  const send = async (text) => {
+    setComposer('')
+    try {
+      const result = await window.meshloom.send(text)
+      if (!result?.ok) reportLocal('agent', result?.error || 'Falha ao enviar.')
+    } catch (error) {
+      reportLocal('agent', String(error?.message || error))
+    }
+  }
+
+  const stop = () => {
+    window.meshloom.stop().catch(() => {})
+  }
+
+  const newSession = async () => {
+    try {
+      const result = await window.meshloom.newSession()
+      if (!result?.ok) {
+        reportLocal('sessão', result?.error || 'Não foi possível criar a sessão.', 'Aguarde a tool atual terminar.')
+        return
+      }
+      setComposer('')
+    } catch (error) {
+      reportLocal('sessão', String(error?.message || error))
+    }
+  }
+
+  const launchBlender = async () => {
+    try {
+      const result = await window.meshloom.launchBlender()
+      if (!result?.ok) {
+        setSettingsOpen(true)
+        reportLocal('blender', result?.error || 'Falha ao abrir o Blender.')
+      }
+    } catch (error) {
+      setSettingsOpen(true)
+      reportLocal('blender', String(error?.message || error))
+    }
+  }
+
+  const retryBlender = () => {
+    window.meshloom.retryBlender().catch(() => {})
+  }
+
+  if (!state.booted) return <Boot error={state.bootError} />
+
+  return (
+    <div className={`app ${inspectorOpen ? 'inspector-open' : 'inspector-closed'}`}>
+      <TopBar
+        state={state}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onLaunchBlender={launchBlender}
+        onRetryBlender={retryBlender}
+        inspectorOpen={inspectorOpen}
+        onToggleInspector={() => setInspectorOpen((open) => !open)}
+      />
+
+      {state.bootError && <div className="boot-banner">{state.bootError}</div>}
+
+      {inspectorOpen && (
+        <div
+          className="inspector-scrim"
+          role="presentation"
+          onClick={() => setInspectorOpen(false)}
+        />
+      )}
+
+      <main className="workspace">
+        <Thread
+          state={state}
+          composer={composer}
+          onComposerChange={setComposer}
+          onSend={send}
+          onStop={stop}
+          onSuggestion={setComposer}
+          onNewSession={newSession}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onOpenArtifact={setLightbox}
+        />
+        <section className="stage">
+          <Mirror
+            state={state}
+            onRetry={retryBlender}
+            onLaunch={launchBlender}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+          <Telemetry state={state} />
+        </section>
+        <Inspector state={state} onClose={() => setInspectorOpen(false)} />
+      </main>
+
+      <Settings
+        open={settingsOpen}
+        config={state.config}
+        onClose={() => setSettingsOpen(false)}
+        onSaved={(config) => dispatch({ type: 'config', config })}
+      />
+
+      {lightbox && (
+        <div
+          className="lightbox"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setLightbox(null)
+          }}
+        >
+          <figure>
+            <img src={lightbox.src} alt={lightbox.label} />
+            <figcaption>
+              <span>
+                {lightbox.label}
+                {lightbox.caption ? ' · ' + lightbox.caption : ''}
+              </span>
+              <button type="button" onClick={() => setLightbox(null)}>
+                Fechar
+              </button>
+            </figcaption>
+          </figure>
+        </div>
+      )}
+    </div>
+  )
+}

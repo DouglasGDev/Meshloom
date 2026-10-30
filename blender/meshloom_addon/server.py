@@ -1,0 +1,668 @@
+import json
+import os
+import queue
+import secrets
+import select
+import socketserver
+import struct
+import threading
+import time
+import traceback
+
+import bpy
+
+from . import capture, scene, tools
+
+MAGIC = b"MSHR"
+PROTOCOL = 1
+FRAME_HEADER = struct.Struct("<4sHHII")
+QUEUE_LIMIT = 32
+DRAIN_INTERVAL = 0.008
+MIRROR_INTERVAL = 1.0 / 12.0
+DEFAULT_TIMEOUT_MS = 30000
+MAX_LINE = 4 * 1024 * 1024
+
+STATE_DIR = os.environ.get("MESHLOOM_STATE_DIR") or os.path.join(
+    os.path.expanduser("~"), ".meshloom"
+)
+LOG_PATH = os.path.join(STATE_DIR, "addon.log")
+DISCOVERY_PATH = os.path.join(STATE_DIR, "discovery.json")
+
+
+def log(message):
+    line = time.strftime("%H:%M:%S") + " " + message
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > 2 * 1024 * 1024:
+            os.replace(LOG_PATH, LOG_PATH + ".old")
+        with open(LOG_PATH, "a", encoding="utf-8") as fh:
+            fh.write(line + "\n")
+    except OSError:
+        pass
+    print("[meshloom] " + message)
+
+
+def write_json_atomic(path, payload):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=2)
+    os.replace(tmp, path)
+
+
+class PendingCall:
+    def __init__(self, call_id, tool, args, timeout_ms):
+        self.id = call_id
+        self.tool = tool
+        self.args = args
+        self.timeout_ms = timeout_ms
+        self.created = time.monotonic()
+        self.done = threading.Event()
+        self.result = None
+        self.cancelled = False
+
+    def cancel(self):
+        self.cancelled = True
+
+
+class ClientLink:
+    def __init__(self, sock, kind):
+        self.sock = sock
+        self.kind = kind
+        self.lock = threading.Lock()
+        self.alive = True
+
+    def send_json(self, payload):
+        data = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+        with self.lock:
+            if not self.alive:
+                return False
+            try:
+                self.sock.sendall(data)
+                return True
+            except OSError:
+                self.alive = False
+                return False
+
+    def close(self):
+        with self.lock:
+            self.alive = False
+            try:
+                self.sock.close()
+            except OSError:
+                pass
+
+
+class MirrorLink:
+    """Visual channel with latest-wins frames drained by its own thread.
+
+    The main thread only queues a frame; a partial TCP write can never wedge
+    the stream, and stale frames are replaced instead of piling up.
+    """
+
+    def __init__(self, sock):
+        self.sock = sock
+        self.lock = threading.Lock()
+        self.wake = threading.Condition(self.lock)
+        self.frame = None
+        self.alive = True
+        self.sent = 0
+        self.dropped = 0
+        self.thread = threading.Thread(target=self._flush, daemon=True)
+        self.thread.start()
+
+    def push_frame(self, data):
+        with self.lock:
+            if not self.alive:
+                return False
+            if self.frame is not None:
+                self.dropped += 1
+            self.frame = data
+            self.wake.notify()
+            return True
+
+    def _flush(self):
+        while True:
+            with self.lock:
+                while self.alive and self.frame is None:
+                    self.wake.wait(0.5)
+                if not self.alive:
+                    return
+                data = self.frame
+                self.frame = None
+            view = memoryview(data)
+            while len(view):
+                try:
+                    written = self.sock.send(view)
+                except BlockingIOError:
+                    with self.lock:
+                        if not self.alive:
+                            return
+                    time.sleep(0.004)
+                    continue
+                except OSError:
+                    self.close()
+                    return
+                if written <= 0:
+                    time.sleep(0.004)
+                    continue
+                view = view[written:]
+            with self.lock:
+                self.sent += 1
+
+    def close(self):
+        with self.lock:
+            self.alive = False
+            self.frame = None
+            self.wake.notify()
+        try:
+            self.sock.close()
+        except OSError:
+            pass
+
+
+class MeshloomServer:
+    def __init__(self):
+        self.token = secrets.token_hex(20)
+        self.started_at = time.time()
+        self.queue = queue.Queue(maxsize=QUEUE_LIMIT)
+        self.events = queue.Queue()
+        self.controllers = set()
+        self.controllers_lock = threading.Lock()
+        self.mirror = None
+        self.mirror_lock = threading.Lock()
+        self.plan = {"items": []}
+        self.stats = {"frames": 0, "fps": 0.0, "last_tick": time.time(), "frame_ms": 0.0}
+        self.seq = 0
+        self.main_thread = None
+        self.control_server = None
+        self.visual_server = None
+        self.stop_event = threading.Event()
+        self.discovery_written = False
+
+    # -- lifecycle ---------------------------------------------------------
+
+    def start(self):
+        self.main_thread = threading.get_ident()
+        outer = self
+
+        class ControlHandler(socketserver.StreamRequestHandler):
+            def handle(self):
+                outer._handle_control(self)
+
+        class VisualHandler(socketserver.StreamRequestHandler):
+            def handle(self):
+                outer._handle_visual(self)
+
+        self.control_server = socketserver.ThreadingTCPServer(
+            ("127.0.0.1", 0), ControlHandler
+        )
+        self.visual_server = socketserver.ThreadingTCPServer(
+            ("127.0.0.1", 0), VisualHandler
+        )
+        for srv in (self.control_server, self.visual_server):
+            srv.daemon_threads = True
+            srv.allow_reuse_address = True
+        t1 = threading.Thread(target=self.control_server.serve_forever, daemon=True)
+        t2 = threading.Thread(target=self.visual_server.serve_forever, daemon=True)
+        t3 = threading.Thread(target=self._broadcaster, daemon=True)
+        t1.start()
+        t2.start()
+        t3.start()
+        bpy.app.timers.register(self._drain, first_interval=0.01, persistent=True)
+        bpy.app.timers.register(self._mirror_tick, first_interval=MIRROR_INTERVAL, persistent=True)
+        bpy.app.timers.register(self._stats_tick, first_interval=2.0, persistent=True)
+        self._write_discovery()
+        log(
+            f"servidor ativo control={self._port(self.control_server)} "
+            f"visual={self._port(self.visual_server)} blender={bpy.app.version_string}"
+        )
+
+    def stop(self):
+        self.stop_event.set()
+        log("encerrando servidor")
+        self.events.put(None)
+        for fn in (self._drain, self._mirror_tick, self._stats_tick):
+            try:
+                if bpy.app.timers.is_registered(fn):
+                    bpy.app.timers.unregister(fn)
+            except Exception:
+                pass
+        for srv in (self.control_server, self.visual_server):
+            if srv is not None:
+                try:
+                    srv.shutdown()
+                    srv.server_close()
+                except Exception:
+                    pass
+        with self.controllers_lock:
+            for link in list(self.controllers):
+                link.close()
+            self.controllers.clear()
+        with self.mirror_lock:
+            if self.mirror is not None:
+                self.mirror.close()
+                self.mirror = None
+        try:
+            if os.path.exists(DISCOVERY_PATH):
+                with open(DISCOVERY_PATH, "r", encoding="utf-8") as fh:
+                    data = json.load(fh)
+                if data.get("pid") == os.getpid():
+                    os.remove(DISCOVERY_PATH)
+        except Exception:
+            pass
+        try:
+            capture.shutdown()
+        except Exception:
+            pass
+
+    def _port(self, server):
+        return server.server_address[1] if server else 0
+
+    def _write_discovery(self):
+        payload = {
+            "schema": PROTOCOL,
+            "addon": "meshloom",
+            "pid": os.getpid(),
+            "started_at": self.started_at,
+            "blender": bpy.app.version_string,
+            "protocol": PROTOCOL,
+            "control_port": self._port(self.control_server),
+            "visual_port": self._port(self.visual_server),
+            "token": self.token,
+            "scene": bpy.context.scene.name if bpy.context.scene else "",
+            "rev": scene.rev(),
+        }
+        write_json_atomic(DISCOVERY_PATH, payload)
+        self.discovery_written = True
+
+    # -- handshake ---------------------------------------------------------
+
+    def _read_line(self, handler, timeout=10.0):
+        handler.request.settimeout(timeout)
+        raw = handler.rfile.readline(MAX_LINE)
+        if not raw:
+            return None
+        try:
+            return json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            return None
+
+    def _authorize(self, handler, hello, kind):
+        if not isinstance(hello, dict) or hello.get("type") != "hello":
+            self._reject(handler, "HELLO_REQUIRED", "Primeira mensagem deve ser hello.")
+            return None
+        token = hello.get("token", "")
+        if not isinstance(token, str) or not secrets.compare_digest(token, self.token):
+            self._reject(handler, "UNAUTHORIZED", "Token inválido.")
+            return None
+        client_kind = hello.get("client", "controller")
+        if client_kind != kind:
+            self._reject(handler, "WRONG_CLIENT", f"Esperado cliente {kind}.")
+            return None
+        return hello
+
+    def _reject(self, handler, code, message):
+        try:
+            handler.request.sendall(
+                (json.dumps({"type": "error", "code": code, "message": message}) + "\n").encode(
+                    "utf-8"
+                )
+            )
+        except OSError:
+            pass
+        log(f"handshake rejeitado: {code} {message}")
+
+    # -- control channel ---------------------------------------------------
+
+    def _handle_control(self, handler):
+        sock = handler.request
+        hello = self._read_line(handler)
+        if not self._authorize(handler, hello, "controller"):
+            return
+        link = ClientLink(sock, "controller")
+        with self.controllers_lock:
+            self.controllers.add(link)
+        link.send_json(
+            {
+                "type": "welcome",
+                "protocol": PROTOCOL,
+                "scene": bpy.context.scene.name if bpy.context.scene else "",
+                "rev": scene.rev(),
+                "blender": bpy.app.version_string,
+                "units": "METERS",
+                "pid": os.getpid(),
+                "tools": tools.tool_names(),
+            }
+        )
+        pending_for_link = set()
+        try:
+            sock.settimeout(None)
+            while not self.stop_event.is_set():
+                raw = handler.rfile.readline(MAX_LINE)
+                if not raw:
+                    break
+                try:
+                    message = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    link.send_json({"type": "error", "code": "BAD_JSON", "message": "JSON inválido."})
+                    continue
+                mtype = message.get("type")
+                if mtype == "ping":
+                    link.send_json({"type": "pong", "t": time.time()})
+                    continue
+                if mtype == "cancel":
+                    call_id = message.get("id")
+                    with self.queue.mutex:
+                        for item in self.queue.queue:
+                            if item.id == call_id:
+                                item.cancel()
+                    link.send_json({"type": "cancelled", "id": call_id})
+                    continue
+                if mtype != "call":
+                    link.send_json(
+                        {"type": "error", "code": "INVALID_PARAM", "message": f"Tipo desconhecido: {mtype}"}
+                    )
+                    continue
+                call = self._new_call(message)
+                if call is None:
+                    link.send_json(
+                        {
+                            "type": "result",
+                            "id": message.get("id"),
+                            "ok": False,
+                            "sceneRev": scene.rev(),
+                            "error": {
+                                "code": "INVALID_PARAM",
+                                "message": "id e tool são obrigatórios.",
+                                "hint": "Envie {type:call,id,tool,args}.",
+                            },
+                        }
+                    )
+                    continue
+                try:
+                    self.queue.put(call, timeout=0.5)
+                except queue.Full:
+                    link.send_json(
+                        {
+                            "type": "result",
+                            "id": call.id,
+                            "ok": False,
+                            "sceneRev": scene.rev(),
+                            "error": {
+                                "code": "BLENDER_BUSY",
+                                "message": "Fila de tools cheia.",
+                                "hint": "Aguarde a chamada atual terminar.",
+                            },
+                        }
+                    )
+                    continue
+                pending_for_link.add(call)
+                finished = call.done.wait(timeout=call.timeout_ms / 1000.0)
+                pending_for_link.discard(call)
+                if not finished:
+                    call.cancel()
+                    link.send_json(
+                        {
+                            "type": "result",
+                            "id": call.id,
+                            "ok": False,
+                            "sceneRev": scene.rev(),
+                            "error": {
+                                "code": "TIMEOUT",
+                                "message": f"Tool {call.tool} excedeu {call.timeout_ms} ms.",
+                                "hint": "Reduza o escopo ou divida a chamada.",
+                            },
+                        }
+                    )
+                    continue
+                link.send_json(call.result)
+        except (ConnectionError, OSError):
+            pass
+        finally:
+            for call in pending_for_link:
+                call.cancel()
+            with self.controllers_lock:
+                self.controllers.discard(link)
+            link.close()
+
+    def _new_call(self, message):
+        call_id = message.get("id")
+        tool = message.get("tool")
+        if not isinstance(call_id, str) or not isinstance(tool, str):
+            return None
+        args = message.get("args", {})
+        if not isinstance(args, dict):
+            return None
+        timeout_ms = message.get("timeoutMs", DEFAULT_TIMEOUT_MS)
+        if not isinstance(timeout_ms, (int, float)) or isinstance(timeout_ms, bool):
+            timeout_ms = DEFAULT_TIMEOUT_MS
+        timeout_ms = max(100, min(120000, int(timeout_ms)))
+        return PendingCall(call_id, tool, args, timeout_ms)
+
+    def _broadcast(self, payload):
+        try:
+            self.events.put_nowait(payload)
+        except queue.Full:
+            pass
+
+    def _broadcaster(self):
+        while not self.stop_event.is_set():
+            try:
+                payload = self.events.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if payload is None:
+                break
+            with self.controllers_lock:
+                links = list(self.controllers)
+            for link in links:
+                link.send_json(payload)
+
+    # -- main thread queue -------------------------------------------------
+
+    def _drain(self):
+        if self.stop_event.is_set():
+            return None
+        try:
+            if threading.get_ident() != self.main_thread:
+                log("AVISO: timer fora da main thread; abortando drain")
+                return DRAIN_INTERVAL
+            deadline = time.perf_counter() + 0.012
+            while time.perf_counter() < deadline:
+                try:
+                    call = self.queue.get_nowait()
+                except queue.Empty:
+                    break
+                if call.cancelled:
+                    continue
+                call.result = self._execute(call)
+                call.done.set()
+        except Exception:
+            log("erro no drain:\n" + traceback.format_exc())
+        return DRAIN_INTERVAL
+
+    def _execute(self, call):
+        started = time.perf_counter()
+        result = {
+            "type": "result",
+            "id": call.id,
+            "tool": call.tool,
+            "sceneRev": scene.rev(),
+        }
+        try:
+            handler = tools.HANDLERS.get(call.tool)
+            if handler is None:
+                raise tools.ToolError(
+                    "UNSUPPORTED",
+                    f"Tool desconhecida: {call.tool}.",
+                    "Use apenas: "
+                    + ", ".join(sorted(tools.HANDLERS))
+                    + ". Para massa, chame add_rigid_body no MESMO objeto com type ACTIVE e mass.",
+                )
+            if call.tool in tools.MUTATING:
+                try:
+                    bpy.ops.ed.undo_push(message=f"Meshloom: {call.tool}")
+                except Exception:
+                    log("undo_push falhou:\n" + traceback.format_exc())
+            payload = handler(call.args)
+            result.update(
+                {
+                    "ok": True,
+                    "sceneRev": scene.rev(),
+                    "ms": round((time.perf_counter() - started) * 1000.0, 1),
+                    "summary": payload.get("summary", ""),
+                    "changed": payload.get("changed", {}),
+                    "warnings": payload.get("warnings", []),
+                    "data": payload.get("data", {}),
+                }
+            )
+            if call.tool == "update_plan":
+                items = payload.get("data", {}).get("items", [])
+                self.plan = {"items": items}
+                self._broadcast(
+                    {"type": "event", "event": "plan.updated", "data": {"items": items}}
+                )
+            if call.tool == "capture_viewport":
+                self._broadcast(
+                    {
+                        "type": "event",
+                        "event": "artifact.created",
+                        "toolCallId": call.id,
+                        "data": payload.get("data", {}),
+                    }
+                )
+            if result["changed"].get("added") or result["changed"].get("modified") or result["changed"].get("removed"):
+                self._broadcast(
+                    {
+                        "type": "event",
+                        "event": "scene.diff",
+                        "toolCallId": call.id,
+                        "sceneRev": result["sceneRev"],
+                        "data": result["changed"],
+                    }
+                )
+            log(
+                f"{call.tool} ok {result['ms']}ms rev={result['sceneRev']} "
+                f"{result['summary'][:120]}"
+            )
+        except tools.ToolError as exc:
+            result.update(
+                {
+                    "ok": False,
+                    "ms": round((time.perf_counter() - started) * 1000.0, 1),
+                    "error": {"code": exc.code, "message": exc.message, "hint": exc.hint},
+                    "sceneRev": scene.rev(),
+                }
+            )
+            log(f"{call.tool} erro {exc.code}: {exc.message}")
+        except Exception as exc:
+            result.update(
+                {
+                    "ok": False,
+                    "ms": round((time.perf_counter() - started) * 1000.0, 1),
+                    "error": {
+                        "code": "UNSUPPORTED",
+                        "message": f"{type(exc).__name__}: {exc}",
+                        "hint": "Veja o log do addon em ~/.meshloom/addon.log.",
+                    },
+                    "sceneRev": scene.rev(),
+                }
+            )
+            log("erro inesperado:\n" + traceback.format_exc())
+        return result
+
+    # -- visual channel ----------------------------------------------------
+
+    def _handle_visual(self, handler):
+        hello = self._read_line(handler)
+        if not self._authorize(handler, hello, "mirror"):
+            return
+        sock = handler.request
+        ready = (
+            json.dumps(
+                {
+                    "type": "mirror.ready",
+                    "width": capture.MIRROR_WIDTH,
+                    "height": capture.MIRROR_HEIGHT,
+                    "fps": round(1.0 / MIRROR_INTERVAL, 1),
+                    "format": "rgba",
+                }
+            )
+            + "\n"
+        ).encode("utf-8")
+        try:
+            sock.sendall(ready)
+        except OSError:
+            return
+        sock.setblocking(False)
+        link = MirrorLink(sock)
+        with self.mirror_lock:
+            if self.mirror is not None:
+                self.mirror.close()
+            self.mirror = link
+        try:
+            while not self.stop_event.is_set() and link.alive:
+                readable, _, _ = select.select([sock], [], [], 0.5)
+                if not readable:
+                    continue
+                try:
+                    data = sock.recv(4096)
+                except BlockingIOError:
+                    continue
+                if not data:
+                    break
+        except OSError:
+            pass
+        finally:
+            with self.mirror_lock:
+                if self.mirror is link:
+                    self.mirror = None
+            link.close()
+
+    def _mirror_tick(self):
+        if self.stop_event.is_set():
+            return None
+        with self.mirror_lock:
+            link = self.mirror
+        if link is None or not link.alive:
+            return MIRROR_INTERVAL
+        try:
+            frame, ms = capture.capture()
+        except Exception:
+            log("captura falhou:\n" + traceback.format_exc())
+            return MIRROR_INTERVAL
+        self.seq = (self.seq + 1) & 0xFFFFFFFF
+        header = FRAME_HEADER.pack(
+            MAGIC, capture.MIRROR_WIDTH, capture.MIRROR_HEIGHT, self.seq, len(frame)
+        )
+        link.push_frame(header + frame)
+        self.stats["frames"] += 1
+        self.stats["frame_ms"] = ms
+        return MIRROR_INTERVAL
+
+    def _stats_tick(self):
+        if self.stop_event.is_set():
+            return None
+        now = time.time()
+        elapsed = max(1e-6, now - self.stats["last_tick"])
+        fps = self.stats["frames"] / elapsed
+        self.stats["fps"] = round(fps, 1)
+        self.stats["frames"] = 0
+        self.stats["last_tick"] = now
+        with self.mirror_lock:
+            has_mirror = self.mirror is not None
+        self._broadcast(
+            {
+                "type": "event",
+                "event": "stats",
+                "data": {
+                    "mirror_fps": self.stats["fps"],
+                    "capture_ms": self.stats["frame_ms"],
+                    "mirror": has_mirror,
+                    "rev": scene.rev(),
+                    "objects": len(scene.meshloom_objects()),
+                },
+            }
+        )
+        return 2.0

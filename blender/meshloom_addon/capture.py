@@ -1,0 +1,216 @@
+import os
+import struct
+import time
+import zlib
+
+import bpy
+import gpu
+
+from . import scene as scene_mod
+
+MIRROR_WIDTH = 640
+MIRROR_HEIGHT = 360
+
+_cache = {"key": None, "offscreen": None}
+_last_stats = {"ms": 0.0, "at": 0.0}
+
+
+def _get_offscreen(width, height):
+    key = (width, height)
+    if _cache["key"] == key and _cache["offscreen"] is not None:
+        return _cache["offscreen"]
+    if _cache["offscreen"] is not None:
+        _cache["offscreen"].free()
+    _cache["offscreen"] = gpu.types.GPUOffScreen(width, height)
+    _cache["key"] = key
+    return _cache["offscreen"]
+
+
+def _draw_into(offscreen, space, region):
+    view = space.region_3d
+    with offscreen.bind():
+        offscreen.draw_view3d(
+            bpy.context.scene,
+            bpy.context.view_layer,
+            space,
+            region,
+            view.view_matrix,
+            view.window_matrix,
+            do_color_management=True,
+            draw_background=True,
+        )
+        data = bytes(offscreen.texture_color.read())
+    return data
+
+
+def _flip_rows(data, width, height):
+    stride = width * 4
+    return b"".join(
+        data[y * stride : (y + 1) * stride] for y in range(height - 1, -1, -1)
+    )
+
+
+def capture(width=MIRROR_WIDTH, height=MIRROR_HEIGHT):
+    """Return (rgba_top_down, elapsed_ms). Must run on the main thread."""
+    _, _, space, region = scene_mod.find_view3d()
+    if space is None or region is None:
+        raise RuntimeError("Nenhuma área 3D encontrada na janela do Blender.")
+    t0 = time.perf_counter()
+    offscreen = _get_offscreen(width, height)
+    raw = _draw_into(offscreen, space, region)
+    ms = (time.perf_counter() - t0) * 1000.0
+    if len(raw) != width * height * 4:
+        raise RuntimeError(
+            f"Buffer inesperado: {len(raw)} bytes para {width}x{height}"
+        )
+    _last_stats["ms"] = ms
+    _last_stats["at"] = time.time()
+    return _flip_rows(raw, width, height), ms
+
+
+def last_capture_ms():
+    return round(_last_stats["ms"], 2)
+
+
+def shutdown():
+    if _cache["offscreen"] is not None:
+        try:
+            _cache["offscreen"].free()
+        except Exception:
+            pass
+    _cache["offscreen"] = None
+    _cache["key"] = None
+
+
+def png_bytes(width, height, rgba):
+    stride = width * 4
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgba[y * stride : (y + 1) * stride])
+
+    def chunk(tag, payload):
+        body = tag + payload
+        return struct.pack(">I", len(payload)) + body + struct.pack(
+            ">I", zlib.crc32(body) & 0xFFFFFFFF
+        )
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(bytes(raw), 6))
+        + chunk(b"IEND", b"")
+    )
+
+
+def capture_dir():
+    state = os.environ.get("MESHLOOM_STATE_DIR") or os.path.join(
+        os.path.expanduser("~"), ".meshloom"
+    )
+    base = os.path.join(state, "captures")
+    os.makedirs(base, exist_ok=True)
+    return base
+
+
+def capture_to_png(width_px=768, view="current"):
+    _, _, space, region = scene_mod.find_view3d()
+    if space is None or region is None:
+        raise RuntimeError("Nenhuma área 3D encontrada na janela do Blender.")
+    width_px = max(320, min(1280, int(width_px)))
+    aspect = region.height / max(1, region.width)
+    height = max(180, min(1280, int(round(width_px * aspect))))
+    if view != "current":
+        fit = _set_view(space, view, region)
+        try:
+            bpy.ops.wm.redraw_timer(type="DRAW_WIN", iterations=1)
+        except Exception:
+            pass
+    else:
+        fit = None
+    rgba, ms = capture(width_px, height)
+    name = f"viewport_{int(time.time() * 1000)}.png"
+    path = os.path.join(capture_dir(), name)
+    data = png_bytes(width_px, height, rgba)
+    with open(path, "wb") as fh:
+        fh.write(data)
+    return {
+        "path": path,
+        "width": width_px,
+        "height": height,
+        "bytes": len(data),
+        "ms": round(ms, 1),
+        "fit": fit,
+    }
+
+
+_VIEWS = {
+    "front": ((90.0, 0.0, 0.0), (0.0, -3.0, 0.0)),
+    "back": ((90.0, 0.0, 180.0), (0.0, 3.0, 0.0)),
+    "left": ((90.0, 0.0, -90.0), (3.0, 0.0, 0.0)),
+    "right": ((90.0, 0.0, 90.0), (-3.0, 0.0, 0.0)),
+    "top": ((0.0, 0.0, 0.0), (0.0, 0.0, 3.0)),
+    "iso": ((65.0, 0.0, 32.0), (0.0, -3.0, 0.0)),
+}
+
+
+def _collection_bounds():
+    from mathutils import Vector
+
+    mins = [float("inf")] * 3
+    maxs = [float("-inf")] * 3
+    for obj in scene_mod.meshloom_objects():
+        if obj.type != "MESH" or obj.hide_viewport:
+            continue
+        for corner in obj.bound_box:
+            world = obj.matrix_world @ Vector(corner)
+            for axis in range(3):
+                mins[axis] = min(mins[axis], world[axis])
+                maxs[axis] = max(maxs[axis], world[axis])
+    if mins[0] == float("inf"):
+        return None, None
+    center = [(mins[axis] + maxs[axis]) * 0.5 for axis in range(3)]
+    half = [(maxs[axis] - mins[axis]) * 0.5 for axis in range(3)]
+    return center, half
+
+
+def _set_view(space, view, region=None):
+    spec = _VIEWS.get(view)
+    region_3d = space.region_3d
+    if spec is None or region_3d is None:
+        return
+    import math
+
+    from mathutils import Euler, Vector
+
+    rot, offset = spec
+    region_3d.view_perspective = "PERSP" if view == "iso" else "ORTHO"
+    rotation = Euler(
+        (math.radians(rot[0]), math.radians(rot[1]), math.radians(rot[2])), "XYZ"
+    ).to_quaternion()
+    region_3d.view_rotation = rotation
+    center, half = _collection_bounds()
+    if center is None:
+        region_3d.view_location = (0.0, 0.0, 1.0)
+        region_3d.view_distance = 12.0
+        return {"fallback": True, "distance": 12.0}
+    region_3d.view_location = tuple(center)
+    lens = float(getattr(space, "lens", 50.0) or 50.0)
+    tan_h = 18.0 / max(1.0, lens)
+    aspect = (region.height / max(1, region.width)) if region is not None else 0.58
+    tan_v = max(0.05, tan_h * aspect)
+    right = rotation @ Vector((1.0, 0.0, 0.0))
+    up = rotation @ Vector((0.0, 1.0, 0.0))
+    extent_x = sum(abs(right[i]) * half[i] for i in range(3))
+    extent_y = sum(abs(up[i]) * half[i] for i in range(3))
+    needed = max(extent_x / tan_h, extent_y / tan_v)
+    distance = max(0.8, needed * 1.35)
+    region_3d.view_distance = distance
+    return {
+        "lens": round(lens, 1),
+        "aspect": round(aspect, 3),
+        "distance": round(distance, 2),
+        "applied": round(float(region_3d.view_distance), 2),
+        "center": [round(value, 2) for value in center],
+        "half": [round(value, 2) for value in half],
+    }

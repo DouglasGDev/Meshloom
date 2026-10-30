@@ -1,0 +1,242 @@
+import os
+import sys
+import tempfile
+
+import bpy
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+from meshloom_addon import tools
+
+failures = []
+
+
+def check(label, condition, detail=""):
+    print(("PASS" if condition else "FAIL"), label, detail)
+    if not condition:
+        failures.append(label)
+
+
+def expect_error(label, code, fn, args):
+    try:
+        fn(args)
+    except tools.ToolError as err:
+        check(label, err.code == code, f"{err.code}: {err.message}")
+    else:
+        check(label, False, "nenhum erro")
+
+
+print("branch:", bpy.app.version_string)
+
+tools.tool_add_primitive(
+    {
+        "type": "cube",
+        "name": "SN_MatTest_Base",
+        "dimensions_m": [0.5, 0.5, 0.5],
+        "location_m": [0, 0, 0.25],
+    }
+)
+
+fabric = tools.tool_create_material(
+    {
+        "name": "SN_Mat_Tecido",
+        "base_color": "#3A6EA5",
+        "preset": "fabric",
+        "roughness": 0.88,
+    }
+)
+print("fabric:", fabric["summary"])
+check("fabric texture noise", fabric["data"]["texture"] == "noise", fabric["data"]["texture"])
+check("fabric color", fabric["data"]["base_color"] == "#3A6EA5", fabric["data"]["base_color"])
+mat = bpy.data.materials.get("SN_Mat_Tecido")
+check("fabric principled", mat is not None and mat.use_nodes)
+check(
+    "fabric bump node",
+    mat is not None and any(node.type == "BUMP" for node in mat.node_tree.nodes),
+)
+
+assign = tools.tool_assign_material(
+    {"object": "SN_MatTest_Base", "material": "SN_Mat_Tecido"}
+)
+print("assign:", assign["summary"])
+cube = bpy.data.objects["SN_MatTest_Base"]
+check("material slot", [slot.material.name for slot in cube.material_slots] == ["SN_Mat_Tecido"])
+check("all faces assigned", all(poly.material_index == 0 for poly in cube.data.polygons))
+
+wood = tools.tool_create_material(
+    {
+        "name": "SN_Mat_Madeira_Teste",
+        "base_color": "#8B5A2B",
+        "preset": "wood",
+        "texture": "wave",
+        "texture_scale": 5,
+        "bump_strength": 0.2,
+    }
+)
+print("wood:", wood["summary"])
+check("wood texture wave", wood["data"]["texture"] == "wave", wood["data"]["texture"])
+check(
+    "wood mix node",
+    any(
+        node.type in {"MIX_RGB", "MIX"}
+        for node in bpy.data.materials["SN_Mat_Madeira_Teste"].node_tree.nodes
+    ),
+)
+
+top = tools.tool_assign_material(
+    {
+        "object": "SN_MatTest_Base",
+        "material": "SN_Mat_Madeira_Teste",
+        "faces": {"normal": [0, 0, 1], "tolerance_deg": 5},
+    }
+)
+print("top:", top["summary"])
+check("top face count", top["data"]["faces_assigned"] == 1, top["data"]["faces_assigned"])
+check("two slots", len(cube.material_slots) == 2, len(cube.material_slots))
+top_index = next(
+    poly.material_index for poly in cube.data.polygons if poly.normal.z > 0.9
+)
+check("top face material index", top_index == 1, top_index)
+per_face = [slot.material.name for slot in cube.material_slots]
+check("cube slots names", per_face == ["SN_Mat_Tecido", "SN_Mat_Madeira_Teste"], per_face)
+
+digest = tools.tool_scene_digest({"include": ["objects", "materials"]})
+details = {item["name"]: item for item in digest["data"]["material_details"]}
+check("digest has materials", set(details) == {"SN_Mat_Tecido", "SN_Mat_Madeira_Teste"}, sorted(details))
+check(
+    "digest material users",
+    details["SN_Mat_Tecido"]["users"] == 1,
+    details["SN_Mat_Tecido"]["users"],
+)
+object_entry = next(
+    item for item in digest["data"]["objects"] if item["name"] == "SN_MatTest_Base"
+)
+check(
+    "digest object materials",
+    object_entry["materials"] == ["SN_Mat_Tecido", "SN_Mat_Madeira_Teste"],
+    object_entry["materials"],
+)
+
+uv = tools.tool_uv_unwrap({"object": "SN_MatTest_Base", "mode": "smart", "margin": 0.02})
+print("uv:", uv["summary"])
+check("uv layer", len(cube.data.uv_layers) == 1, len(cube.data.uv_layers))
+check("uv data", uv["data"]["uv_layers"] == [cube.data.uv_layers[0].name], uv["data"]["uv_layers"])
+
+image_path = os.path.join(tempfile.gettempdir(), "meshloom_test_texture.png")
+image = bpy.data.images.new("MeshloomTestTexture", 8, 8)
+image.pixels = [0.8, 0.3, 0.2, 1.0] * (8 * 8)
+image.filepath_raw = image_path
+image.file_format = "PNG"
+image.save()
+image_material = tools.tool_create_material(
+    {
+        "name": "SN_Mat_Imagem_Teste",
+        "base_color": "#FFFFFF",
+        "preset": "custom",
+        "texture": "image",
+        "image_path": image_path,
+    }
+)
+print("image:", image_material["summary"])
+check("image texture", image_material["data"]["texture"] == "image", image_material["data"])
+check("image stored", image_material["data"].get("image") == "meshloom_test_texture.png", image_material["data"].get("image"))
+loaded = bpy.data.materials["SN_Mat_Imagem_Teste"].node_tree.nodes
+check("image node", any(node.type == "TEX_IMAGE" and node.image for node in loaded))
+
+expect_error(
+    "invalid material name",
+    "INVALID_PARAM",
+    tools.tool_create_material,
+    {"name": "Madeira", "base_color": "#FFFFFF"},
+)
+expect_error(
+    "invalid color",
+    "INVALID_PARAM",
+    tools.tool_create_material,
+    {"name": "SN_Mat_Cor_Invalida", "base_color": "azul"},
+)
+expect_error(
+    "image without path",
+    "INVALID_PARAM",
+    tools.tool_create_material,
+    {"name": "SN_Mat_Sem_Imagem", "base_color": "#FFFFFF", "texture": "image"},
+)
+expect_error(
+    "image missing file",
+    "INVALID_PARAM",
+    tools.tool_create_material,
+    {
+        "name": "SN_Mat_Arquivo_Inexistente",
+        "base_color": "#FFFFFF",
+        "texture": "image",
+        "image_path": os.path.join(tempfile.gettempdir(), "nao_existe_meshloom.png"),
+    },
+)
+expect_error(
+    "duplicate material",
+    "MATERIAL_EXISTS",
+    tools.tool_create_material,
+    {"name": "SN_Mat_Tecido", "base_color": "#000000"},
+)
+expect_error(
+    "missing material",
+    "MATERIAL_NOT_FOUND",
+    tools.tool_assign_material,
+    {"object": "SN_MatTest_Base", "material": "SN_Mat_Nao_Existe"},
+)
+try:
+    tools.tool_assign_material({"material": "SN_MatTest_Base"})
+    check("object e material trocados", False, "nenhum erro")
+except tools.ToolError as error:
+    check(
+        "object e material trocados",
+        error.code == "INVALID_PARAM"
+        and "trocados" in error.message
+        and '"object": "SN_MatTest_Base"' in error.hint,
+        f"{error.code}: {error.message} | {error.hint}",
+    )
+try:
+    tools.tool_assign_material({"object": "SN_MatTest_Base", "material": "SN_MatTest_Base"})
+    check("objeto passado como material", False, "nenhum erro")
+except tools.ToolError as error:
+    check(
+        "objeto passado como material",
+        error.code == "INVALID_PARAM" and "não um material" in error.message,
+        f"{error.code}: {error.message}",
+    )
+try:
+    tools.tool_assign_material({"material": "material_default"})
+    check("material sem objeto", False, "nenhum erro")
+except tools.ToolError as error:
+    check(
+        "material sem objeto",
+        error.code == "INVALID_PARAM"
+        and "Falta object" in error.message
+        and "SN_MatTest_Base" in error.hint,
+        f"{error.code}: {error.message} | {error.hint}",
+    )
+expect_error(
+    "empty face selection",
+    "EMPTY_SELECTION",
+    tools.tool_assign_material,
+    {
+        "object": "SN_MatTest_Base",
+        "material": "SN_Mat_Tecido",
+        "faces": {"normal": [1, 0, 0], "tolerance_deg": 1, "bbox_min": [9, 9, 9], "bbox_max": [9.1, 9.1, 9.1]},
+    },
+)
+try:
+    shading = tools.tool_set_shading({"mode": "material"})
+    print("PASS shading applied:", shading["summary"])
+except tools.ToolError as err:
+    check("shading without viewport", err.code == "CONTEXT_LOST", err.code)
+expect_error(
+    "invalid shading",
+    "INVALID_PARAM",
+    tools.tool_set_shading,
+    {"mode": "clay"},
+)
+
+print("RESULT", "FAIL" if failures else "PASS", failures)
+bpy.ops.wm.quit_blender()
+sys.exit(1 if failures else 0)

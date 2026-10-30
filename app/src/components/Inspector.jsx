@@ -1,0 +1,277 @@
+import { useState } from 'react'
+import Icon from './Icons.jsx'
+import { clip, fmtInt, fmtTime, fmtVec, prettyJson, shortId } from '../lib/format.js'
+import { sceneView } from '../state.js'
+
+const TABS = [
+  { id: 'scene', label: 'Cena' },
+  { id: 'context', label: 'Contexto' },
+  { id: 'events', label: 'Eventos' },
+]
+
+const ROLE_LABEL = {
+  user: 'usuário',
+  assistant: 'modelo',
+  tool: 'tool',
+  system: 'sistema',
+}
+
+function SceneTab({ state }) {
+  const scene = sceneView(state)
+  if (!scene || !scene.objects?.length) {
+    return (
+      <div className="ins-empty">
+        <Icon name="cube" size={18} />
+        <span>Nenhum objeto na coleção Meshloom.</span>
+      </div>
+    )
+  }
+  const selected = new Set(scene.selection || [])
+  return (
+    <>
+      <div className="ins-metrics">
+        <div>
+          <b>{fmtInt(scene.rev)}</b>
+          <span>rev</span>
+        </div>
+        <div>
+          <b>{fmtInt(scene.objectCount)}</b>
+          <span>objetos</span>
+        </div>
+        <div>
+          <b>{fmtInt(scene.tris)}</b>
+          <span>tris</span>
+        </div>
+      </div>
+
+      {scene.materials?.length > 0 && (
+        <div className="materials-strip">
+          {scene.materials.map((material) => (
+            <span key={material} className="material-chip has">
+              <i />
+              {material}
+            </span>
+          ))}
+        </div>
+      )}
+
+      <ul className="obj-list">
+        {scene.objects.map((object) => {
+          const active = selected.has(object.name)
+          return (
+            <li key={object.name} className={`obj-row ${active ? 'is-selected' : ''}`}>
+              <span className="obj-icon">
+                <Icon name="cube" size={11} />
+              </span>
+              <span className="obj-main">
+                <b>{object.name}</b>
+                <span>
+                  {object.type.toLowerCase()}
+                  {object.parent ? ' · pai ' + object.parent : ''}
+                  {object.materials?.length ? ' · ' + object.materials.join(', ') : ''}
+                  {object.modifiers?.length ? ' · ' + object.modifiers.length + ' mod' : ''}
+                </span>
+              </span>
+              <span className="obj-measure">
+                <em>{fmtVec(object.dimensions_m)}</em>
+                <em>{fmtVec(object.location_m)}</em>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      <p className="ins-footnote">
+        seleção: {(scene.selection || []).join(', ') || 'nenhuma'}
+      </p>
+    </>
+  )
+}
+
+function ContextTab({ state }) {
+  const context = state.context
+  const metrics = state.metrics
+  if (!context) {
+    return (
+      <div className="ins-empty">
+        <Icon name="scan" size={18} />
+        <span>Ainda não há um turno do modelo nesta sessão.</span>
+      </div>
+    )
+  }
+  return (
+    <>
+      <div className="ctx-head">
+        <div className="ctx-total">
+          <b>{fmtInt(context.characters)}</b>
+          <span>caracteres de contexto</span>
+        </div>
+        <span className="badge">
+          turno {context.turn} · it. {context.iteration}
+        </span>
+      </div>
+
+      <div className="ctx-facts">
+        <div>
+          <span>provedor</span>
+          <b>{context.provider}</b>
+        </div>
+        <div>
+          <span>modelo</span>
+          <b>{context.model}</b>
+        </div>
+        <div>
+          <span>mensagens</span>
+          <b>{fmtInt(context.history.length)}</b>
+        </div>
+        <div>
+          <span>ferramentas</span>
+          <b>{fmtInt(context.tools.length)}</b>
+        </div>
+      </div>
+
+      {metrics && (
+        <div className="ctx-metrics">
+          <span>1º token</span>
+          <b>{metrics.firstDeltaMs !== null && metrics.firstDeltaMs !== undefined ? `${fmtInt(metrics.firstDeltaMs)} ms` : '—'}</b>
+          <span>total</span>
+          <b>{fmtInt(metrics.totalMs)} ms</b>
+          <span>tokens saída</span>
+          <b>{metrics.metrics?.eval_count ?? '—'}</b>
+          <span>tokens entrada</span>
+          <b>{metrics.metrics?.prompt_eval_count ?? '—'}</b>
+        </div>
+      )}
+
+      <details className="ctx-details">
+        <summary>system prompt</summary>
+        <pre>{context.system}</pre>
+      </details>
+      <details className="ctx-details">
+        <summary>digest da cena</summary>
+        <pre>{prettyJson(context.digest)}</pre>
+      </details>
+      <details className="ctx-details">
+        <summary>plano</summary>
+        <pre>{prettyJson(context.plan)}</pre>
+      </details>
+      <details className="ctx-details">
+        <summary>histórico ({context.history.length})</summary>
+        <ul className="ctx-history">
+          {context.history.map((message, index) => (
+            <li key={index}>
+              <span className={`role role-${message.role}`}>
+                {ROLE_LABEL[message.role] || message.role}
+              </span>
+              <span className="preview">{clip(message.preview, 140) || '—'}</span>
+              <span className="flags">
+                {message.images ? `${message.images} img` : ''}
+                {message.toolCalls ? ` ${message.toolCalls} calls` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </details>
+      <details className="ctx-details">
+        <summary>ferramentas expostas</summary>
+        <div className="tool-chips">
+          {context.tools.map((tool) => (
+            <code key={tool.name}>{tool.name}</code>
+          ))}
+        </div>
+      </details>
+    </>
+  )
+}
+
+const FILTERS = [
+  { id: 'all', label: 'todos' },
+  { id: 'tools', label: 'tools' },
+  { id: 'llm', label: 'llm' },
+  { id: 'scene', label: 'cena' },
+  { id: 'system', label: 'sistema' },
+]
+
+function EventsTab({ state }) {
+  const [filter, setFilter] = useState('all')
+  const feed = state.feed.filter((entry) => filter === 'all' || entry.group === filter)
+  return (
+    <>
+      <div className="feed-meta">
+        <span>sessão {shortId(state.session?.id)}</span>
+        <span>
+          {state.logAvailable ? `${fmtInt(state.feed.length)} eventos` : 'sqlite off'}
+        </span>
+      </div>
+      {!state.logAvailable && state.logError && (
+        <div className="feed-error">{state.logError}</div>
+      )}
+      <div className="filter-row">
+        {FILTERS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={filter === item.id ? 'is-active' : ''}
+            onClick={() => setFilter(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <ul className="feed-scroll">
+        {feed.map((entry) => (
+          <li
+            key={entry.id}
+            className={`feed-row ${entry.group} ${entry.warn ? 'warn' : ''} ${
+              entry.error ? 'error' : ''
+            }`}
+          >
+            <span className="feed-time">{fmtTime(entry.ts)}</span>
+            <span className="feed-tag">{entry.tag}</span>
+            <span className="feed-text">{entry.text}</span>
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+export default function Inspector({ state, onClose }) {
+  const [tab, setTab] = useState('scene')
+  const scene = sceneView(state)
+  const counts = {
+    scene: scene?.objectCount ?? 0,
+    context: state.context?.history?.length ?? 0,
+    events: state.feed.length,
+  }
+  return (
+    <section className="panel inspector-panel">
+      <div className="inspector-tabs">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={tab === item.id ? 'is-active' : ''}
+            onClick={() => setTab(item.id)}
+          >
+            {item.label}
+            <em>{fmtInt(counts[item.id])}</em>
+          </button>
+        ))}
+        <button
+          type="button"
+          className="icon-btn inspector-close"
+          onClick={onClose}
+          title="Fechar inspetor"
+          aria-label="Fechar inspetor"
+        >
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+      <div className={`panel-scroll ins-${tab}`}>
+        {tab === 'scene' && <SceneTab state={state} />}
+        {tab === 'context' && <ContextTab state={state} />}
+        {tab === 'events' && <EventsTab state={state} />}
+      </div>
+    </section>
+  )
+}
