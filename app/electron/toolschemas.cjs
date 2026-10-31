@@ -12,7 +12,17 @@ const TOOLS = [
           include: {
             type: 'array',
             items: {
-              enum: ['objects', 'materials', 'actions', 'hierarchy', 'selection', 'camera'],
+              enum: [
+                'objects',
+                'materials',
+                'actions',
+                'hierarchy',
+                'selection',
+                'camera',
+                'render',
+                'world',
+                'audio',
+              ],
             },
           },
           max_objects: { type: 'integer', minimum: 1, maximum: 2000 },
@@ -535,7 +545,7 @@ const TOOLS = [
     function: {
       name: 'python_exec',
       description:
-        'Escape hatch restrito para operações que nenhuma tool cobre. Desabilitado por padrão; exige descrição e mudanças esperadas.',
+        'Acesso total ao bpy (bpy.ops, dados, nodes, compositor, sequencer) com imports e chamadas perigosas bloqueados. Use só quando nenhuma tool específica cobrir a operação; exige description com o que o script faz e expected_changes com os objetos afetados.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -719,6 +729,191 @@ const TOOLS = [
             minItems: 3,
             maxItems: 3,
             items: { type: 'number', exclusiveMinimum: 0 },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_camera',
+      description:
+        'Cria uma câmera SN_* na coleção Meshloom e a torna a câmera ativa da cena. look_at aceita o nome SN_* de um objeto (mira no centro dele) ou um ponto [x,y,z]; omitir mira no centro da coleção. lens_mm 8–300 para perspectiva; type ortho usa ortho_scale_m. Use para escolher o ângulo da cena antes de render_camera.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: {
+            type: 'string',
+            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            description: 'Padrão: SN_Camera único.',
+          },
+          location_m: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description: 'Posição da câmera em metros. Padrão: vista 3/4 automática.',
+          },
+          look_at: {
+            type: ['string', 'array'],
+            description: 'Nome SN_* de objeto ou ponto [x,y,z] para onde a câmera olha.',
+          },
+          rotation_deg: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description: 'Rotação XYZ em graus; alternativa a look_at.',
+          },
+          lens_mm: { type: 'number', minimum: 8, maximum: 300 },
+          type: { enum: ['persp', 'ortho'] },
+          ortho_scale_m: { type: 'number', minimum: 0.1, maximum: 500 },
+          activate: { type: 'boolean', description: 'Define como scene.camera. Padrão: true.' },
+          look_through: { type: 'boolean', description: 'Viewport em visão da câmera.' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_light',
+      description:
+        'Cria uma luz SN_*: sun (sol direcional), area (softbox), point (lâmpada) ou spot (holofote). energy em watts (sun em W/m²), color hex sRGB, look_at mira no objeto/ponto. Use 2–3 luzes (key, fill, rim) para iluminar cena ou personagem.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: {
+            type: 'string',
+            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+          },
+          type: { enum: ['sun', 'area', 'point', 'spot'] },
+          location_m: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+          },
+          look_at: { type: ['string', 'array'] },
+          rotation_deg: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+          },
+          energy: { type: 'number', minimum: 0.001, maximum: 100000 },
+          color: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' },
+          size_m: { type: 'number', minimum: 0, maximum: 50 },
+          angle_deg: { type: 'number', minimum: 0.01, maximum: 180 },
+          spot_blend: { type: 'number', minimum: 0, maximum: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'configure_scene',
+      description:
+        'Configura mundo, engine e render: world_color hex, world_strength, engine eevee/cycles/workbench, resolution_px [largura, altura], samples, film_transparent, fps, frame_start/frame_end. Tudo opcional; só o que for enviado muda. Ajuste antes de render_camera.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          world_color: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' },
+          world_strength: { type: 'number', minimum: 0, maximum: 50 },
+          engine: { enum: ['eevee', 'cycles', 'workbench'] },
+          resolution_px: {
+            type: 'array',
+            minItems: 2,
+            maxItems: 2,
+            items: { type: 'integer', minimum: 64, maximum: 4096 },
+          },
+          samples: { type: 'integer', minimum: 1, maximum: 4096 },
+          film_transparent: { type: 'boolean' },
+          fps: { type: 'integer', minimum: 1, maximum: 120 },
+          frame_start: { type: 'integer', minimum: 1, maximum: 100000 },
+          frame_end: { type: 'integer', minimum: 1, maximum: 100000 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'render_camera',
+      description:
+        'Renderiza um quadro pela câmera ativa (ou pela câmera SN_* indicada), grava PNG em disco e devolve path + artifact para revisão visual. Respeita engine, mundo e samples de configure_scene. É mais lento que capture_viewport; use para o resultado final da cena.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          camera: { type: 'string', description: 'Nome SN_* da câmera. Padrão: câmera ativa.' },
+          width_px: { type: 'integer', minimum: 64, maximum: 2048 },
+          height_px: { type: 'integer', minimum: 64, maximum: 2048 },
+          samples: { type: 'integer', minimum: 1, maximum: 4096 },
+          label: { type: 'string', maxLength: 80 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_audio',
+      description:
+        'Adiciona um áudio (voz gerada por generate_voice) como faixa sonora da cena, começando em frame_start, e estende o fim da cena para caber o som. Use para dar voz a personagem ou narração.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['path'],
+        properties: {
+          path: {
+            type: 'string',
+            description: 'Caminho absoluto devolvido por generate_voice (nunca invente).',
+          },
+          name: {
+            type: 'string',
+            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            description: 'Padrão: SN_Voz.',
+          },
+          frame_start: { type: 'integer', minimum: 1, maximum: 100000 },
+          volume: { type: 'number', minimum: 0, maximum: 1 },
+          channel: { type: 'integer', minimum: 1, maximum: 32 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'generate_voice',
+      description:
+        'Gera a voz falada de um personagem ou narração com o SAPI do Windows e grava um WAV em disco. Escolhe a voz pt-BR instalada por padrão; rate -10..10 muda a velocidade. Depois adicione o path devolvido em add_audio. Não altera a cena.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['text'],
+        properties: {
+          text: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 600,
+            description: 'Fala do personagem, em português, até 600 caracteres.',
+          },
+          rate: {
+            type: 'integer',
+            minimum: -10,
+            maximum: 10,
+            description: 'Velocidade da fala. Padrão: 0.',
+          },
+          voice: {
+            type: 'string',
+            maxLength: 80,
+            description: 'Nome exato de uma voz do Windows. Omita para a pt-BR padrão.',
           },
         },
       },

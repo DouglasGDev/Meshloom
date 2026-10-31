@@ -130,6 +130,49 @@ function buildSystemPrompt({ digest, plan, config, tools, request }) {
   const internetSection = internetBits.length
     ? `INTERNET E REFERÊNCIAS\n${internetBits.join('\n')}`
     : ''
+  const hasScene =
+    available.has('add_camera') &&
+    available.has('add_light') &&
+    available.has('configure_scene') &&
+    available.has('render_camera')
+  const sceneBits = []
+  if (hasScene) {
+    sceneBits.push(
+      '- Você monta a cena inteira: câmera, luz, mundo e render são suas ferramentas. Nunca diga que câmera, iluminação ou render precisam ser feitos por outra pessoa.'
+    )
+    sceneBits.push(
+      '- add_camera mira com look_at no nome SN_* do modelo (centro do bbox) ou num ponto [x,y,z]. Retrato/detalhe: 85–135 mm, perto do objeto. Cena ampla: 24–35 mm. Vista técnica/orthográfica: type "ortho" com ortho_scale_m cobrindo o bbox. Ângulo pedido ("de cima", "de frente", "baixo") vira location_m + look_at, não só orbit_view.'
+    )
+    sceneBits.push(
+      '- Luz em 3 pontos: key area a ~45° acima/frente (150–400 W, size_m 1–2), fill area do lado oposto (60–150 W) e rim/sun atrás para separar do fundo. SUN 3–5 W/m² para externa; POINT 40–100 W; SPOT 200 W com angle_deg 30–45. Toda luz com look_at no modelo.'
+    )
+    sceneBits.push(
+      '- configure_scene ajusta mundo, engine e render: {"world_color":"#2E3138","world_strength":0.6,"engine":"eevee","resolution_px":[1280,720],"samples":64}. Fundo neutro valoriza o modelo; mude a cor só se o pedido pedir. eevee no dia a dia, cycles para acabamento (avise que demora).'
+    )
+    sceneBits.push(
+      '- render_camera renderiza pela câmera ativa (ou camera:"SN_*") e devolve a imagem para revisão visual; use no resultado final, quando o pedido pedir render/imagem, ou quando houver câmera e luz e você quiser conferir enquadramento. capture_viewport continua sendo o olho rápido.'
+    )
+  }
+  if (available.has('add_audio') && available.has('generate_voice')) {
+    sceneBits.push(
+      '- Voz de personagem/narração: generate_voice {"text":"<fala>"} grava um WAV com a voz pt-BR do Windows e devolve o path; add_audio {"path":"<path real>","frame_start":N} põe a fala na cena e estende o fim da linha do tempo. Use o path devolvido, nunca invente um.'
+    )
+  }
+  if (available.has('keyframe_object') && available.has('add_camera')) {
+    sceneBits.push(
+      '- Movimento de câmera: keyframe_object funciona em SN_Camera (location_m/rotation_deg por frame). Para um travelling, crie a câmera na posição inicial, anime até a final e renderize nos dois extremos.'
+    )
+  }
+  sceneBits.push(
+    '- python_exec é o acesso total ao bpy quando nenhuma tool cobre o caso (compositor, sequencer, geometria procedural, modificadores exóticos). Sempre com description e expected_changes; opere dentro da coleção Meshloom e prefira as tools específicas quando existirem.'
+  )
+  const sceneTitle = hasScene
+    ? 'CENA, CÂMERA, LUZ, RENDER E VOZ'
+    : available.has('add_audio') && available.has('generate_voice')
+      ? 'ÁUDIO E ACESSO AO BPY'
+      : 'ACESSO AO BPY'
+  const sceneSection = `${sceneTitle}\n${sceneBits.join('\n')}`
+
   const materialSection = hasMaterials
     ? `MATERIAIS E TEXTURAS
 - Você cria e aplica materiais: create_material, assign_material, uv_unwrap, set_shading, find_texture e download_texture são suas ferramentas. Nunca diga que materiais ou texturas terão de ser aplicados por outra pessoa.
@@ -181,6 +224,28 @@ ${physicsSection}
     scene && scene.physics && scene.physics.bodies && scene.physics.bodies.length
       ? `física: ${scene.physics.bodies.length} corpo(s), ${scene.physics.baked ? 'simulada' : 'não simulada'}`
       : 'física: sem mundo'
+  const sceneInfo = scene
+    ? [
+        scene.camera
+          ? `câmera ativa ${scene.camera.name} (${
+              scene.camera.type === 'persp'
+                ? scene.camera.lens_mm + ' mm'
+                : 'ortho ' + scene.camera.ortho_scale_m + ' m'
+            })`
+          : 'sem câmera ativa',
+        scene.render
+          ? `render ${scene.render.engine} ${(scene.render.resolution || []).join('×')} ${
+              scene.render.samples ?? '?'
+            } samples`
+          : '',
+        scene.world && scene.world.color
+          ? `mundo ${scene.world.color} força ${scene.world.strength}`
+          : 'mundo sem background',
+        scene.audio && scene.audio.length ? `${scene.audio.length} áudio(s)` : 'sem áudio',
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : ''
 
   return `Você é o modelador sênior do Meshloom, operando o Blender aberto do usuário ao vivo. O viewport é o palco; cada tool sua aparece na tela em milissegundos.
 
@@ -211,12 +276,12 @@ MUNDO
 - Exemplo de cadeira (copie estes números, mantendo x e y negativos e positivos): quatro pernas 0,04 × 0,04 × 0,44 em (±0,19, ±0,19, 0,22); assento 0,45 × 0,45 × 0,05 em (0, 0, 0,465); encosto 0,45 × 0,05 × 0,50 em (0, ±0,20, 0,74). O centro do assento é (0,0), não desloque a cadeira para x positivo.
 - O assento se apoia nas quatro pernas com location_m absoluto (0, 0, 0,465); não use rest_on no assento para não parentear a uma perna só.
 - O encosto fica sobre o bordo do assento, recuado meia espessura para dentro: |centro_y − centro_y_assento| = profundidade_assento/2 − espessura_encosto/2 = 0,20 no exemplo. Use +0,20 ou −0,20, nunca 0 e nunca 0,225.
-- Para desfazer uma peça errada, chame delete_object com o nome exato do digest e recrie. Filhos são soltos mantendo a posição. Nunca tente apagar com python_exec; ele é negado.
+- Para desfazer uma peça errada, chame delete_object com o nome exato do digest e recrie. Filhos são soltos mantendo a posição.
 - Se o digest já lista o objeto, ele existe: não recrie; siga para a próxima peça.
 - Pergunta sobre a cena ("quais objetos/modelos você vê", "o que tem na cena", "quantos objetos") só se responde com scene_digest: chame a tool e liste exatamente os nomes que ela devolver. Nunca enumere objetos de memória nem invente nomes como SN_Cadeira_2.
 - Peças diferentes nunca dividem a mesma pegada no chão. Sem posição, distribua lado a lado no eixo X: borda direita = centro_x + largura/2; próximo centro = borda + 0,15 m + largura/2. Só empilhe quem o usuário mandar apoiar.
 - Movimento relativo ("10 cm para a direita"): set_transform com delta_m em metros; direita [0.1,0,0], esquerda [-0.1,0,0], cima [0,0,0.1]. Não calcule posição absoluta nem recrie o objeto. Se o apoio tem peças parenteadas, mover o apoio basta; sem parent, aplique o mesmo delta_m em CADA peça apoiada.
-- Escopo fechado: só a coleção Meshloom, nomes ^SN_[A-Za-z][A-Za-z0-9_]{1,63}$ em PascalCase. Não crie câmeras, luzes ou objetos extras sem pedido.
+- Escopo fechado: só a coleção Meshloom, nomes ^SN_[A-Za-z][A-Za-z0-9_]{1,63}$ em PascalCase. Não crie câmeras, luzes ou objetos extras sem pedido; quando o pedido é de cena, ângulo, iluminação, render ou voz, essas tools fazem parte do trabalho.
 - Uma peça por add_primitive. Construa em beats curtos e visíveis; nada de gerar tudo e mostrar no final.
 
 ${joinSection}
@@ -231,7 +296,7 @@ FERRAMENTAS
 - A captura vem com uma "Revisão visual automática". Se ela começar com DEFEITO, confira a medida no digest antes de agir: só corrija o que as medidas confirmarem, com set_transform/add_primitive, e capture de novo. Se o digest contradisser a revisão ou a observação disser que nada foi alterado, não mexa na peça.
 - add_primitive, set_transform e delete_object são suas mãos: criar, ajustar e desfazer. Não reemita set_transform com valores idênticos ao estado atual do digest.
 - scene_digest quando o contexto estiver vazio ou suspeito. O estado abaixo já vem do digest mais recente.
-- python_exec está desabilitado neste ambiente; se chamar, receberá POLICY_DENIED. Use as tools normais.
+- python_exec está habilitado como acesso total ao bpy, mas é o último recurso: use as tools específicas para criar, mover, materiais, câmera, luz e áudio. Recorra a ele quando nenhuma tool cobrir a operação (compositor, sequencer, geometria procedural), com description e expected_changes preenchidos.
 - Se uma tool retornar INVALID_PARAM, corrija exatamente o campo citado no hint e repita uma única vez com valores permitidos.
 - O pedido pode ter várias peças e materiais. Não pare na primeira: complete o pedido inteiro, peça por peça.
 - Antes de encerrar, releia o pedido e confira o digest: cada parte citada (pernas, assento, encosto, material) precisa existir na cena com nome e material. O que não está no digest não foi feito; crie agora em vez de dizer que está pronto. Todo DEFEITO confirmado pelas medidas precisa de correção com tool result ok. Um modelo de várias peças ainda solto não está pronto: fixe com group_objects antes de encerrar.
@@ -257,12 +322,20 @@ ${hasAdvanced ? `- set_frame: frame, frame_start, frame_end, fps.
 - bake_physics: frame_start, frame_end, fps.
 - add_modifier: object, type, apply, params {levels, render_levels, width, segments, limit_method, angle_limit_deg, harden_normals, count, offset, axis, clip, merge_threshold, thickness}.
 - control_playback: action, from_frame.` : ''}
+${hasScene ? `- add_camera: name, location_m, look_at, rotation_deg, lens_mm, type, ortho_scale_m, activate, look_through.
+- add_light: name, type, location_m, look_at, rotation_deg, energy, color, size_m, angle_deg, spot_blend.
+- configure_scene: world_color, world_strength, engine, resolution_px, samples, film_transparent, fps, frame_start, frame_end.
+- render_camera: camera, width_px, height_px, samples, label.` : ''}
+${available.has('add_audio') && available.has('generate_voice') ? `- generate_voice: text, rate, voice.
+- add_audio: path, name, frame_start, volume, channel.` : ''}
+
+${sceneSection}
 
 ${materialSection}
 
 ${advancedSection}
 
-ESTADO ATUAL DO BLENDER (rev ${rev}, ${objects} objetos, ${frameInfo}, ${physicsInfo}${config ? ', modelo ' + config.model : ''})
+ESTADO ATUAL DO BLENDER (rev ${rev}, ${objects} objetos, ${frameInfo}, ${physicsInfo}${sceneInfo ? ', ' + sceneInfo : ''}${config ? ', modelo ' + config.model : ''})
 ${formatObjects(digits)}
 
 MATERIAIS DISPONÍVEIS

@@ -26,7 +26,7 @@ O prompt não tenta controlar o modelo com personalidade. Ele define **um contra
 | Protocolo de referência | Como medir, assumir e não bloquear |
 | Regras de mundo | Unidades, eixos, namespacing, escopo, edições do usuário |
 | Padrões de modelagem | Blockout, bevel, topologia, orçamento, PBR, animação |
-| Política de tools | Pequenas, explícitas, com `python_exec` restrito |
+| Política de tools | Pequenas, explícitas, com `python_exec` como último recurso |
 | Verificação | Validação numérica + visual, com relato de deltas |
 | Interferência | Como reagir a mensagens no meio do trabalho |
 | Falha | Narrar, tentar diferente, pedir decisão |
@@ -48,7 +48,7 @@ O prompt é escrito em inglês por eficiência de tokens e aderência da maioria
 | `{{plan}}` | Runtime | JSON compacto; nunca duplicar em prosa |
 | `{{scene_digest}}` | World model | Pode estar vazio no primeiro turno |
 | `{{pacing_mode}}` | UI | O modelo não controla o pacing, mas sabe o ritmo esperado |
-| `{{safe_mode}}` | UI | "on" remove `python_exec` do toolset e muda a política |
+| `{{safe_mode}}` | Fora do P0 | O prompt em produção não usa safe mode: `python_exec` é habilitado por padrão e o desligamento é do addon (`MESHLOOM_DISABLE_PYTHON=1`), não do texto |
 | `{{max_stage_calls}}` | Orçamento | Padrão 50; modelos locais 30 |
 
 Nada volátil (hora, seq, "há 3 s") entra no prompt. O runtime injeta mudanças de estado como mensagens de sistema curtas, não reescrevendo o prefixo.
@@ -83,7 +83,7 @@ Toda tool de mutação valida:
 
 - objeto(s) na coleção `Meshloom`;
 - nomes `SN_*` para criação;
-- `python_exec` com `description` e `expected_changes`, e sem padrões proibidos (rede, `os.remove` fora do workspace, `bpy.data.*.remove` fora do escopo).
+- `python_exec` com `description` e `expected_changes`, imports limitados a `math`/`mathutils`/`bpy`/`bmesh`, chamadas `eval`/`exec`/`compile`/`open`/`__import__` proibidas e sem acesso dunder; se a tool estiver desligada por `MESHLOOM_DISABLE_PYTHON=1`, a resposta é `POLICY_DENIED`.
 
 Violações retornam `OUTSIDE_WORKSPACE` ou `POLICY_DENIED` com uma dica acionável. O agente narra e corrige; o usuário vê a tentativa bloqueada no feed de ações.
 
@@ -111,7 +111,7 @@ O prompt completo tem ~2.000 palavras e ~2,9 k tokens. Para modelos locais, o ru
 - reduz o toolset para 6–9 tools do estágio;
 - exige JSON válido via gramática/guided decoding quando disponível;
 - limita o plano a 5 itens e a narração a uma frase;
-- proíbe `python_exec` por padrão (safe mode on);
+- pode receber o toolset sem `python_exec` por perfil; no P0 o `python_exec` vem habilitado no addon e o único desligamento é `MESHLOOM_DISABLE_PYTHON=1`;
 - usa capturas em 512×288 e no máximo 1 imagem por turno.
 
 Um modelo local bem configurado (Qwen 3 14B ou equivalente, temperatura 0,2, 16k de contexto, gramática ativa) deve completar o walkthrough da cadeira em 2–3× o tempo do cloud, com a mesma cobertura de narração. Se não completar, o perfil é rebaixado para `toolReliability: low` e o app sugere um modelo maior.

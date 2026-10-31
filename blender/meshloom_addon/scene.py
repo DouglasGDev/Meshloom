@@ -171,6 +171,91 @@ def material_state(mat):
     return info
 
 
+def _render_samples(sc):
+    if sc.render.engine == "CYCLES":
+        return int(getattr(sc.cycles, "samples", 0) or 0)
+    eevee = getattr(sc, "eevee", None)
+    for attr in ("taa_render_samples", "taa_samples"):
+        if eevee is not None and hasattr(eevee, attr):
+            return int(getattr(eevee, attr) or 0)
+    return None
+
+
+def render_state(sc=None):
+    sc = sc or bpy.context.scene
+    return {
+        "engine": sc.render.engine,
+        "resolution": [sc.render.resolution_x, sc.render.resolution_y],
+        "percentage": sc.render.resolution_percentage,
+        "samples": _render_samples(sc),
+        "film_transparent": bool(sc.render.film_transparent),
+    }
+
+
+def _hex_from_linear(rgba):
+    def srgb(channel):
+        channel = max(0.0, min(1.0, channel))
+        if channel <= 0.0031308:
+            return channel * 12.92
+        return 1.055 * (channel ** (1.0 / 2.4)) - 0.055
+
+    return "#" + "".join(f"{round(srgb(channel) * 255):02X}" for channel in rgba[:3])
+
+
+def world_state(sc=None):
+    sc = sc or bpy.context.scene
+    world = sc.world
+    if world is None:
+        return {"name": None, "color": None, "strength": None}
+    color = None
+    strength = None
+    if world.use_nodes and world.node_tree is not None:
+        node = world.node_tree.nodes.get("Background")
+        if node is not None:
+            color = _hex_from_linear(tuple(node.inputs["Color"].default_value))
+            strength = round(float(node.inputs["Strength"].default_value), 3)
+    return {"name": world.name, "color": color, "strength": strength}
+
+
+def camera_state(sc=None):
+    sc = sc or bpy.context.scene
+    camera = sc.camera
+    if camera is None or camera.data is None:
+        return None
+    data = camera.data
+    return {
+        "name": camera.name,
+        "type": "persp" if data.type == "PERSP" else "ortho",
+        "lens_mm": round(float(data.lens), 1),
+        "ortho_scale_m": round(float(data.ortho_scale), 3),
+    }
+
+
+def audio_state(sc=None):
+    sc = sc or bpy.context.scene
+    editor = getattr(sc, "sequence_editor", None)
+    if editor is None:
+        return []
+    strips = getattr(editor, "strips", None)
+    if strips is None:
+        strips = getattr(editor, "sequences", None)
+    if strips is None:
+        return []
+    sounds = []
+    for strip in strips:
+        if getattr(strip, "type", "") != "SOUND":
+            continue
+        sounds.append(
+            {
+                "name": strip.name,
+                "frame_start": int(round(strip.frame_start)),
+                "frame_end": int(round(strip.frame_final_end)),
+                "volume": round(float(strip.volume), 3),
+            }
+        )
+    return sounds
+
+
 def snapshot_state():
     return {obj.name: object_state(obj) for obj in meshloom_objects()}
 
@@ -250,6 +335,10 @@ def digest(include=None, max_objects=300):
         "action_details": action_details,
         "physics": physics,
         "selection": selection,
+        "render": render_state(scene),
+        "world": world_state(scene),
+        "camera": camera_state(scene),
+        "audio": audio_state(scene),
     }
 
 

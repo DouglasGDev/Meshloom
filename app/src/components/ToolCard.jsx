@@ -39,7 +39,9 @@ export default function ToolCard({ item, onOpenArtifact }) {
   const visibleChips = chips.slice(0, 6)
   const hiddenChips = chips.length - visibleChips.length
   const description = describeCall(item.tool, item.args)
-  const isCapture = item.tool === 'capture_viewport'
+  const isCapture = item.tool === 'capture_viewport' || item.tool === 'render_camera'
+  const captureLabel =
+    item.tool === 'render_camera' ? 'render da câmera' : 'captura do viewport'
   const hasJson = Boolean(item.args && Object.keys(item.args).length) || Boolean(item.result)
 
   return (
@@ -85,14 +87,14 @@ export default function ToolCard({ item, onOpenArtifact }) {
             image &&
             onOpenArtifact({
               src: image,
-              label: item.artifact.label || 'captura do viewport',
+              label: item.artifact.label || captureLabel,
               caption: `${item.artifact.width}×${item.artifact.height}`,
             })
           }
           disabled={!image}
         >
           {image ? (
-            <img src={image} alt={item.artifact.label || 'captura do viewport'} />
+            <img src={image} alt={item.artifact.label || captureLabel} />
           ) : (
             <span className="tc-media-empty">
               <i className="mini-spinner" /> carregando imagem

@@ -18,7 +18,17 @@ PROTOCOL = 1
 FRAME_HEADER = struct.Struct("<4sHHII")
 QUEUE_LIMIT = 32
 DRAIN_INTERVAL = 0.008
-MIRROR_INTERVAL = 1.0 / 12.0
+
+
+def _mirror_fps():
+    try:
+        value = float(os.environ.get("MESHLOOM_MIRROR_FPS", "24"))
+    except ValueError:
+        return 24.0
+    return max(1.0, min(60.0, value))
+
+
+MIRROR_INTERVAL = 1.0 / _mirror_fps()
 DEFAULT_TIMEOUT_MS = 30000
 MAX_LINE = 4 * 1024 * 1024
 
@@ -523,7 +533,7 @@ class MeshloomServer:
                 self._broadcast(
                     {"type": "event", "event": "plan.updated", "data": {"items": items}}
                 )
-            if call.tool == "capture_viewport":
+            if call.tool in {"capture_viewport", "render_camera"}:
                 self._broadcast(
                     {
                         "type": "event",

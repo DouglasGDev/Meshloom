@@ -85,6 +85,46 @@ export function describeCall(tool, args = {}) {
       if (args.label) parts.push(args.label)
       return parts.join(' · ')
     }
+    case 'add_camera': {
+      const parts = [args.name || 'SN_Camera']
+      if (args.type === 'ortho') parts.push(`ortho ${args.ortho_scale_m || '?'} m`)
+      else if (args.lens_mm) parts.push(`${args.lens_mm} mm`)
+      if (args.look_at) {
+        parts.push(
+          'mira ' + (Array.isArray(args.look_at) ? fmtVec(args.look_at, 'm') : args.look_at)
+        )
+      }
+      return parts.join(' · ')
+    }
+    case 'add_light': {
+      const parts = [args.type || 'area', args.name || 'SN_Luz']
+      if (args.energy) parts.push(`${args.energy} W`)
+      if (args.color) parts.push(args.color)
+      return parts.join(' · ')
+    }
+    case 'configure_scene': {
+      const parts = []
+      if (args.engine) parts.push(args.engine)
+      if (args.resolution_px) parts.push(args.resolution_px.join('×'))
+      if (args.world_color) parts.push('mundo ' + args.world_color)
+      if (args.samples) parts.push(`${args.samples} samples`)
+      return parts.length ? parts.join(' · ') : 'ajustes pontuais'
+    }
+    case 'render_camera': {
+      const parts = [args.camera || 'câmera ativa']
+      if (args.width_px) parts.push(`${args.width_px} px`)
+      if (args.label) parts.push(args.label)
+      return parts.join(' · ')
+    }
+    case 'add_audio': {
+      const parts = [args.name || 'SN_Voz']
+      if (args.frame_start) parts.push(`frame ${args.frame_start}`)
+      return parts.join(' · ')
+    }
+    case 'generate_voice': {
+      const text = String(args.text || '')
+      return text.length > 48 ? text.slice(0, 48) + '…' : text
+    }
     case 'update_plan':
       return `${Array.isArray(args.items) ? args.items.length : 0} itens`
     case 'scene_digest':

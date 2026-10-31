@@ -95,7 +95,7 @@ Regra: uma tool em lote é aceitável **somente** se emitir progresso e diffs po
 
 ### 3.6 Frames: capturar barato, transportar cru, encodar fora
 
-- `GPUOffScreen` em 640×360, 12 fps, sem overlays do Blender.
+- `GPUOffScreen` em 640×360, 24 fps por padrão (`MESHLOOM_MIRROR_FPS`, 1–60), sem overlays do Blender.
 - RGBA cru no socket visual (≈900 KB/frame, 11 MB/s em loopback — irrelevante).
 - Encode WebP/JPEG em worker Node (sharp), 4–10 ms; `MessagePort` com `ArrayBuffer` transferível para o renderer.
 - Sem fila: se o worker ou o renderer estiver ocupado, descarta. Latência de exibição > throughput.
@@ -157,7 +157,7 @@ Execução especulativa de mutações é proibida: o custo de desfazer e a confu
 | `Demo` | Cloud Fast | Completo | 15 fps | Cinemático | Gravação/apresentação |
 | `Instant` | Qualquer | Completo | 12 fps | 0 ms | Power user |
 
-O perfil é uma configuração nomeada, não um modo escondido. A UI mostra qual está ativo e permite trocar no meio da sessão (com aviso de que o próximo turno usa o novo modelo).
+O perfil é uma configuração nomeada, não um modo escondido. A UI mostra qual está ativo e permite trocar no meio da sessão (com aviso de que o próximo turno usa o novo modelo). No build atual os perfis ainda não estão implementados: há um provedor/modelo ativo e o espelho roda a 24 fps por padrão, ajustável por `MESHLOOM_MIRROR_FPS`.
 
 ## 6. Instrumentação
 

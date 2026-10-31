@@ -39,7 +39,7 @@ Electron (React/TS)  ──  Agent Runtime  ──  LLM Gateway (SSE)
 - MCP na camada de tools; o fio do Blender é um protocolo binário próprio, porque MCP não tem canal de vídeo.
 - Event sourcing em SQLite: replay, retomada, auditoria e branching.
 - Snapshot por beat + undo nativo por tool.
-- Espelho 640×360 a 12 fps; o usuário pode trabalhar no Blender em outro monitor.
+- Espelho 640×360 a 24 fps por padrão (`MESHLOOM_MIRROR_FPS`, 1–60); o usuário pode trabalhar no Blender em outro monitor.
 
 ## Documentos
 
@@ -77,6 +77,7 @@ blender --background --factory-startup --python blender/tests/test_advanced.py
 blender --background --factory-startup --python blender/tests/test_materials.py
 blender --background --factory-startup --python blender/tests/test_group.py
 blender --background --factory-startup --python blender/tests/test_import_model.py
+blender --background --factory-startup --python blender/tests/test_scene.py
 ```
 
 Testes do runtime do agente e do plano (Node, sem Blender):
@@ -127,7 +128,7 @@ Medições de 2026-10-29 (Windows 10.0.26200, Blender 5.2.2 LTS, `gemma4:latest`
 |---|---|---|---|
 | Primeiro pixel — turnos de ajuste (sessão curta) | 1,88–2,04 s (p50 1,95 s, n=3) | p50 ≤1,5 s / p95 ≤3 s | p95 atendido; p50 ~0,45 s acima |
 | Primeiro pixel — turno inicial de modelagem | 5,5 s e 9,9 s nas sessões de material; 11,3 s no turno da cadeira; 13,3–35,5 s em turnos de modelagem maiores; 16,25 s na validação de física de 2026-10-30 | p95 ≤3 s | não atendido com gemma4 local |
-| Espelho | 11,4–12 fps a 640×360; captura 3–6 ms | ≥8 fps | atendido |
+| Espelho | 11,4–12 fps a 640×360 com o intervalo antigo de 12 fps; captura 3–6 ms | ≥8 fps | atendido a 12 fps; padrão agora pede 24 fps, medição ao vivo pendente |
 | Sessão contínua | 30,03 min de soak, 86 tools na janela (139 na sessão), 0 crashes, 0 desconexões | 30 min / 100 tools sem crash do bridge | bridge estável; 100 tools na janela não atingido com gemma4 local |
 | Cobertura de cards | 100% das tool calls, inclusive erro e cancelamento | 100% | atendido |
 | `bpy` fora da main thread | 0 — fila em `bpy.app.timers` com guard em `server.py:421` | 0 | atendido |
@@ -160,8 +161,12 @@ Modelos de várias peças agora terminam FIXOS: o addon ganhou `group_objects` (
 
 O soak de 30 min não completou 100 tools dentro da janela: a sessão somou 139 tools (51 antes + 86 no soak), sem crash de bridge e sem desconexão do espelho. A partir de ~80 tools na mesma sessão, o `gemma4` local passou a encurtar pedidos e a inventar chaves (`object_name` em vez de `object`, `translation` em vez de `delta_m`); cada erro apareceu no card com correção do agente, mas o turno p50 subiu para 77,7 s (máx 220 s) e o primeiro pixel foi de 9 s a 77,6 s. Compactação de histórico/contexto é trabalho de P1.
 
-O que falta do produto: gateway multi-provedor completo (hoje Ollama nativo + OpenAI), MCP externo, edição de malha, câmera/luz, animação de câmera e personagem, checkpoints por beat e empacotamento. P1–P4 no [Roadmap](docs/06-roadmap.md).
+Em 2026-10-30 o addon ganhou a camada de cena e áudio. `add_camera` cria câmera com `lens_mm` (retrato 85–135 mm, cena 24–35 mm) ou `type: "ortho"` com `ortho_scale_m`, mira por `look_at` (nome `SN_*` → centro do bbox, ou ponto) e pode virar a câmera ativa e entrar no modo câmera do viewport; `add_light` cobre SUN/AREA/POINT/SPOT com energia padrão por tipo, cor hex, tamanho, ângulo e blend; `configure_scene` ajusta mundo (cor/força), engine (eevee/cycles/workbench com fallback de nome), resolução, samples, film transparente, fps e faixa de frames; `render_camera` renderiza pela câmera pedida e devolve PNG como artifact (restaura resolução/formato/câmera e os samples do Cycles ao final), então o render entra na revisão visual como a captura do viewport. `add_audio` põe um WAV/MP3/OGG/FLAC na sequência de vídeo (allowlist de extensão, existência e teto de 50 MB) e estende o fim da linha do tempo; `generate_voice` roda no app e grava um WAV de voz pt-BR pelo SAPI do Windows, devolvendo o path que `add_audio` consome — o texto vai num arquivo temporário UTF-8 e os argumentos são passados por argv, nunca por interpolação de shell. O digest agora traz `render`, `world`, `camera` e `audio`, e o prompt ensina enquadramento, luz em 3 pontos e o encadeamento voz → áudio. Validação: [`blender/tests/test_scene.py`](blender/tests/test_scene.py) cobre câmera (look_at, lente, ortho), luzes por tipo, configure_scene (cycles, mundo #202830, 320×180, 16 samples, fps 24, frames 1–48), um render Cycles real de 128×72 com restauração das configurações, WAV de verdade no `add_audio` (frame 5, volume 0,8, fim da cena estendido) e erros de nome duplicado/arquivo ausente/extensão inválida; [`app/tests/voice.test.cjs`](app/tests/voice.test.cjs) cobre parse do WAV, validação de texto/rate, uma síntese SAPI real (WAV > 2 KB, duração > 0,2 s), o resumo que aponta `add_audio` e o anúncio condicional das tools. A validação ao vivo no par isolado (render no card da UI, reprodução do WAV e um turno completo de câmera/luz) ficou pendente para não rodar probes com o jogo aberto.
+
+`python_exec` passou a ser acesso total ao `bpy` por padrão: as tools específicas continuam sendo o caminho normal, mas compositor, sequencer, geometria procedural e modificadores exóticos ficam alcançáveis. O guard de AST continua ativo (sem `eval`/`exec`/`compile`/`open`/`__import__`, imports limitados a `math`, `mathutils`, `bpy` e `bmesh`, sem dunder, timeout e stdout truncado); `MESHLOOM_DISABLE_PYTHON=1` desliga a tool e devolve `POLICY_DENIED`. O espelho subiu o pedido padrão de 12 para 24 fps via `MESHLOOM_MIRROR_FPS` (1–60, lido na carga do addon e anunciado no handshake); a captura de 3–6 ms cabe no intervalo, mas a taxa real a 24 fps ainda não foi medida no par ao vivo.
+
+O que falta do produto: gateway multi-provedor completo (hoje Ollama nativo + OpenAI), MCP externo, edição de malha dedicada, rigging e lip sync de personagem, animação de câmera em tool própria (hoje por `keyframe_object` no `SN_Camera`), checkpoints por beat e empacotamento. P1–P4 no [Roadmap](docs/06-roadmap.md).
 
 ## Licença
 
-A definir antes da primeira distribuição.
+MIT — veja [LICENSE](LICENSE). Os modelos e texturas baixados em tempo de execução são CC0 do Poly Haven e mantêm a licença da fonte.

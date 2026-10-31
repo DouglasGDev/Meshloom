@@ -386,13 +386,13 @@ Toolsets por estágio (o plano carrega `stage`):
 
 | Estágio | Tools expostas |
 |---|---|
-| `prep` | scene_digest, ensure_collection, frame_view, set_shading, add_camera, add_lighting, update_plan |
+| `prep` | scene_digest, ensure_collection, frame_view, set_shading, add_camera, add_light, configure_scene, update_plan |
 | `blockout` | build_blockout, add_primitive, set_transform, duplicate_object, mirror_object, scene_digest, capture_viewport, update_plan |
 | `refine` | edit_faces, add_modifier, boolean_op, apply_modifier, shade_smooth, validate_mesh, capture_viewport, set_origin |
 | `materials` | create_material, assign_material, uv_unwrap, set_shading, capture_viewport |
-| `animation` | keyframe_channel, set_frame, play_animation, frame_view, capture_viewport |
-| `validate` | validate_mesh, capture_viewport, restore_checkpoint |
-| `export` | validate_mesh, export_asset, save_blend, finish |
+| `animation` | keyframe_object, set_frame, control_playback, frame_view, capture_viewport, generate_voice, add_audio |
+| `validate` | validate_mesh, capture_viewport, render_camera, restore_checkpoint |
+| `export` | validate_mesh, render_camera, export_asset, save_blend, finish |
 
 Modelos `high` podem receber o catálogo completo. A troca de toolset é feita pelo runtime, não pelo modelo.
 
@@ -420,9 +420,9 @@ Meshloom roda um **MCP server interno** cujo registry é o mesmo do agente. Ele 
 | Vetor | Mitigação |
 |---|---|
 | Acesso remoto ao bridge | Bind em `127.0.0.1`, token de 32 bytes por sessão, handshake obrigatório, porta aleatória, arquivo de descoberta com permissão do usuário |
-| `python_exec` malicioso/errado | Guarda de workspace, timeout, sem rede, sem escrita fora do diretório da sessão, checkpoint antes, `description` obrigatória, desabilitado em "modo seguro" |
-| Prompt injection em imagem/site | Conteúdo de referência é dado, não instrução (regra explícita no system prompt); tools sem acesso à rede; o agente não pode buscar URLs sozinho sem consentimento |
-| Exfiltração | Addon sem rede; gateway sem envio de arquivos; logs redigem chaves; nenhuma telemetria de conteúdo por padrão |
+| `python_exec` malicioso/errado | AST limita imports a `math`/`mathutils`/`bpy`/`bmesh`, bloqueia `eval`/`exec`/`compile`/`open`/`__import__` e dunder, timeout, `description` obrigatória; habilitado por padrão, desligável com `MESHLOOM_DISABLE_PYTHON=1` |
+| Prompt injection em imagem/site | Conteúdo de referência é dado, não instrução (regra explícita no system prompt); `web_fetch` devolve texto marcado como externo e o fetch é fechado contra SSRF (IPs privados, redirects revalidados, 2 MB) |
+| Exfiltração | Addon sem rede; web tools só enviam a consulta/URL pedida, nunca a cena ou arquivos; logs redigem chaves; nenhuma telemetria de conteúdo por padrão |
 | Chaves de API | `safeStorage`/keychain do SO; nunca em SQLite ou logs |
 | SSRF ao ingerir links | Resolver DNS e bloquear faixas privadas/loopback; somente HTTP(S); limite de tamanho; screenshot via BrowserWindow isolada |
 | Escrita destrutiva | Coleção `Meshloom` + prefixo `SN_`; snapshots por beat; undo nativo; confirmação para exportar/sobrescrever |

@@ -108,8 +108,12 @@ Regras: `summary` tem no máximo 160 caracteres, em linguagem natural, e é o qu
 | `control_playback` | animação | L0 | none | Play/pause da linha do tempo |
 | `add_rigid_body` | física | L1 | native | ACTIVE/PASSIVE, shape, massa, atrito, restituição |
 | `bake_physics` | física | L2–L3 | none | Simula e grava o point cache |
-| `add_camera` | cena | L1 | native | Câmera com lentes e mira |
-| `add_lighting` | cena | L1 | native | Preset de 3 pontos / estúdio |
+| `add_camera` | cena | L1 | native | Câmera com lentes, ortho, mira por `look_at`, ativa/olhar pela câmera |
+| `add_light` | cena | L1 | native | SUN/AREA/POINT/SPOT com energia, cor, tamanho e mira |
+| `configure_scene` | cena | L1 | native | Mundo, engine, resolução, samples, film, fps, faixa |
+| `render_camera` | leitura visual | L2–L3 | none | Render pela câmera → PNG artifact, restaura ajustes |
+| `add_audio` | áudio | L1 | native | Som na sequência de vídeo, estende o fim da linha do tempo |
+| `generate_voice` | áudio (app) | L2 | none | Voz pt-BR do Windows (SAPI) → WAV local |
 | `export_asset` | exportação | L3 | none | GLB/FBX/BLEND + verificação de reimportação |
 | `save_blend` | exportação | L2–L3 | none | Salva cópia no workspace |
 | `checkpoint` | meta | L2 | snapshot | Cria checkpoint manual |
@@ -134,7 +138,7 @@ Regras: `summary` tem no máximo 160 caracteres, em linguagem natural, e é o qu
   "properties": {
     "include": {
       "type": "array",
-      "items": { "enum": ["objects", "materials", "actions", "hierarchy", "selection", "camera"] },
+      "items": { "enum": ["objects", "materials", "actions", "hierarchy", "selection", "camera", "render", "world", "audio"] },
       "default": ["objects", "materials", "actions", "hierarchy", "selection"]
     },
     "max_objects": { "type": "integer", "minimum": 1, "maximum": 2000, "default": 300 },
@@ -143,7 +147,7 @@ Regras: `summary` tem no máximo 160 caracteres, em linguagem natural, e é o qu
 }
 ```
 
-Resultado: objeto com `rev`, `scene`, `units`, `objects[]` (nome, tipo, pai, loc, dims, tris, materiais, modificadores), `materials[]`, `actions[]`, `selection[]`, `frame`. Acima de `max_objects`, agrega por coleção.
+Resultado: objeto com `rev`, `scene`, `units`, `objects[]` (nome, tipo, pai, loc, dims, tris, materiais, modificadores), `materials[]`, `actions[]`, `selection[]`, `frame`, e os blocos `render` (engine, resolução, samples, film transparente), `world` (cor e força), `camera` (nome, tipo, lente/ortho) e `audio` (strips com faixa e volume). Acima de `max_objects`, agrega por coleção.
 
 ### 5.2 `add_primitive`
 
@@ -537,10 +541,10 @@ Resultado: `{pass, issues:[{code, object, count, hint, sample:[...]}], stats:{tr
 ```json
 {
   "title": "python_exec",
-  "description": "Escape hatch para operações que nenhuma tool cobre. Restrito ao workspace, sem rede, com timeout. Desabilitado em safe mode. Exige descrição e mudanças esperadas.",
+  "description": "Acesso total ao bpy quando nenhuma tool cobre a operação (compositor, sequencer, geometria procedural, modificadores exóticos). imports limitados a math/mathutils/bpy/bmesh, chamadas perigosas bloqueadas. Exige descrição e mudanças esperadas. Pode ser desligado por MESHLOOM_DISABLE_PYTHON=1.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["code", "description", "expected_changes"],
+  "required": ["code", "description"],
   "properties": {
     "code": { "type": "string", "minLength": 1, "maxLength": 8000 },
     "description": { "type": "string", "minLength": 10, "maxLength": 200 },
@@ -552,14 +556,12 @@ Resultado: `{pass, issues:[{code, object, count, hint, sample:[...]}], stats:{tr
         "modified": { "type": "array", "items": { "type": "string" }, "default": [] },
         "removed": { "type": "array", "items": { "type": "string" }, "default": [] }
       }
-    },
-    "timeout_ms": { "type": "integer", "minimum": 100, "maximum": 5000, "default": 2000 },
-    "allow_outside": { "type": "boolean", "default": false, "description": "Não exposto por padrão; o runtime rejeita true sem autorização explícita do usuário." }
+    }
   }
 }
 ```
 
-Guardas no addon: AST permite imports seguros (`math`, `mathutils`, `bpy`, `bmesh`), proíbe `socket`, `subprocess`, `requests`, `open` fora do temp, `os.remove`, e qualquer acesso a datablocks fora do escopo. Resultado inclui `stdout` truncado em 4 KB e o diff real (não o declarado).
+Guardas no addon: o AST aceita apenas imports de `math`, `mathutils`, `bpy` e `bmesh` (logo, sem `socket`, `subprocess`, `requests` ou `os`), proíbe chamadas `eval`, `exec`, `compile`, `open`, `__import__`, `exit` e `quit`, e rejeita qualquer nome ou atributo dunder. O app aplica timeout de 15 s à chamada. Resultado inclui `stdout` truncado em 4 KB e o diff real (não o declarado); divergência entre o diff real e o `expected_changes` vira warning. A tool é habilitada por padrão; `MESHLOOM_DISABLE_PYTHON=1` no ambiente do Blender a desliga e toda chamada passa a devolver `POLICY_DENIED`.
 
 ### 5.15 `update_plan`
 
@@ -655,7 +657,12 @@ Guardas no addon: AST permite imports seguros (`math`, `mathutils`, `bpy`, `bmes
 | `AMBIGUOUS_SELECTION` | Mais de um objeto para uma operação singular | Nomear explicitamente |
 | `INVALID_PARAM` | Tipo/faixa/enum inválidos | Corrigir conforme schema |
 | `OUTSIDE_WORKSPACE` | Alvo fora de `Meshloom` | Operar apenas no workspace |
-| `POLICY_DENIED` | `python_exec` proibido/safe mode | Usar tools ou pedir autorização |
+| `POLICY_DENIED` | `python_exec` desligado por `MESHLOOM_DISABLE_PYTHON=1`, ou física negada pelo app | Usar tools ou remover a variável |
+| `NO_CAMERA` | `render_camera` sem câmera ativa | Criar com `add_camera` |
+| `RENDER_FAILED` | Render falhou ou não gerou PNG | Conferir engine, câmera e caminho |
+| `AUDIO_EXISTS` | Nome de strip já usado | Escolher outro nome |
+| `FILE_NOT_FOUND` | Áudio inexistente no caminho | Conferir o path devolvido |
+| `AUDIO_FAILED` | Sequencer recusou o arquivo/extensão | Usar WAV/MP3/OGG/FLAC válido |
 | `BLENDER_BUSY` | Fila cheia ou operação anterior em andamento | Aguardar e repetir |
 | `TIMEOUT` | Tool excedeu a classe | Reduzir escopo ou fatiar |
 | `CANCELLED` | Usuário interrompeu | Retomar do digest |
@@ -670,9 +677,9 @@ Erros são **resultados**, não exceções: o agente sempre os vê e deve narrar
 
 | Tool | readOnly | destructive | idempotent | openWorld |
 |---|---|---|---|---|
-| `scene_digest`, `scene_diff`, `capture_viewport`, `validate_mesh` | true | false | true | false |
-| `set_transform`, `set_shading`, `frame_view`, `update_plan` | false | false | true | false |
-| `add_primitive`, `create_material`, `assign_material`, `uv_unwrap`, `keyframe_channel` | false | false | false | false |
+| `scene_digest`, `scene_diff`, `capture_viewport`, `render_camera`, `validate_mesh` | true | false | true | false |
+| `set_transform`, `set_shading`, `frame_view`, `configure_scene`, `update_plan` | false | false | true | false |
+| `add_primitive`, `add_camera`, `add_light`, `add_audio`, `generate_voice`, `create_material`, `assign_material`, `uv_unwrap`, `keyframe_channel` | false | false | false | false |
 | `edit_faces`, `boolean_op`, `delete_object`, `python_exec`, `restore_checkpoint` | false | true | false | false |
 | `export_asset`, `save_blend` | false | false | false | false |
 | `finish`, `ask_user` | true | false | true | false |
@@ -683,15 +690,15 @@ Progresso: `build_blockout`, `export_asset`, `save_blend` e `python_exec` (quand
 
 | Estágio | Tools |
 |---|---|
-| `prep` | scene_digest, ensure_collection, frame_view, set_shading, add_camera, add_lighting, update_plan |
+| `prep` | scene_digest, ensure_collection, frame_view, set_shading, add_camera, add_light, configure_scene, update_plan |
 | `blockout` | build_blockout, add_primitive, set_transform, duplicate_object, mirror_object, scene_digest, capture_viewport, update_plan |
 | `refine` | edit_faces, add_modifier, apply_modifier, boolean_op, shade_smooth, validate_mesh, capture_viewport, set_origin |
 | `materials` | create_material, assign_material, uv_unwrap, set_shading, capture_viewport |
-| `animation` | keyframe_channel, set_frame, play_animation, frame_view, capture_viewport |
-| `validate` | validate_mesh, capture_viewport, restore_checkpoint |
-| `export` | validate_mesh, export_asset, save_blend, finish |
+| `animation` | keyframe_object, set_frame, control_playback, frame_view, capture_viewport, generate_voice, add_audio |
+| `validate` | validate_mesh, capture_viewport, render_camera, restore_checkpoint |
+| `export` | validate_mesh, render_camera, export_asset, save_blend, finish |
 
-Modelos locais: 6–9 tools por estágio, sempre incluindo `scene_digest`, `update_plan` e `capture_viewport`. Modelos `high`: catálogo completo, exceto `python_exec` em safe mode.
+Modelos locais: 6–9 tools por estágio, sempre incluindo `scene_digest`, `update_plan` e `capture_viewport`. Modelos `high`: catálogo completo, incluindo `python_exec` (desligável por `MESHLOOM_DISABLE_PYTHON=1`).
 
 ## 9. Exemplos de resultado
 
@@ -784,3 +791,92 @@ As tools abaixo existem no addon real ([`blender/meshloom_addon/tools.py`](../bl
 ### 11.6 Testes
 
 [`blender/tests/test_advanced.py`](../blender/tests/test_advanced.py) cobre: criação de ação com curvas em camadas, interpolação, avaliação no meio do arco, acúmulo de chaves entre chamadas na mesma ação, rename, digest de ações, bevel aplicado, array ativo, erros de parâmetro, corpos PASSIVE/ACTIVE, bake com queda real (z 1,2 → 0,35 m), digest de física e play/pause.
+
+## 12. Implementado: câmera, luz, cena, render e áudio
+
+Fecham o circuito de "modelador completo": o agente enquadra, ilumina, configura o render, renderiza de verdade e coloca voz/trilha na sequência. Todas as tools rodam no addon, exceto `generate_voice`, que roda no app (Node) e entrega um WAV ao `add_audio`.
+
+### 12.1 `add_camera`
+
+```json
+{
+  "name": "SN_Camera_Frontal",
+  "location_m": [0, -3.2, 1.6],
+  "look_at": "SN_Cadeira",
+  "lens_mm": 85,
+  "type": "persp",
+  "activate": true,
+  "look_through": true
+}
+```
+
+- `look_at` aceita nome `SN_*` (mira no centro do bbox) ou `[x,y,z]`; é incompatível com `rotation_deg`. Sem nenhum dos dois, a câmera nasce mirando o centro da coleção.
+- `lens_mm` 8–300 (padrão 50). `type: "ortho"` usa `ortho_scale_m` (0,1–500) em vez de lente.
+- `activate: true` (padrão) vira a câmera da cena; `look_through: true` põe o viewport em modo câmera. O resultado devolve `look_at` resolvido, `scene_camera` e `viewport_camera`.
+- Default de posição sem `location_m`: centro + (0, −d, 0,55·d), com `d = max(2, 2,2 × maior dimensão da coleção)` — um 3/4 que enquadra o modelo.
+
+### 12.2 `add_light`
+
+```json
+{
+  "name": "SN_Key_Area",
+  "type": "area",
+  "location_m": [2.2, -2.6, 3.0],
+  "look_at": "SN_Cadeira",
+  "energy": 320,
+  "color": "#FFF1E0",
+  "size_m": 1.6
+}
+```
+
+- Tipos: `sun`, `area`, `point`, `spot` (padrão `area`). Energia padrão por tipo quando omitida: 3 W (sun), 150 W (area), 100 W (point), 200 W (spot).
+- `area` usa shape quadrada com `size_m`; `point`/`spot` usam `shadow_soft_size`; `sun` usa `angle_deg` (padrão 0,526°); `spot` usa `spot_size` (padrão 45°) e `spot_blend` (padrão 0,3).
+- `color` é hex sRGB e é convertido para linear. Aceita `look_at`/`rotation_deg` como a câmera.
+
+### 12.3 `configure_scene`
+
+```json
+{
+  "world_color": "#2E3138",
+  "world_strength": 0.6,
+  "engine": "eevee",
+  "resolution_px": [1280, 720],
+  "samples": 64,
+  "film_transparent": false,
+  "fps": 24,
+  "frame_start": 1,
+  "frame_end": 96
+}
+```
+
+- `engine`: `eevee` (tenta `BLENDER_EEVEE_NEXT` e cai para `BLENDER_EEVEE`), `cycles`, `workbench`. Chave desconhecida retorna `INVALID_PARAM`; engine que o Blender não oferece retorna `UNSUPPORTED`.
+- `samples` vale para Cycles (`sc.cycles.samples`) ou Eevee (`taa_render_samples`/`taa_samples`); no Workbench é ignorado e o resultado traz um warning explícito.
+- `world_color`/`world_strength` (força 0–50) criam um mundo `SN_World` com Background node se a cena não tiver um. `resolution_px` 64–4096 por eixo, `samples` 1–4096, `film_transparent` booleano, `fps` 1–120, faixa de frames 1–100000.
+- Retorna o estado real (`render`, `world`, `fps`, `frame_range`) e `warnings`.
+
+### 12.4 `render_camera`
+
+```json
+{ "camera": "SN_Camera_Frontal", "width_px": 960, "samples": 128, "label": "render final" }
+```
+
+- Sem `camera`, usa `scene.camera`; sem câmera na cena retorna `NO_CAMERA` com hint para `add_camera`.
+- `width_px` 64–2048; `height_px` omitido sai da proporção da cena. `samples` sobrescreve só para esse render.
+- Salva e restaura resolução, percentage, filepath, formato de imagem e câmera da cena; com `samples`, restaura o valor do Cycles ao final. Grava `render_<timestamp>.png` em `<MESHLOOM_STATE_DIR>/captures` e confere que o arquivo existe e tem bytes.
+- É leitura visual (não muta a cena), mas o PNG vira `artifact.created` como o `capture_viewport`, então o agente vê o render no turno seguinte. Retorna `artifact_id`, `path`, `camera`, `width`, `height`, `bytes`, `ms`, `engine`. Falha vira `RENDER_FAILED`.
+
+### 12.5 Áudio e voz
+
+```json
+{ "path": "C:/Users/<user>/.meshloom/audio/voice-<id>.wav", "name": "SN_Voz", "frame_start": 12, "volume": 0.9 }
+```
+
+- `add_audio` exige caminho absoluto existente com extensão WAV/MP3/OGG/FLAC e no máximo 50 MB. Cria o strip na sequência de vídeo (`sequence_editor_create()`), no canal pedido (1–32), com volume 0–1 e frame inicial; estende `scene.frame_end` até `strip.frame_final_end` (nunca encurta). Nome duplicado → `AUDIO_EXISTS`; arquivo ausente → `FILE_NOT_FOUND`; recusa do sequencer → `AUDIO_FAILED`.
+- `generate_voice` (app, `app/electron/voice.cjs`) sintetiza texto em pt-BR com o SAPI do Windows (`System.Speech.Synthesis`), voz padrão pt-BR com fallback para a primeira instalada, rate −10..10, texto 1–600 caracteres. O texto vai num arquivo UTF-8 temporário e os argumentos são passados em argv para o PowerShell, sem interpolação de shell. Devolve `path`, duração e voz; o agente encadeia com `add_audio` usando o path exato. Só é anunciada quando o addon anuncia `add_audio`.
+- O digest expõe `audio: [{name, frame_start, frame_end, volume}]`, então o agente confere a trilha pelo estado real.
+
+### 12.6 Digest, artefatos e testes
+
+`scene_digest` agora devolve também `render` (engine, resolução, percentage, samples, film transparente), `world` (nome, cor, força), `camera` (nome, tipo, lente/ortho) e `audio`. O evento `artifact.created` é emitido para `render_camera` além de `capture_viewport`, com `pendingImage` para a revisão visual.
+
+[`blender/tests/test_scene.py`](../blender/tests/test_scene.py) cobre câmera (look_at com dot 1.0, lente 85, ortho 2,5, `activate:false`, erros `OBJECT_EXISTS`/`INVALID_PARAM`), luzes area/sun/spot (energia, tamanho, cor, ângulo, blend, look_at), `configure_scene` em Cycles (mundo #202830, força 0,75, 320×180, 16 samples, fps 24, frames 1–48), warning do Workbench para samples, engine inválido, um render Cycles real de 128×72 com PNG no state dir e restauração das configurações, `add_audio` com WAV real (frame 5, volume 0,8, fim da cena estendido), digest com `camera`/`render`/`world`/`audio` e `python_exec` habilitado por padrão, import bloqueado e off-switch por `MESHLOOM_DISABLE_PYTHON=1`. No app, [`app/tests/voice.test.cjs`](../app/tests/voice.test.cjs) cobre o parse de WAV, validações, uma síntese SAPI real, o resumo com o próximo `add_audio` e o anúncio condicional das tools.

@@ -145,7 +145,7 @@ O walkthrough de [05-walkthrough.md](05-walkthrough.md) inteiro: foto → cadeir
 Só depois de P3, guiado por uso real:
 
 - Retopo assistido, sculpt de detalhe, normal maps a partir de high-poly.
-- Presets de câmera/iluminação, render de preview com Cycles/EEVEE, turntable.
+- Turntable automático e render de sequência de frames (o render still pela câmera com Cycles/EEVEE e a luz em 3 pontos já existem em `render_camera` e `add_light`).
 - Templates de categoria (cadeiras, mesas, luminárias) como *pointers*, não como geometria rígida.
 - Bibliotecas de materiais do usuário e consistência entre assets.
 - Colaboração/export de sessão para revisão.

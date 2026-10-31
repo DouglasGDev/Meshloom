@@ -12,6 +12,12 @@ export const TOOL_META = {
   uv_unwrap: { icon: 'scan', group: 'acabamento' },
   set_shading: { icon: 'eye', group: 'visual' },
   capture_viewport: { icon: 'camera', group: 'leitura visual' },
+  add_camera: { icon: 'camera', group: 'cena' },
+  add_light: { icon: 'sun', group: 'cena' },
+  configure_scene: { icon: 'film', group: 'cena' },
+  render_camera: { icon: 'film', group: 'leitura visual' },
+  add_audio: { icon: 'mic', group: 'áudio' },
+  generate_voice: { icon: 'mic', group: 'áudio' },
   update_plan: { icon: 'list', group: 'plano' },
   python_exec: { icon: 'terminal', group: 'escape' },
 }

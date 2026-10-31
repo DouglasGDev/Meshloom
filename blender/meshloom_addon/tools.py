@@ -4,6 +4,7 @@ import io
 import math
 import os
 import re
+import time
 
 import bmesh
 import bpy
@@ -66,6 +67,16 @@ IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", "
 MODEL_EXTENSIONS = {".gltf", ".glb"}
 MAX_MODEL_BYTES = 64 * 1024 * 1024
 MAX_MODEL_TRIS = 300000
+CAMERA_TYPES = {"persp": "PERSP", "ortho": "ORTHO"}
+LIGHT_TYPES = {"sun": "SUN", "area": "AREA", "point": "POINT", "spot": "SPOT"}
+LIGHT_ENERGY = {"sun": 3.0, "area": 150.0, "point": 100.0, "spot": 200.0}
+ENGINE_CANDIDATES = {
+    "eevee": ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"),
+    "cycles": ("CYCLES",),
+    "workbench": ("BLENDER_WORKBENCH",),
+}
+AUDIO_EXTENSIONS = {".wav", ".mp3", ".ogg", ".flac"}
+MAX_AUDIO_BYTES = 50 * 1024 * 1024
 
 PRESET_DEFAULTS = {
     "fabric": {"roughness": 0.9, "metallic": 0.0, "sheen": 0.3, "texture": "noise", "scale": 80.0, "bump": 0.12},
@@ -329,7 +340,18 @@ def tool_scene_digest(args):
         "selection",
     ]
     if not isinstance(include, list) or any(
-        item not in {"objects", "materials", "actions", "hierarchy", "selection", "camera"}
+        item
+        not in {
+            "objects",
+            "materials",
+            "actions",
+            "hierarchy",
+            "selection",
+            "camera",
+            "render",
+            "world",
+            "audio",
+        }
         for item in include
     ):
         raise ToolError("INVALID_PARAM", "include inválido.")
@@ -1605,6 +1627,700 @@ def tool_capture_viewport(args):
     return {"summary": summary, "data": data, "changed": {"added": [], "modified": [], "removed": []}}
 
 
+def _unique_name(base):
+    name = base
+    index = 2
+    while bpy.data.objects.get(name) is not None:
+        name = f"{base}_{index}"
+        index += 1
+    return name
+
+
+def _scene_point(value, label):
+    if isinstance(value, str):
+        obj = _lookup(value)
+        bpy.context.view_layer.update()
+        corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+        return sum(corners, Vector()) / max(1, len(corners))
+    return Vector(_vec(value, label))
+
+
+def _collection_center():
+    points = []
+    for obj in scene.meshloom_objects():
+        if obj.type != "MESH" or obj.hide_viewport:
+            continue
+        points.extend(obj.matrix_world @ Vector(corner) for corner in obj.bound_box)
+    if not points:
+        return Vector((0.0, 0.0, 0.5)), 1.0
+    mins = Vector(
+        (
+            min(p.x for p in points),
+            min(p.y for p in points),
+            min(p.z for p in points),
+        )
+    )
+    maxs = Vector(
+        (
+            max(p.x for p in points),
+            max(p.y for p in points),
+            max(p.z for p in points),
+        )
+    )
+    center = (mins + maxs) * 0.5
+    axes = maxs - mins
+    return center, max(0.5, axes.x, axes.y, axes.z)
+
+
+def _orient(obj, rotation, look_at, location, default_target):
+    if rotation is not None and look_at is not None:
+        raise ToolError(
+            "INVALID_PARAM",
+            "Use rotation_deg ou look_at, nunca os dois.",
+            "look_at aponta para um ponto ou objeto; rotation_deg define os eixos manualmente.",
+        )
+    if rotation is not None:
+        obj.rotation_mode = "XYZ"
+        obj.rotation_euler = Euler([math.radians(v) for v in rotation], "XYZ")
+        return None
+    target = _scene_point(look_at, "look_at") if look_at is not None else default_target
+    direction = target - Vector(location)
+    if direction.length < 1e-6:
+        raise ToolError(
+            "INVALID_PARAM",
+            "look_at coincide com location_m.",
+            "Afaste a câmera/luz do alvo ou omita look_at.",
+        )
+    obj.rotation_mode = "XYZ"
+    obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler("XYZ")
+    return target
+
+
+def _vec_round(vector):
+    return [round(float(value), 5) for value in vector]
+
+
+def tool_add_camera(args):
+    _reject_unknown(
+        args,
+        {
+            "name",
+            "location_m",
+            "look_at",
+            "rotation_deg",
+            "lens_mm",
+            "type",
+            "ortho_scale_m",
+            "activate",
+            "look_through",
+        },
+        "look_at aceita nome SN_* de objeto ou [x, y, z]; location_m é a posição da câmera em metros.",
+    )
+    raw_name = args.get("name")
+    if raw_name is None or raw_name == "":
+        name = _unique_name("SN_Camera")
+    else:
+        name = _check_name(raw_name)
+    if bpy.data.objects.get(name) is not None:
+        raise ToolError(
+            "OBJECT_EXISTS",
+            f"Já existe um objeto chamado {name}.",
+            "Use set_transform para reposicionar a câmera existente ou outro name.",
+        )
+    camera_type = str(args.get("type", "persp")).lower()
+    if camera_type not in CAMERA_TYPES:
+        raise ToolError(
+            "INVALID_PARAM",
+            f"type inválido: {camera_type!r}.",
+            'Use "persp" (perspectiva) ou "ortho" (ortográfica).',
+        )
+    lens = _num(args.get("lens_mm"), "lens_mm", 8.0, 300.0, 50.0)
+    ortho_scale = (
+        _num(args.get("ortho_scale_m"), "ortho_scale_m", 0.1, 500.0)
+        if args.get("ortho_scale_m") is not None
+        else None
+    )
+    center, size = _collection_center()
+    if "location_m" in args:
+        location = _vec(args["location_m"], "location_m")
+    else:
+        distance = max(2.0, size * 2.2)
+        location = [
+            round(center.x, 5),
+            round(center.y - distance, 5),
+            round(center.z + distance * 0.55, 5),
+        ]
+    rotation = (
+        _vec(args["rotation_deg"], "rotation_deg")
+        if args.get("rotation_deg") is not None
+        else None
+    )
+    look_at = args.get("look_at")
+    if look_at is not None and not isinstance(look_at, (str, list, tuple)):
+        raise ToolError(
+            "INVALID_PARAM",
+            "look_at precisa ser nome SN_* ou [x, y, z].",
+        )
+    activate = args.get("activate", True)
+    if not isinstance(activate, bool):
+        raise ToolError("INVALID_PARAM", "activate precisa ser booleano.")
+    look_through = args.get("look_through", False)
+    if not isinstance(look_through, bool):
+        raise ToolError("INVALID_PARAM", "look_through precisa ser booleano.")
+
+    before = scene.snapshot_state()
+    data = bpy.data.cameras.new(name)
+    data.type = CAMERA_TYPES[camera_type]
+    data.lens = lens
+    if ortho_scale is not None:
+        data.ortho_scale = ortho_scale
+    obj = bpy.data.objects.new(name, data)
+    scene.ensure_collection().objects.link(obj)
+    obj.location = location
+    target = _orient(obj, rotation, look_at, location, center)
+    if activate:
+        bpy.context.scene.camera = obj
+    if look_through:
+        _, _, space, _ = scene.find_view3d()
+        if space is not None and space.region_3d is not None:
+            space.region_3d.view_perspective = "CAMERA"
+    scene.select_only(obj)
+    bpy.context.view_layer.update()
+    after = scene.snapshot_state()
+    changed = scene.diff_state(before, after)
+    scene.bump()
+    degrees = [round(math.degrees(value), 2) for value in obj.rotation_euler]
+    summary = (
+        f"{name} criada: {'perspectiva ' + _fmt(lens) + ' mm' if camera_type == 'persp' else 'ortográfica ' + _fmt(obj.data.ortho_scale) + ' m'}, "
+        f"em ({_fmt(location[0])}, {_fmt(location[1])}, {_fmt(location[2])}) m"
+    )
+    if target is not None:
+        summary += (
+            f", mirada em ({_fmt(target.x)}, {_fmt(target.y)}, {_fmt(target.z)}) m"
+        )
+    if activate:
+        summary += "; câmera ativa da cena"
+    summary += "."
+    if look_through:
+        summary += " Viewport em visão da câmera."
+    return {
+        "summary": summary,
+        "data": {
+            "name": name,
+            "type": camera_type,
+            "lens_mm": round(lens, 1),
+            "ortho_scale_m": round(float(obj.data.ortho_scale), 3),
+            "location_m": _vec_round(obj.matrix_world.translation),
+            "rotation_deg": degrees,
+            "look_at": _vec_round(target) if target is not None else None,
+            "scene_camera": bpy.context.scene.camera.name
+            if bpy.context.scene.camera is not None
+            else None,
+            "viewport_camera": look_through,
+        },
+        "changed": changed,
+    }
+
+
+def tool_add_light(args):
+    _reject_unknown(
+        args,
+        {
+            "name",
+            "type",
+            "location_m",
+            "look_at",
+            "rotation_deg",
+            "energy",
+            "color",
+            "size_m",
+            "angle_deg",
+            "spot_blend",
+        },
+        'type é "sun", "area", "point" ou "spot"; energy em watts (sun em W/m²).',
+    )
+    kind = str(args.get("type", "area")).lower()
+    if kind not in LIGHT_TYPES:
+        raise ToolError(
+            "INVALID_PARAM",
+            f"type inválido: {kind!r}.",
+            'Use "sun", "area", "point" ou "spot".',
+        )
+    raw_name = args.get("name")
+    if raw_name is None or raw_name == "":
+        name = _unique_name("SN_Luz")
+    else:
+        name = _check_name(raw_name)
+    if bpy.data.objects.get(name) is not None:
+        raise ToolError(
+            "OBJECT_EXISTS",
+            f"Já existe um objeto chamado {name}.",
+            "Use set_transform para mover a luz existente ou outro name.",
+        )
+    energy = _num(args.get("energy"), "energy", 0.001, 100000.0, LIGHT_ENERGY[kind])
+    color = args.get("color", "#FFFFFF")
+    if not isinstance(color, str) or not HEX_RE.match(color):
+        raise ToolError("INVALID_PARAM", "color precisa ser hex sRGB #RRGGBB.")
+    size_m = _num(
+        args.get("size_m"),
+        "size_m",
+        0.0,
+        50.0,
+        {"sun": 0.0, "area": 1.0, "point": 0.0, "spot": 0.25}[kind],
+    )
+    center, size = _collection_center()
+    if "location_m" in args:
+        location = _vec(args["location_m"], "location_m")
+    else:
+        spread = max(2.0, size * 1.8)
+        location = [
+            round(center.x + spread, 5),
+            round(center.y - spread, 5),
+            round(center.z + max(1.5, size * 1.6), 5),
+        ]
+    rotation = (
+        _vec(args["rotation_deg"], "rotation_deg")
+        if args.get("rotation_deg") is not None
+        else None
+    )
+    look_at = args.get("look_at")
+    if look_at is not None and not isinstance(look_at, (str, list, tuple)):
+        raise ToolError("INVALID_PARAM", "look_at precisa ser nome SN_* ou [x, y, z].")
+
+    before = scene.snapshot_state()
+    data = bpy.data.lights.new(name, LIGHT_TYPES[kind])
+    data.energy = energy
+    data.color = _hex_to_linear(color)[:3]
+    if kind == "area":
+        data.shape = "SQUARE"
+        data.size = max(0.01, size_m)
+    elif kind in {"point", "spot"}:
+        data.shadow_soft_size = size_m
+    detail = {}
+    if kind == "sun":
+        angle = _num(args.get("angle_deg"), "angle_deg", 0.01, 45.0, 0.526)
+        data.angle = math.radians(angle)
+        detail["angle_deg"] = round(angle, 3)
+    elif kind == "spot":
+        angle = _num(args.get("angle_deg"), "angle_deg", 1.0, 180.0, 45.0)
+        blend = _num(args.get("spot_blend"), "spot_blend", 0.0, 1.0, 0.3)
+        data.spot_size = math.radians(angle)
+        data.spot_blend = blend
+        detail.update({"angle_deg": round(angle, 1), "spot_blend": round(blend, 2)})
+    obj = bpy.data.objects.new(name, data)
+    scene.ensure_collection().objects.link(obj)
+    obj.location = location
+    target = _orient(obj, rotation, look_at, location, center)
+    scene.select_only(obj)
+    bpy.context.view_layer.update()
+    after = scene.snapshot_state()
+    changed = scene.diff_state(before, after)
+    scene.bump()
+    summary = (
+        f"{name} criada: luz {kind} de {_fmt(energy)} "
+        f"{'W/m²' if kind == 'sun' else 'W'} em {color}, "
+        f"em ({_fmt(location[0])}, {_fmt(location[1])}, {_fmt(location[2])}) m."
+    )
+    if target is not None:
+        summary += (
+            f" Mirada em ({_fmt(target.x)}, {_fmt(target.y)}, {_fmt(target.z)}) m."
+        )
+    return {
+        "summary": summary,
+        "data": {
+            "name": name,
+            "type": kind,
+            "energy": round(energy, 3),
+            "color": color.upper(),
+            "size_m": round(size_m, 3),
+            "location_m": _vec_round(obj.matrix_world.translation),
+            "rotation_deg": [round(math.degrees(v), 2) for v in obj.rotation_euler],
+            "look_at": _vec_round(target) if target is not None else None,
+            **detail,
+        },
+        "changed": changed,
+    }
+
+
+def _set_engine(sc, key):
+    for candidate in ENGINE_CANDIDATES[key]:
+        try:
+            sc.render.engine = candidate
+            return candidate
+        except TypeError:
+            continue
+    raise ToolError(
+        "UNSUPPORTED",
+        f"O Blender não oferece o engine {key}.",
+        "Use outro engine: eevee, cycles ou workbench.",
+    )
+
+
+def _set_render_samples(sc, value):
+    if sc.render.engine == "CYCLES":
+        sc.cycles.samples = value
+        return True
+    if sc.render.engine == "BLENDER_WORKBENCH":
+        return False
+    eevee = getattr(sc, "eevee", None)
+    for attr in ("taa_render_samples", "taa_samples"):
+        if eevee is not None and hasattr(eevee, attr):
+            setattr(eevee, attr, value)
+            return True
+    return False
+
+
+def _world_background(world):
+    if world is None or not world.use_nodes or world.node_tree is None:
+        return None
+    return world.node_tree.nodes.get("Background")
+
+
+def tool_configure_scene(args):
+    _reject_unknown(
+        args,
+        {
+            "world_color",
+            "world_strength",
+            "engine",
+            "resolution_px",
+            "samples",
+            "film_transparent",
+            "fps",
+            "frame_start",
+            "frame_end",
+        },
+        "world_color é hex sRGB, engine é eevee/cycles/workbench, resolution_px é [largura, altura].",
+    )
+    sc = bpy.context.scene
+    notes = []
+    warnings = []
+    if args.get("world_color") is not None:
+        rgba = _hex_to_linear(args["world_color"])
+        world = sc.world
+        if world is None:
+            world = bpy.data.worlds.new("SN_World")
+            sc.world = world
+        world.use_nodes = True
+        background = _world_background(world)
+        if background is None:
+            background = world.node_tree.nodes.new("ShaderNodeBackground")
+            output = world.node_tree.nodes.get("World Output")
+            if output is None:
+                output = world.node_tree.nodes.new("ShaderNodeOutputWorld")
+            world.node_tree.links.new(background.outputs["Background"], output.inputs["Surface"])
+        background.inputs["Color"].default_value = rgba
+        notes.append(f"mundo {args['world_color'].upper()}")
+    if args.get("world_strength") is not None:
+        strength = _num(args["world_strength"], "world_strength", 0.0, 50.0)
+        world = sc.world
+        if world is None:
+            world = bpy.data.worlds.new("SN_World")
+            sc.world = world
+        world.use_nodes = True
+        background = _world_background(world)
+        if background is None:
+            raise ToolError(
+                "UNSUPPORTED",
+                "O mundo não tem node Background para ajustar a força.",
+                "Defina world_color junto para o Meshloom criar o node.",
+            )
+        background.inputs["Strength"].default_value = strength
+        notes.append(f"força {_fmt(strength)}")
+    if args.get("engine") is not None:
+        key = str(args["engine"]).lower()
+        if key not in ENGINE_CANDIDATES:
+            raise ToolError(
+                "INVALID_PARAM",
+                f"engine inválido: {args['engine']!r}.",
+                'Use "eevee", "cycles" ou "workbench".',
+            )
+        applied = _set_engine(sc, key)
+        notes.append(f"engine {applied}")
+    if args.get("resolution_px") is not None:
+        resolution = args["resolution_px"]
+        if (
+            not isinstance(resolution, (list, tuple))
+            or len(resolution) != 2
+            or any(
+                isinstance(v, bool) or not isinstance(v, int) or not 64 <= v <= 4096
+                for v in resolution
+            )
+        ):
+            raise ToolError(
+                "INVALID_PARAM",
+                "resolution_px precisa ser [largura, altura] inteiros entre 64 e 4096.",
+            )
+        sc.render.resolution_x = int(resolution[0])
+        sc.render.resolution_y = int(resolution[1])
+        sc.render.resolution_percentage = 100
+        notes.append(f"resolução {resolution[0]}×{resolution[1]}")
+    if args.get("samples") is not None:
+        samples = _int(args["samples"], "samples", 1, 4096)
+        if not _set_render_samples(sc, samples):
+            warnings.append("O engine atual não usa samples; ajuste ignorado.")
+        else:
+            notes.append(f"{samples} samples")
+    if args.get("film_transparent") is not None:
+        if not isinstance(args["film_transparent"], bool):
+            raise ToolError("INVALID_PARAM", "film_transparent precisa ser booleano.")
+        sc.render.film_transparent = args["film_transparent"]
+        notes.append("fundo transparente" if args["film_transparent"] else "fundo opaco")
+    if args.get("fps") is not None:
+        sc.render.fps = _int(args["fps"], "fps", 1, 120)
+        notes.append(f"{sc.render.fps} fps")
+    if args.get("frame_start") is not None:
+        sc.frame_start = _int(args["frame_start"], "frame_start", 1, 100000)
+    if args.get("frame_end") is not None:
+        sc.frame_end = max(
+            _int(args["frame_end"], "frame_end", 1, 100000), sc.frame_start
+        )
+    if args.get("frame_start") is not None or args.get("frame_end") is not None:
+        notes.append(f"frames {sc.frame_start}–{sc.frame_end}")
+    scene.bump()
+    render = scene.render_state(sc)
+    world = scene.world_state(sc)
+    summary = "Cena configurada" + (": " + ", ".join(notes) if notes else ".")
+    return {
+        "summary": summary,
+        "data": {
+            "engine": render["engine"],
+            "samples": render["samples"],
+            "resolution": render["resolution"],
+            "film_transparent": render["film_transparent"],
+            "world": world,
+            "fps": sc.render.fps,
+            "frame_range": [sc.frame_start, sc.frame_end],
+        },
+        "changed": {"added": [], "modified": [], "removed": []},
+        "warnings": warnings,
+    }
+
+
+def tool_render_camera(args):
+    _reject_unknown(
+        args,
+        {"camera", "width_px", "height_px", "samples", "label"},
+        "Renderiza pela câmera ativa ou pela câmera SN_* indicada em camera.",
+    )
+    sc = bpy.context.scene
+    camera_arg = args.get("camera")
+    if camera_arg is not None:
+        if not isinstance(camera_arg, str):
+            raise ToolError("INVALID_PARAM", "camera precisa ser o nome SN_* de uma câmera.")
+        cam_obj = _lookup(camera_arg)
+        if cam_obj.type != "CAMERA":
+            raise ToolError(
+                "INVALID_PARAM",
+                f"{camera_arg} não é uma câmera.",
+                "Chame add_camera para criar uma câmera SN_* primeiro.",
+            )
+    else:
+        cam_obj = sc.camera
+        if cam_obj is None:
+            raise ToolError(
+                "NO_CAMERA",
+                "A cena não tem câmera ativa.",
+                "Chame add_camera para criar e ativar uma câmera antes de renderizar.",
+            )
+    width = _int(args.get("width_px"), "width_px", 64, 2048, 960)
+    if args.get("height_px") is None:
+        height = max(
+            64,
+            min(
+                2048,
+                round(width * sc.render.resolution_y / max(1, sc.render.resolution_x)),
+            ),
+        )
+    else:
+        height = _int(args["height_px"], "height_px", 64, 2048)
+    samples = (
+        _int(args["samples"], "samples", 1, 4096)
+        if args.get("samples") is not None
+        else None
+    )
+    label = args.get("label", "")
+    if not isinstance(label, str) or len(label) > 80:
+        raise ToolError("INVALID_PARAM", "label precisa ser string de até 80 caracteres.")
+
+    render = sc.render
+    previous = (
+        render.resolution_x,
+        render.resolution_y,
+        render.resolution_percentage,
+        render.filepath,
+        render.image_settings.file_format,
+    )
+    previous_camera = sc.camera
+    previous_samples = None
+    if samples is not None:
+        previous_samples = (
+            getattr(sc.cycles, "samples", None)
+            if render.engine == "CYCLES"
+            else None
+        )
+    path = os.path.join(
+        capture.capture_dir(), f"render_{int(time.time() * 1000)}.png"
+    )
+    started = 0.0
+    try:
+        render.resolution_x = width
+        render.resolution_y = height
+        render.resolution_percentage = 100
+        render.image_settings.file_format = "PNG"
+        render.filepath = path
+        sc.camera = cam_obj
+        if samples is not None:
+            _set_render_samples(sc, samples)
+        bpy.context.view_layer.update()
+        started = time.perf_counter()
+        bpy.ops.render.render(write_still=True)
+        elapsed = round((time.perf_counter() - started) * 1000.0, 1)
+    except Exception as exc:
+        raise ToolError(
+            "RENDER_FAILED",
+            f"O render falhou: {exc}",
+            "Confira o engine em configure_scene (cycles ou workbench) e tente de novo.",
+        )
+    finally:
+        (
+            render.resolution_x,
+            render.resolution_y,
+            render.resolution_percentage,
+            render.filepath,
+            render.image_settings.file_format,
+        ) = previous
+        sc.camera = previous_camera
+        if samples is not None and previous_samples is not None:
+            sc.cycles.samples = previous_samples
+    if not os.path.isfile(path) or os.path.getsize(path) == 0:
+        raise ToolError(
+            "RENDER_FAILED",
+            "O render não gerou arquivo.",
+            "Verifique a câmera ativa e o engine da cena.",
+        )
+    size = os.path.getsize(path)
+    artifact_id = os.path.splitext(os.path.basename(path))[0]
+    summary = (
+        f"Render {width}×{height} pela câmera {cam_obj.name} em {elapsed} ms "
+        f"({size} bytes)."
+    )
+    return {
+        "summary": summary,
+        "data": {
+            "artifact_id": artifact_id,
+            "path": path,
+            "camera": cam_obj.name,
+            "width": width,
+            "height": height,
+            "bytes": size,
+            "ms": elapsed,
+            "engine": render.engine,
+            "label": label,
+        },
+        "changed": {"added": [], "modified": [], "removed": []},
+    }
+
+
+def _audio_strips(sc):
+    editor = getattr(sc, "sequence_editor", None)
+    if editor is None:
+        return None, None
+    strips = getattr(editor, "strips", None)
+    if strips is None:
+        strips = getattr(editor, "sequences", None)
+    return editor, strips
+
+
+def tool_add_audio(args):
+    _reject_unknown(
+        args,
+        {"path", "name", "frame_start", "volume", "channel"},
+        "path é o arquivo de voz absoluto gerado por generate_voice; frame_start define onde o som começa.",
+    )
+    path = args.get("path")
+    if not isinstance(path, str) or not os.path.isabs(path):
+        raise ToolError(
+            "INVALID_PARAM",
+            "path precisa ser um caminho absoluto de arquivo de áudio.",
+            "Use o path devolvido por generate_voice.",
+        )
+    extension = os.path.splitext(path)[1].lower()
+    if extension not in AUDIO_EXTENSIONS:
+        raise ToolError(
+            "INVALID_PARAM",
+            f"Extensão de áudio não suportada: {extension or 'sem extensão'}.",
+            "Use .wav, .mp3, .ogg ou .flac (generate_voice devolve .wav).",
+        )
+    if not os.path.isfile(path):
+        raise ToolError(
+            "FILE_NOT_FOUND",
+            f"Arquivo de áudio não existe: {path}.",
+            "Gere a voz de novo com generate_voice e use o path exato devolvido.",
+        )
+    if os.path.getsize(path) > MAX_AUDIO_BYTES:
+        raise ToolError(
+            "INVALID_PARAM",
+            "Arquivo de áudio maior que 50 MB.",
+            "Gere um texto mais curto em generate_voice.",
+        )
+    raw_name = args.get("name")
+    name = "SN_Voz" if raw_name is None or raw_name == "" else _check_name(raw_name)
+    frame_start = _int(args.get("frame_start"), "frame_start", 1, 100000, 1)
+    volume = _num(args.get("volume"), "volume", 0.0, 1.0, 1.0)
+    channel = _int(args.get("channel"), "channel", 1, 32, 1)
+    sc = bpy.context.scene
+    editor, strips = _audio_strips(sc)
+    if strips is None:
+        if editor is None:
+            editor = sc.sequence_editor_create()
+        strips = getattr(editor, "strips", None) or getattr(editor, "sequences", None)
+    if strips is None:
+        raise ToolError(
+            "UNSUPPORTED",
+            "O Blender não expôs a sequência de vídeo para áudio.",
+            "Verifique se o addon está na versão atual e reinicie o Blender.",
+        )
+    for strip in strips:
+        if strip.name == name:
+            raise ToolError(
+                "AUDIO_EXISTS",
+                f"Já existe uma faixa de áudio chamada {name}.",
+                "Use outro name ou delete a faixa no Blender.",
+            )
+    try:
+        strip = strips.new_sound(
+            name=name, filepath=path, channel=channel, frame_start=frame_start
+        )
+    except Exception as exc:
+        raise ToolError(
+            "AUDIO_FAILED",
+            f"O áudio não pôde ser adicionado: {exc}",
+            "Confirme que o arquivo é um WAV/MP3/OGG/FLAC válido.",
+        )
+    strip.volume = volume
+    frame_end = int(round(strip.frame_final_end))
+    sc.frame_end = max(sc.frame_end, frame_end)
+    scene.bump()
+    summary = (
+        f"Faixa de áudio {name} adicionada em {path}: frames {frame_start}–{frame_end}, "
+        f"volume {_fmt(volume)}, canal {channel}. Fim da cena em {sc.frame_end}."
+    )
+    return {
+        "summary": summary,
+        "data": {
+            "name": name,
+            "path": path,
+            "frame_start": frame_start,
+            "frame_end": frame_end,
+            "volume": round(volume, 3),
+            "channel": channel,
+            "frame_range": [sc.frame_start, sc.frame_end],
+        },
+        "changed": {"added": [], "modified": [], "removed": []},
+    }
+
+
 def tool_update_plan(args):
     items = args.get("items")
     if not isinstance(items, list) or not 1 <= len(items) <= 12:
@@ -2691,11 +3407,11 @@ def tool_control_playback(args):
 
 
 def tool_python_exec(args):
-    if os.environ.get("MESHLOOM_ALLOW_PYTHON") != "1":
+    if os.environ.get("MESHLOOM_DISABLE_PYTHON") == "1":
         raise ToolError(
             "POLICY_DENIED",
-            "python_exec desabilitado neste ambiente.",
-            "Use as tools normais: delete_object remove objetos, set_transform move, add_primitive cria. Peça autorização para habilitar python_exec.",
+            "python_exec desligado por MESHLOOM_DISABLE_PYTHON=1.",
+            "Use as tools normais ou remova a variável para reativar o acesso total ao bpy.",
         )
     code = args.get("code")
     description = args.get("description", "")
@@ -2762,6 +3478,11 @@ HANDLERS = {
     "import_model": tool_import_model,
     "set_shading": tool_set_shading,
     "capture_viewport": tool_capture_viewport,
+    "add_camera": tool_add_camera,
+    "add_light": tool_add_light,
+    "configure_scene": tool_configure_scene,
+    "render_camera": tool_render_camera,
+    "add_audio": tool_add_audio,
     "orbit_view": tool_orbit_view,
     "pick_object": tool_pick_object,
     "drag_begin": tool_drag_begin,
@@ -2789,6 +3510,10 @@ MUTATING = {
     "keyframe_object",
     "add_rigid_body",
     "add_modifier",
+    "add_camera",
+    "add_light",
+    "configure_scene",
+    "add_audio",
     "python_exec",
 }
 
@@ -3426,7 +4151,7 @@ SCHEMAS = [
         "type": "function",
         "function": {
             "name": "python_exec",
-            "description": "Escape hatch para operações que nenhuma tool cobre. Desabilitado por padrão; exige descrição e mudanças esperadas.",
+            "description": "Acesso total ao bpy (bpy.ops, dados, nodes, compositor, sequencer) com imports e chamadas perigosas bloqueados. Use quando nenhuma tool específica cobrir a operação; exige descrição e mudanças esperadas.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": False,
@@ -3485,6 +4210,197 @@ SCHEMAS = [
                         "maxItems": 3,
                         "items": {"type": "number", "exclusiveMinimum": 0},
                     },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_camera",
+            "description": "Cria uma câmera SN_* na coleção Meshloom e a torna a câmera ativa da cena. look_at aceita o nome SN_* de um objeto (mira no centro do bbox) ou um ponto [x,y,z] em metros; omissão mira no centro da coleção. lens_mm 8–300 para perspectiva; type ortho usa ortho_scale_m.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "pattern": "^SN_[A-Za-z][A-Za-z0-9_]{1,63}$",
+                        "description": "Padrão: SN_Camera único.",
+                    },
+                    "location_m": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {"type": "number"},
+                        "description": "Posição da câmera em metros. Padrão: vista 3/4 automática em frente à coleção.",
+                    },
+                    "look_at": {
+                        "type": ["string", "array"],
+                        "description": "Nome SN_* de objeto ou ponto [x,y,z] para onde a câmera olha. Padrão: centro da coleção.",
+                    },
+                    "rotation_deg": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {"type": "number"},
+                        "description": "Rotação XYZ em graus; alternativa a look_at.",
+                    },
+                    "lens_mm": {
+                        "type": "number",
+                        "minimum": 8,
+                        "maximum": 300,
+                        "description": "Distância focal. Padrão: 50.",
+                    },
+                    "type": {"enum": ["persp", "ortho"], "description": "Padrão: persp."},
+                    "ortho_scale_m": {
+                        "type": "number",
+                        "minimum": 0.1,
+                        "maximum": 500,
+                        "description": "Largura visível em metros para câmera ortográfica.",
+                    },
+                    "activate": {
+                        "type": "boolean",
+                        "description": "Define como scene.camera. Padrão: true.",
+                    },
+                    "look_through": {
+                        "type": "boolean",
+                        "description": "Coloca o viewport em visão da câmera. Padrão: false.",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_light",
+            "description": "Cria uma luz SN_* na coleção Meshloom. type sun (direcional), area (softbox), point (lâmpada) ou spot (holofote). energy em watts (sun em W/m²); color hex sRGB; look_at mira no objeto/ponto. Use 2–3 luzes para iluminar cena ou personagem.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "name": {
+                        "type": "string",
+                        "pattern": "^SN_[A-Za-z][A-Za-z0-9_]{1,63}$",
+                        "description": "Padrão: SN_Luz único.",
+                    },
+                    "type": {"enum": ["sun", "area", "point", "spot"]},
+                    "location_m": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {"type": "number"},
+                    },
+                    "look_at": {
+                        "type": ["string", "array"],
+                        "description": "Nome SN_* de objeto ou ponto [x,y,z] para onde a luz aponta.",
+                    },
+                    "rotation_deg": {
+                        "type": "array",
+                        "minItems": 3,
+                        "maxItems": 3,
+                        "items": {"type": "number"},
+                    },
+                    "energy": {
+                        "type": "number",
+                        "minimum": 0.001,
+                        "maximum": 100000,
+                        "description": "Padrão: sun 3 W/m², area 150 W, point 100 W, spot 200 W.",
+                    },
+                    "color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+                    "size_m": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 50,
+                        "description": "Tamanho da área ou raio suave de point/spot. Padrão: area 1 m, spot 0.25 m.",
+                    },
+                    "angle_deg": {
+                        "type": "number",
+                        "minimum": 0.01,
+                        "maximum": 180,
+                        "description": "Ângulo do sol (padrão 0.526°) ou abertura do spot (padrão 45°).",
+                    },
+                    "spot_blend": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 1,
+                        "description": "Suavidade da borda do spot. Padrão: 0.3.",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "configure_scene",
+            "description": "Configura mundo, engine, resolução, samples, transparência e linha do tempo: world_color hex, world_strength, engine eevee/cycles/workbench, resolution_px [largura, altura], samples, film_transparent, fps, frame_start/frame_end. Tudo é opcional; só o que for enviado muda.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "world_color": {"type": "string", "pattern": "^#[0-9A-Fa-f]{6}$"},
+                    "world_strength": {"type": "number", "minimum": 0, "maximum": 50},
+                    "engine": {"enum": ["eevee", "cycles", "workbench"]},
+                    "resolution_px": {
+                        "type": "array",
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "items": {"type": "integer", "minimum": 64, "maximum": 4096},
+                    },
+                    "samples": {"type": "integer", "minimum": 1, "maximum": 4096},
+                    "film_transparent": {"type": "boolean"},
+                    "fps": {"type": "integer", "minimum": 1, "maximum": 120},
+                    "frame_start": {"type": "integer", "minimum": 1, "maximum": 100000},
+                    "frame_end": {"type": "integer", "minimum": 1, "maximum": 100000},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "render_camera",
+            "description": "Renderiza um quadro pela câmera ativa (ou pela câmera SN_* indicada), grava PNG em <state>/captures e devolve o path e o artifact para revisão visual. Respeita engine, mundo e samples de configure_scene; é mais lento que capture_viewport.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "camera": {
+                        "type": "string",
+                        "description": "Nome SN_* da câmera. Padrão: câmera ativa da cena.",
+                    },
+                    "width_px": {"type": "integer", "minimum": 64, "maximum": 2048},
+                    "height_px": {"type": "integer", "minimum": 64, "maximum": 2048},
+                    "samples": {"type": "integer", "minimum": 1, "maximum": 4096},
+                    "label": {"type": "string", "maxLength": 80},
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "add_audio",
+            "description": "Adiciona um arquivo de áudio (voz gerada por generate_voice) como faixa sonora da cena, começando em frame_start, e estende o fim da cena para caber o som. Use para dar voz a personagem ou narração.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["path"],
+                "properties": {
+                    "path": {
+                        "type": "string",
+                        "description": "Caminho absoluto do áudio devolvido por generate_voice (nunca invente).",
+                    },
+                    "name": {
+                        "type": "string",
+                        "pattern": "^SN_[A-Za-z][A-Za-z0-9_]{1,63}$",
+                        "description": "Padrão: SN_Voz.",
+                    },
+                    "frame_start": {"type": "integer", "minimum": 1, "maximum": 100000},
+                    "volume": {"type": "number", "minimum": 0, "maximum": 1},
+                    "channel": {"type": "integer", "minimum": 1, "maximum": 32},
                 },
             },
         },

@@ -4,12 +4,14 @@ const { TOOLS } = require('./toolschemas.cjs')
 const { runTextureTool } = require('./textures.cjs')
 const { runModelTool } = require('./models.cjs')
 const { runWebTool } = require('./web.cjs')
+const { runVoiceTool } = require('./voice.cjs')
 const { buildSystemPrompt, buildVisionReviewPrompt } = require('./prompt.cjs')
 
 const TEXTURE_TOOLS = new Set(['find_texture', 'download_texture'])
 const MODEL_TOOLS = new Set(['find_model', 'download_model'])
 const WEB_TOOLS = new Set(['web_search', 'web_fetch'])
-const APP_TOOLS = new Set([...TEXTURE_TOOLS, ...MODEL_TOOLS, ...WEB_TOOLS])
+const VOICE_TOOLS = new Set(['generate_voice'])
+const APP_TOOLS = new Set([...TEXTURE_TOOLS, ...MODEL_TOOLS, ...WEB_TOOLS, ...VOICE_TOOLS])
 const PHYSICS_TOOLS = new Set(['add_rigid_body', 'bake_physics'])
 const PHYSICS_INTENT =
   /f[íi]sica|corpo\s*r[íi]gido|gravidade|colis[ãa]o|derrub|queda livre|cair|caia|caindo|cai\b|tomb\w*|passive|simul\w*/i
@@ -29,6 +31,7 @@ function appToolKind(name) {
   if (TEXTURE_TOOLS.has(name)) return 'texture'
   if (MODEL_TOOLS.has(name)) return 'model'
   if (WEB_TOOLS.has(name)) return 'web'
+  if (VOICE_TOOLS.has(name)) return 'voice'
   return null
 }
 
@@ -75,6 +78,12 @@ const TIMEOUTS = {
   group_objects: 30000,
   set_shading: 5000,
   capture_viewport: 30000,
+  add_camera: 15000,
+  add_light: 15000,
+  configure_scene: 20000,
+  render_camera: 120000,
+  add_audio: 15000,
+  generate_voice: 60000,
   set_frame: 5000,
   keyframe_object: 20000,
   add_rigid_body: 10000,
@@ -1001,6 +1010,18 @@ function syntheticNarration(call) {
       return `Mudando o viewport para ${args.mode || 'material'}.`
     case 'capture_viewport':
       return `Conferindo o viewport${args.view ? ' (' + args.view + ')' : ''}.`
+    case 'add_camera':
+      return `Criando a câmera ${args.name || 'SN_Camera'}${args.lens_mm ? ' (' + args.lens_mm + ' mm)' : ''}.`
+    case 'add_light':
+      return `Adicionando luz ${args.type || 'area'} ${args.name || 'SN_Luz'}.`
+    case 'configure_scene':
+      return 'Configurando cena, mundo e render.'
+    case 'render_camera':
+      return `Renderizando pela câmera${args.camera ? ' ' + args.camera : ' ativa'}.`
+    case 'add_audio':
+      return `Adicionando áudio ${args.name || 'SN_Voz'} na cena.`
+    case 'generate_voice':
+      return 'Gerando a voz do personagem.'
     case 'set_frame':
       return `Posicionando o frame em ${args.frame}.`
     case 'keyframe_object':
@@ -1032,7 +1053,7 @@ function syntheticNarration(call) {
     case 'update_plan':
       return 'Atualizando o plano.'
     case 'python_exec':
-      return 'Executando um script restrito.'
+      return 'Executando um script no Blender.'
     default:
       return `Executando ${call.name}.`
   }
@@ -1292,10 +1313,12 @@ class Agent {
     if (!advertised || advertised.length === 0) return TOOLS
     // find_texture/download_texture rodam no app: só fazem sentido com material no addon.
     const canMaterial = advertised.includes('create_material')
+    const canAudio = advertised.includes('add_audio')
     return TOOLS.filter((tool) => {
       const name = tool.function.name
       if (advertised.includes(name)) return true
       if (TEXTURE_TOOLS.has(name)) return canMaterial
+      if (VOICE_TOOLS.has(name)) return canAudio
       return MODEL_TOOLS.has(name) || WEB_TOOLS.has(name)
     })
   }
@@ -1978,7 +2001,9 @@ class Agent {
               ? await runTextureTool(call.name, call.arguments)
               : kind === 'model'
                 ? await runModelTool(call.name, call.arguments)
-                : await runWebTool(call.name, call.arguments)
+                : kind === 'voice'
+                  ? await runVoiceTool(call.name, call.arguments)
+                  : await runWebTool(call.name, call.arguments)
           envelope = {
             ok: Boolean(result.ok),
             sceneRev: liveRev,
@@ -2012,7 +2037,7 @@ class Agent {
         if (envelope.ok) {
           failedCalls.delete(callKey)
           failedStreak = 0
-          if (APP_TOOLS.has(call.name)) internetCalls += 1
+          if (APP_TOOLS.has(call.name) && !VOICE_TOOLS.has(call.name)) internetCalls += 1
         } else {
           failedStreak += 1
           if (call.name === 'update_plan') planFailures += 1
@@ -2051,7 +2076,7 @@ class Agent {
         this.stats.tools += 1
         lastToolFailed = !envelope.ok
         if (envelope.ok) batchSucceeded = true
-        if (envelope.ok && call.name === 'capture_viewport') {
+        if (envelope.ok && ['capture_viewport', 'render_camera'].includes(call.name)) {
           captures += 1
           captureFrames.push(Number.isFinite(liveFrame) ? liveFrame : null)
         }
@@ -2082,7 +2107,7 @@ class Agent {
         }
         if (!envelope.ok) {
           this.stats.errors += 1
-        } else if (call.name === 'capture_viewport') {
+        } else if (['capture_viewport', 'render_camera'].includes(call.name)) {
           mutatedSinceCapture = false
         } else if (
           [
@@ -2096,6 +2121,10 @@ class Agent {
             'keyframe_object',
             'add_rigid_body',
             'add_modifier',
+            'add_camera',
+            'add_light',
+            'configure_scene',
+            'add_audio',
             'python_exec',
           ].includes(call.name) &&
           (call.name === 'set_shading' ||
@@ -2126,7 +2155,12 @@ class Agent {
           this.plan = envelope.data.items
           this.emit({ type: 'plan.updated', ts: Date.now(), data: { items: this.plan } })
         }
-        if (envelope.ok && call.name === 'capture_viewport' && envelope.data && envelope.data.path) {
+        if (
+          envelope.ok &&
+          ['capture_viewport', 'render_camera'].includes(call.name) &&
+          envelope.data &&
+          envelope.data.path
+        ) {
           const base64 = loadImageBase64(envelope.data.path)
           this.emit({
             type: 'artifact',
