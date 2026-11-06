@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import Icon from './Icons.jsx'
-import { clip, fmtInt, fmtTime, fmtVec, prettyJson, shortId } from '../lib/format.js'
+import { clip, decodeRate, fmtInt, fmtMs, fmtRate, fmtTime, fmtVec, prettyJson, shortId } from '../lib/format.js'
 import { sceneView } from '../state.js'
 
 const TABS = [
@@ -90,6 +90,7 @@ function SceneTab({ state }) {
 function ContextTab({ state }) {
   const context = state.context
   const metrics = state.metrics
+  const m = (metrics && metrics.metrics) || {}
   if (!context) {
     return (
       <div className="ins-empty">
@@ -132,13 +133,32 @@ function ContextTab({ state }) {
       {metrics && (
         <div className="ctx-metrics">
           <span>1º token</span>
-          <b>{metrics.firstDeltaMs !== null && metrics.firstDeltaMs !== undefined ? `${fmtInt(metrics.firstDeltaMs)} ms` : '—'}</b>
+          <b>{fmtMs(metrics.firstDeltaMs)}</b>
           <span>total</span>
-          <b>{fmtInt(metrics.totalMs)} ms</b>
-          <span>tokens saída</span>
-          <b>{metrics.metrics?.eval_count ?? '—'}</b>
-          <span>tokens entrada</span>
-          <b>{metrics.metrics?.prompt_eval_count ?? '—'}</b>
+          <b>{fmtMs(metrics.totalMs)}</b>
+          {Number.isFinite(m.promptEvalMs) || Number.isFinite(m.evalMs) ? (
+            <>
+              <span>prompt</span>
+              <b>{fmtMs(m.promptEvalMs)}</b>
+              <span>geração</span>
+              <b>{fmtMs(m.evalMs)}</b>
+              <span>tokens entrada</span>
+              <b>{fmtInt(m.promptEvalCount)}</b>
+              <span>tokens saída</span>
+              <b>{fmtInt(m.evalCount)}</b>
+              <span>decodificação</span>
+              <b>{fmtRate(decodeRate(m))}</b>
+              <span>carga</span>
+              <b>{fmtMs(m.loadMs)}</b>
+            </>
+          ) : (
+            <>
+              <span>tokens entrada</span>
+              <b>{fmtInt(m.promptTokens)}</b>
+              <span>tokens saída</span>
+              <b>{fmtInt(m.completionTokens)}</b>
+            </>
+          )}
         </div>
       )}
 

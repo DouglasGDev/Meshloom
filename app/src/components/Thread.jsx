@@ -1,10 +1,49 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import ToolCard from './ToolCard.jsx'
 import PlanCard from './PlanCard.jsx'
 import Composer from './Composer.jsx'
-import { fmtInt, shortId } from '../lib/format.js'
+import { fmtCost, fmtInt, shortId } from '../lib/format.js'
 import { sceneView } from '../state.js'
+
+const imageCache = new Map()
+
+function useArtifactImage(path) {
+  const [src, setSrc] = useState(path ? imageCache.get(path) || '' : '')
+  useEffect(() => {
+    if (!path || src) return undefined
+    let active = true
+    window.meshloom
+      .readArtifact(path)
+      .then((url) => {
+        if (!active) return
+        if (url) imageCache.set(path, url)
+        setSrc(url || '')
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [path, src])
+  return src
+}
+
+function ReferenceThumb({ image, onOpenArtifact }) {
+  const src = useArtifactImage(image.path)
+  return (
+    <button
+      type="button"
+      className="ref-thumb"
+      onClick={() =>
+        src && onOpenArtifact({ src, label: image.name || 'referência', caption: 'imagem de referência' })
+      }
+      disabled={!src}
+      title={image.name || 'referência'}
+    >
+      {src ? <img src={src} alt={image.name || 'referência'} /> : <i className="mini-spinner" />}
+    </button>
+  )
+}
 
 const SUGGESTIONS = [
   'Faça um cubo de 0,5 m, uma esfera de 0,3 m e um cilindro de 0,4 m; coloque a esfera sobre o cubo.',
@@ -47,10 +86,21 @@ function AssistantBubble({ item }) {
   )
 }
 
-function UserBubble({ item }) {
+function UserBubble({ item, onOpenArtifact }) {
   return (
     <div className="user-msg">
       <div className="user-bubble">
+        {item.images?.length > 0 && (
+          <div className="ref-strip">
+            {item.images.map((image) => (
+              <ReferenceThumb
+                key={image.path || image.name}
+                image={image}
+                onOpenArtifact={onOpenArtifact}
+              />
+            ))}
+          </div>
+        )}
         <p>{item.text}</p>
       </div>
       <span className="avatar user-avatar">EU</span>
@@ -58,11 +108,50 @@ function UserBubble({ item }) {
   )
 }
 
+function ReferenceCard({ item, onOpenArtifact }) {
+  const [open, setOpen] = useState(false)
+  const long = String(item.text || '').length > 420
+  return (
+    <article className="card reference-card">
+      <header>
+        <span className="ref-tag">
+          <Icon name="image" size={11} />
+          referência analisada
+        </span>
+        {fmtCost(item) && <span className="call-cost">{fmtCost(item)}</span>}
+        {item.images?.length > 0 && (
+          <div className="ref-strip">
+            {item.images.map((image) => (
+              <ReferenceThumb
+                key={image.path || image.name}
+                image={image}
+                onOpenArtifact={onOpenArtifact}
+              />
+            ))}
+          </div>
+        )}
+      </header>
+      {item.error ? (
+        <p className="ref-error">{item.error}</p>
+      ) : (
+        <p className={`ref-brief ${long && !open ? 'is-clamped' : ''}`}>{item.text}</p>
+      )}
+      {long && (
+        <button type="button" className="mini-btn ref-more" onClick={() => setOpen(!open)}>
+          {open ? 'menos' : 'brief completo'}
+        </button>
+      )}
+    </article>
+  )
+}
+
 function Observation({ item }) {
+  const cost = fmtCost(item)
   return (
     <div className="observation">
       <Icon name="eye" size={11} />
       <span>{item.text}</span>
+      {cost && <em className="obs-cost">{cost}</em>}
     </div>
   )
 }
@@ -162,8 +251,11 @@ export default function Thread({
       <div className="thread-scroll" ref={scrollRef} onScroll={onScroll}>
         {thread.length === 0 && <EmptyThread onSuggestion={onSuggestion} />}
         {thread.map((item) => {
-          if (item.kind === 'user') return <UserBubble key={item.id} item={item} />
+          if (item.kind === 'user')
+            return <UserBubble key={item.id} item={item} onOpenArtifact={onOpenArtifact} />
           if (item.kind === 'assistant') return <AssistantBubble key={item.id} item={item} />
+          if (item.kind === 'reference')
+            return <ReferenceCard key={item.id} item={item} onOpenArtifact={onOpenArtifact} />
           if (item.kind === 'tool')
             return (
               <ToolCard key={item.callId} item={item} onOpenArtifact={onOpenArtifact} />

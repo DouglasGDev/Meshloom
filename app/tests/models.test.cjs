@@ -70,6 +70,23 @@ test('rankModels traduz consulta em português e ordena por termo e downloads', 
   )
 })
 
+test('find_model barra assunto humano e aponta as tools de personagem', async () => {
+  const chamado = []
+  const fetchImpl = async (url) => {
+    chamado.push(url)
+    return { ok: true, json: async () => ({ lion_head: { name: 'Lion Head' } }) }
+  }
+  assert.deepEqual(rankModels(catalog, 'cabeça humana realistic head', 5), [])
+  const out = await runModelTool('find_model', { query: 'corpo humano feminino' }, { fetchImpl })
+  assert.equal(out.ok, false)
+  assert.equal(out.error.code, 'CATALOG_HAS_NO_HUMAN_ASSET')
+  assert.match(out.error.hint, /add_face/)
+  assert.match(out.error.hint, /add_body/)
+  assert.match(out.error.hint, /add_hair/)
+  assert.match(out.error.hint, /preset "skin"/)
+  assert.deepEqual(chamado, [])
+})
+
 test('dimensionsMeters converte mm e recusa valores inválidos', () => {
   assert.deepEqual(dimensionsMeters([450, 500, 900]), [0.45, 0.5, 0.9])
   assert.equal(dimensionsMeters([450, 0, 900]), null)

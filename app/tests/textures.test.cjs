@@ -7,6 +7,8 @@ const crypto = require('node:crypto')
 
 const {
   tokenizeQuery,
+  humanTerms,
+  matchesToken,
   rankTextures,
   pickDiffuse,
   isSupportedImage,
@@ -61,6 +63,59 @@ test('busca ranqueia por termo e downloads, com limite', () => {
   )
   const ingles = rankTextures(catalog, 'linen', 5)
   assert.deepEqual(ingles.map((item) => item.id), ['linen_fabric'])
+})
+
+test('casa palavra inteira: "pele" não cai dentro de "sapele"', () => {
+  const madeira = {
+    sapele_veneer: {
+      name: 'Sapele Veneer',
+      categories: ['wood', 'raw wood'],
+      tags: ['brown', 'veneer'],
+      download_count: 4000,
+    },
+    linen_fabric: { name: 'Linen Fabric', categories: ['fabric'], tags: ['white'] },
+  }
+  assert.equal(matchesToken('skin', 'sapele'), 0)
+  assert.equal(matchesToken('chair', 'armchair'), 0)
+  assert.equal(matchesToken('wood', 'woods'), 2)
+  assert.equal(matchesToken('wood', 'wooden'), 1)
+  assert.deepEqual(rankTextures(madeira, 'pele humana quente', 5), [])
+  assert.deepEqual(
+    rankTextures(madeira, 'madeira', 5).map((item) => item.id),
+    ['sapele_veneer']
+  )
+})
+
+test('id em CamelCase continua casando', () => {
+  const cadeiras = {
+    WoodenChair_01: { name: 'Wooden Chair', categories: ['furniture', 'chair'], download_count: 9000 },
+    metal_jug: { name: 'Metal Jug', categories: ['props'], download_count: 300 },
+  }
+  assert.deepEqual(
+    rankTextures(cadeiras, 'cadeira', 5).map((item) => item.id),
+    ['WoodenChair_01']
+  )
+})
+
+test('termo humano barra a busca inteira e aponta o caminho procedural', () => {
+  assert.deepEqual(humanTerms(tokenizeQuery('pele humana')), ['skin', 'humana'])
+  assert.deepEqual(humanTerms(tokenizeQuery('cabelo cacheado')), ['hair'])
+  assert.deepEqual(humanTerms(tokenizeQuery('cadeira de madeira')), [])
+})
+
+test('find_texture recusa assunto humano antes de tocar na rede', async () => {
+  const chamado = []
+  const fetchImpl = async (url) => {
+    chamado.push(url)
+    return { ok: true, json: async () => ({ sapele_veneer: { name: 'Sapele Veneer' } }) }
+  }
+  const out = await runTextureTool('find_texture', { query: 'pele humana quente #E0B8A8' }, { fetchImpl })
+  assert.equal(out.ok, false)
+  assert.equal(out.error.code, 'CATALOG_HAS_NO_HUMAN_ASSET')
+  assert.match(out.error.message, /termo: skin, humana/)
+  assert.match(out.error.hint, /"preset":"skin"/)
+  assert.match(out.error.hint, /para cabelo use add_hair/)
+  assert.deepEqual(chamado, [])
 })
 
 test('pickDiffuse escolhe JPG 1k e recusa host estranho', () => {

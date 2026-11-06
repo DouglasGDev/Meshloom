@@ -1,6 +1,6 @@
 # Latência e feedback visual constante
 
-> Documento 7 de 7. Orçamento por salto, decisões técnicas, truques de pipeline, anti-padrões e instrumentação. Complementa [02-liveness.md](02-liveness.md).
+> Documento 7 de 8. Orçamento por salto, decisões técnicas, truques de pipeline, anti-padrões e instrumentação. Complementa [02-liveness.md](02-liveness.md).
 
 ## 1. Orçamento por salto
 
@@ -95,6 +95,8 @@ Regra: uma tool em lote é aceitável **somente** se emitir progresso e diffs po
 
 ### 3.6 Frames: capturar barato, transportar cru, encodar fora
 
+> No build atual não há encode WebP/sharp: o frame RGBA cru vai do addon ao renderer por `MessagePort` e é pintado com `ImageData`. O encode em worker Node descrito abaixo é alvo, não implementado.
+
 - `GPUOffScreen` em 640×360, 24 fps por padrão (`MESHLOOM_MIRROR_FPS`, 1–60), sem overlays do Blender.
 - RGBA cru no socket visual (≈900 KB/frame, 11 MB/s em loopback — irrelevante).
 - Encode WebP/JPEG em worker Node (sharp), 4–10 ms; `MessagePort` com `ArrayBuffer` transferível para o renderer.
@@ -116,6 +118,8 @@ Regra: uma tool em lote é aceitável **somente** se emitir progresso e diffs po
 - Ao abrir a sessão: conectar ao Blender, pedir digest, enquadrar a cena, carregar o modelo (keep-alive), enviar um turno vazio? Não — apenas aqueça a conexão HTTP/2 e o cache de prompt com o prefixo estável.
 - Ao anexar uma imagem: iniciar a análise de referência imediatamente, em paralelo à digitação.
 - Ao selecionar um modelo local: verificar se está carregado; se não, aquecer com uma requisição mínima e mostrar "carregando modelo (2,1 s)".
+
+**Implementado em 2026-10-31** (`agent.warm()` em [`app/electron/agent.cjs`](../app/electron/agent.cjs), chamado no arranque, quando o bridge conecta e quando o modelo muda em Configurações): o aquecimento manda o **system prompt real** (digest + plano + roster de tools, `request: ''`) com `num_predict: 1`, e não uma requisição mínima — funciona porque o pedido do usuário não entra no system prompt, então o prefixo aquecido é idêntico ao da primeira iteração. O status `loading-model` ("Carregando modelo") aparece no espelho. Medido com `qwen3-vl:4b-instruct` e prompt de 18 802 tokens: 34,0 s na primeira chamada (22,2 s de carga do GGUF) → 0,65–0,68 s com o prefixo em cache. No app ao vivo as iterações de um turno com o build aquecido registraram `loadMs` de 10–21 ms; a carga fria equivalente **sem** aquecimento não foi medida ao vivo com este modelo, então quanto o primeiro turno do usuário de fato economiza é conferência pendente. Só o modelo do loop é aquecido, e as chamadas de visão usam `keep_alive: '10s'` e pagam o próprio load — medido ao vivo em **33 474 ms e 31 678 ms nas duas revisões do mesmo turno**: com o revisor não residente, toda revisão é fria, e o "1,2–1,4 s nas seguintes" só vale com ele morando na placa. A correção de residência, porém, **não devolveu a velocidade do turno**: re-medido em 2026-10-31 no par isolado com o código atual, as iterações 1–14 decodificaram a 25,5–40,7 tok/s (mediana 38,1) e as 15–50 a 2,7–6,1 tok/s (mediana 4,7), com o prompt crescendo de 20 106 a 31 019 tokens num `num_ctx` de 32 768. O número é de decodificação mesmo — `evalMs` vem de `eval_duration`, geração apenas ([`app/electron/provider.cjs`](../app/electron/provider.cjs):109) — mas a causa está aberta: o log do Ollama registra `offloaded 37/37 layers to GPU` e o `/api/ps` devolve `size_cpu = 0` para o loop, enquanto o `nvidia-smi` mostra 496 MiB usados na placa inteira, e o pré-preenchimento alterna (6 das últimas 12 iterações calcularam 44–230 tokens, 2 recalcularam 20–21 mil em 22–47 s) com `making room for prompt cache entry, removing oldest entry` aparecendo também antes da primeira revisão. O suspeito nº 1 é o `num_ctx` do loop: `size` no `/api/ps` é peso + KV, e os 8,00 GB do `qwen3-vl:4b-instruct` são sobretudo os 32 768 tokens de cache (em disco são 3,3 GB) — o loop sozinho já preenche a placa, então a queda não precisa do revisor para acontecer, só de contexto suficiente — e o turno seguinte do medidor é o contra-exemplo: abriu com **32 263 tokens e nenhuma revisão ainda** e decodificou 2,7–4,8 tok/s já na primeira iteração. Das duas conferências que faltavam, a primeira está feita: `promptEvalMs` entrou no mapeamento ([`app/electron/provider.cjs`](../app/electron/provider.cjs):107) e a ficha do Inspector separa `prompt` de `geração` em ms com a taxa de decodificação ao lado, enquanto a linha de `llm.metrics` do timeline carrega `4,7 tok/s · prompt 20.418 t em 47,40 s` (testes em [`app/tests/metrics.test.cjs`](../app/tests/metrics.test.cjs)). Nenhum número novo foi lido ao vivo com essa ficha — ela só aparece num turno rodado com este build. Falta a segunda: isolar colocação de cache medindo o mesmo prompt com `MESHLOOM_VISION_REVIEW=0` e `=1` na mesma cena.
 
 ### 3.9 Speculative planning (não execução)
 
@@ -142,7 +146,7 @@ Execução especulativa de mutações é proibida: o custo de desfazer e a confu
 | JSON pretty-print re-renderizado a cada delta | UI travada | Skeleton + campos que aparecem |
 | Recriar a árvore da cena a cada diff | Pisca e perde seleção | Store normalizado + patch |
 | Salvar `.blend` completo a cada tool | 100–300 ms de hitch | Snapshot por beat + undo nativo |
-| JPEG no Python | Bloqueia a thread do Blender | RGBA + worker Node |
+| JPEG no Python | Bloqueia a thread do Blender | RGBA + MessagePort (encode em worker é alvo) |
 | Chamar `bpy` da thread do socket | Crash intermitente | Fila + timer na main thread |
 | Espelho com fila de frames | Atraso crescente | Latest-frame-wins |
 | Retry automático depois de mutação parcial | Duplicação de objetos | Idempotência + checkpoint + erro narrado |
@@ -215,7 +219,8 @@ Ambiente: Windows 10.0.26200, Blender 5.2.2 LTS, Ollama `gemma4:latest` local (~
 | Primeira tool no addon | 2–10 ms (`add_primitive`), 2–5 ms (`set_transform`) | L1 20–120 ms |
 | `scene_digest` | 0,5–1,0 ms | — |
 | Captura de viewport | 35–48 ms no addon; 76–100 ms de RTT | — |
-| Espelho | 11,4–12 fps; captura de frame 3–6 ms | P0: ≥8 fps; MVP: ≥10 fps |
+| `generate_voice` (Edge neural) | 1,78 s para 4,15 s de fala (24.912 bytes, MP3 24 kHz), medido em 2026-10-30 | L2, fora da fila do Blender |
+| Espelho | 11,4–12 fps; captura de frame 3–6 ms. Com o padrão de 24 fps (`MESHLOOM_MIRROR_FPS`), medido no par isolado em 2026-10-30: 22,0–22,5 fps, captura 1–2 ms | P0: ≥8 fps; MVP: ≥10 fps |
 | Interrupção | 4 ms (fila) / 205 ms (stop) até `turn.end`; nada aplicado se perde | ≤1 s |
 | Reconexão | 2,45 s após reiniciar o Blender | ≤3 s |
 | `bpy` fora da main thread | 0 avisos; fila em `bpy.app.timers` + guard em `server.py:421` | 0 |

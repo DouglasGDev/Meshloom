@@ -1,6 +1,6 @@
 # Walkthrough — a cadeira com gavetas
 
-> Documento 5 de 7. Um exemplo completo, cronometrado, do que o usuário vê. Ambiente: Blender 4.5.3 aberto em um segundo monitor, Meshloom em tela cheia, perfil `Cloud Fast`, pacing `1×`, espelho a 12 fps. Tempos de modelo cloud; em local, some 30–60%.
+> Documento 5 de 8. Um exemplo completo, cronometrado, do que o usuário vê. Ambiente: Blender 5.2.2 LTS aberto em um segundo monitor, Meshloom em tela cheia, perfil `Cloud Fast`, pacing `1×`, espelho a 12 fps. Tempos de modelo cloud; em local, some 30–60%.
 
 ## 0. O pedido
 

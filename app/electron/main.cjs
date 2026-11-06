@@ -8,6 +8,9 @@ const { MirrorClient } = require('./mirror.cjs')
 const { EventLog } = require('./eventlog.cjs')
 const { Agent } = require('./agent.cjs')
 const { loadConfig, publicConfig, saveConfig, listModels } = require('./config.cjs')
+const { saveReferenceImages, mimeForPath } = require('./references.cjs')
+const { createSeekQueue } = require('./playback.cjs')
+const { discover, statusBrief, ensureCheckpoint, CHECKPOINT } = require('./meshgen.cjs')
 
 app.setName('Meshloom')
 if (process.env.MESHLOOM_USERDATA) {
@@ -30,6 +33,7 @@ const PERSISTED = new Set([
   'artifact',
   'context.snapshot',
   'observation.message',
+  'reference.brief',
   'vision.review',
   'llm.metrics',
   'latency.first_pixel',
@@ -45,6 +49,7 @@ let agent = null
 let config = null
 let sessionInfo = null
 let sceneSync = null
+let playbackLive = null
 let lastSyncedRev = 0
 let lastSyncAt = 0
 let syncTimer = null
@@ -53,11 +58,12 @@ let outstandingFrames = 0
 let lastAckAt = 0
 let quitting = false
 let mirrorStatus = { connected: false, width: 640, height: 360, fps: 0 }
+let meshWeights = null
 
-const CAPTURES_DIR = path.join(
-  process.env.MESHLOOM_STATE_DIR || path.join(os.homedir(), '.meshloom'),
-  'captures'
-)
+const STATE_DIR = process.env.MESHLOOM_STATE_DIR || path.join(os.homedir(), '.meshloom')
+const CAPTURES_DIR = path.join(STATE_DIR, 'captures')
+const REFERENCES_DIR = path.join(STATE_DIR, 'references')
+const AUDIO_DIR = path.join(STATE_DIR, 'audio')
 const DISCOVERY_PATH = path.join(os.homedir(), '.meshloom', 'discovery.json')
 
 function now() {
@@ -115,6 +121,9 @@ function syncScene() {
         scene: data.scene,
         units: data.units,
         frame: data.frame,
+        frameRange: data.frame_range,
+        fps: data.fps,
+        playing: data.playing === true,
         objects: data.objects || [],
         materials: data.materials || [],
         selection: data.selection || [],
@@ -238,11 +247,21 @@ function wireBridge() {
   let wasConnected = false
   bridge.on('status', (status) => {
     emit({ type: 'blender.status', data: status })
-    if (status.connected && !wasConnected) syncScene()
+    if (!status.connected) playbackLive = null
+    if (status.connected && !wasConnected) {
+      syncScene()
+      if (!warmedWithContext) warmModels()
+    }
     wasConnected = status.connected
   })
   bridge.on('stats', (data) => {
     emit({ type: 'scene.stats', data })
+  })
+  bridge.on('playback', (data) => {
+    const wasPlaying = Boolean(playbackLive && playbackLive.playing)
+    playbackLive = data
+    emit({ type: 'scene.playback', data })
+    if (wasPlaying && !data.playing) scheduleSceneSync(80)
   })
   bridge.start()
 }
@@ -269,15 +288,19 @@ function setupIpc() {
       blender: bridge ? bridge.status() : { connected: false },
       mirror: mirrorStatus,
       sceneSync,
+      playback: playbackLive,
+      mesh: agent ? agent.meshStatus : null,
       logAvailable: Boolean(eventLog && eventLog.available),
       logError: eventLog ? eventLog.error || '' : '',
       blenderCommand: blenderLaunchCommand(),
     }
   })
 
-  ipcMain.handle('agent:send', async (_event, text) => {
+  ipcMain.handle('agent:send', async (_event, text, images) => {
     if (!agent) return { ok: false, error: 'Runtime não iniciado.' }
-    return agent.send(text)
+    const saved = saveReferenceImages(images, REFERENCES_DIR)
+    if (!saved.ok) return { ok: false, error: saved.error.message }
+    return agent.send(text, saved.images)
   })
 
   ipcMain.handle('agent:stop', async () => {
@@ -298,11 +321,17 @@ function setupIpc() {
   ipcMain.handle('artifact:read', (_event, filePath) => {
     if (typeof filePath !== 'string') return null
     const resolved = path.resolve(filePath)
-    if (!resolved.startsWith(path.resolve(CAPTURES_DIR) + path.sep)) return null
+    const allowed = [CAPTURES_DIR, REFERENCES_DIR, AUDIO_DIR].some((dir) =>
+      resolved.startsWith(path.resolve(dir) + path.sep)
+    )
+    if (!allowed) return null
+    const mime = mimeForPath(resolved)
+    if (!mime) return null
     try {
       const stat = fs.statSync(resolved)
-      if (stat.size > 4 * 1024 * 1024) return null
-      return 'data:image/png;base64,' + fs.readFileSync(resolved).toString('base64')
+      const limit = mime.startsWith('audio/') ? 12 * 1024 * 1024 : 6 * 1024 * 1024
+      if (stat.size > limit) return null
+      return `data:${mime};base64,` + fs.readFileSync(resolved).toString('base64')
     } catch {
       return null
     }
@@ -314,8 +343,13 @@ function setupIpc() {
     if (!draft || typeof draft !== 'object') return { ok: false, errors: ['Configuração inválida.'] }
     const result = saveConfig(draft)
     if (result.ok) {
+      const switched = result.config.model !== config.model || result.config.visionModel !== config.visionModel
       config = result.config
       emit({ type: 'settings.updated', data: publicConfig(config) })
+      if (switched) {
+        warmedWithContext = false
+        warmModels()
+      }
       return { ok: true, config: publicConfig(config) }
     }
     return { ok: false, errors: result.errors || [] }
@@ -330,12 +364,62 @@ function setupIpc() {
     const status = {
       ok: Boolean(result.ok),
       models: result.models || [],
+      info: result.info || [],
       error: result.error || '',
       provider: config.provider,
       model: config.model,
     }
     emit({ type: 'provider.status', data: status })
     return status
+  })
+
+  ipcMain.handle('mesh:status', async (_event, force) => {
+    if (agent) return agent.warmMeshStatus(config, { force: Boolean(force) })
+    return statusBrief(await discover({ config, force: Boolean(force) }))
+  })
+
+  ipcMain.handle('mesh:weights:download', async () => {
+    if (meshWeights) return { ok: false, error: 'O download do modelo já está rodando.' }
+    const status = await discover({ config, force: true })
+    const brief = statusBrief(status)
+    if (!brief.online) {
+      return { ok: false, error: 'Abra o ComfyUI Desktop primeiro: é ele que diz onde os pesos ficam.', status: brief }
+    }
+    if (!brief.models_dir) {
+      return { ok: false, error: 'O ComfyUI não devolveu a pasta models. Rode o Desktop uma vez e tente de novo.', status: brief }
+    }
+    const controller = new AbortController()
+    meshWeights = controller
+    emit({ type: 'mesh.weights', data: { phase: 'peso', value: 0, max: CHECKPOINT.bytes, dir: brief.models_dir } })
+    try {
+      const result = await ensureCheckpoint({
+        dir: brief.models_dir,
+        signal: controller.signal,
+        onProgress: (step) => emit({ type: 'mesh.weights', data: step }),
+      })
+      emit({ type: 'mesh.weights', data: { phase: 'pronto', value: result.bytes, max: CHECKPOINT.bytes, path: result.path } })
+      const after = await (agent
+        ? agent.warmMeshStatus(config, { force: true })
+        : discover({ config, force: true }).then(statusBrief))
+      return { ok: true, data: result, status: after }
+    } catch (error) {
+      const data = {
+        phase: 'erro',
+        code: (error && error.code) || 'MESH_ERROR',
+        message: String((error && error.message) || error),
+        hint: (error && error.hint) || '',
+      }
+      emit({ type: 'mesh.weights', data })
+      return { ok: false, error: data.message, hint: data.hint, code: data.code, status: brief }
+    } finally {
+      meshWeights = null
+    }
+  })
+
+  ipcMain.handle('mesh:weights:cancel', () => {
+    if (!meshWeights) return { ok: false }
+    meshWeights.abort()
+    return { ok: true }
   })
 
   ipcMain.handle('blender:retry', () => {
@@ -395,6 +479,49 @@ function setupIpc() {
     }
   })
 
+  ipcMain.handle('playback:control', async (_event, args) => {
+    if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
+    const payload = args && typeof args === 'object' ? args : {}
+    const body = { action: payload.action === 'pause' ? 'pause' : 'play', loop: Boolean(payload.loop) }
+    if (body.action === 'play' && Number.isFinite(Number(payload.from_frame))) {
+      body.from_frame = Math.round(Number(payload.from_frame))
+    }
+    try {
+      const result = await bridge.call('control_playback', body, 6000)
+      if (result && result.ok && result.data) {
+        playbackLive = { ...(playbackLive || {}), ...result.data }
+        emit({ type: 'scene.playback', data: playbackLive })
+        scheduleSceneSync(120)
+      }
+      return result
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  const seeks = createSeekQueue(async (frame) => {
+    if (!bridge || !bridge.connected) throw new Error('Blender desconectado.')
+    const result = await bridge.call('set_frame', { frame }, 4000)
+    if (result && result.ok && result.data) {
+      playbackLive = {
+        ...(playbackLive || {}),
+        ...result.data,
+        playing: Boolean(playbackLive && playbackLive.playing),
+      }
+      emit({ type: 'scene.playback', data: playbackLive })
+    }
+    return result
+  })
+
+  ipcMain.handle('playback:seek', (_event, frame) => {
+    if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
+    const value = Math.round(Number(frame))
+    if (!Number.isFinite(value) || value < 1 || value > 100000) {
+      return { ok: false, error: 'Frame inválido.' }
+    }
+    return seeks.seek(value)
+  })
+
   ipcMain.handle('blender:launch', () => {
     const command = blenderLaunchCommand()
     if (!command.ok) return command
@@ -439,6 +566,23 @@ app.on('second-instance', () => {
     win.focus()
   }
 })
+
+// O load frio custa 12-32 s por modelo e o prefill do prompt de sistema outros
+// 37 s na RTX 4060. Pagar isso no arranque troca o custo pelo tempo que o usuário
+// leva para escrever o primeiro pedido. O prompt de sistema só existe com o
+// Blender conectado, então a segunda passada aquece o prefill de verdade.
+let warmedWithContext = false
+function warmModels() {
+  if (!agent) return
+  void agent.warm().then((result) => {
+    if (result && result.ok && result.warmed && result.warmed.some((entry) => entry.primed)) {
+      warmedWithContext = true
+    }
+    if (agent && !agent.running) {
+      emit({ type: 'agent.status', ts: Date.now(), data: { phase: 'idle' } })
+    }
+  })
+}
 
 app.whenReady().then(() => {
   electronSession.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
@@ -486,6 +630,7 @@ app.whenReady().then(() => {
   createWindow()
   wireBridge()
   wireMirror()
+  void warmModels()
   if (!win) return
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -501,6 +646,7 @@ app.on('before-quit', async (event) => {
   event.preventDefault()
   quitting = true
   try {
+    if (meshWeights) meshWeights.abort()
     if (agent) await agent.stopAndWait(1500)
     if (bridge) bridge.stop()
     if (mirror) mirror.stop()

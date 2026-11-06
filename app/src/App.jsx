@@ -10,10 +10,33 @@ import { fmtInt } from './lib/format.js'
 
 const PHASE = {
   idle: { label: 'Em espera', tone: 'idle' },
+  'loading-model': { label: 'Carregando modelo', tone: 'think' },
   thinking: { label: 'Pensando', tone: 'think' },
   streaming: { label: 'Escrevendo', tone: 'think' },
   acting: { label: 'Executando', tone: 'act' },
   stopping: { label: 'Interrompendo', tone: 'stop' },
+}
+
+function meshChip(mesh) {
+  if (!mesh) return null
+  if (!mesh.online) {
+    return {
+      label: '3D off',
+      title: `ComfyUI fora do ar · ${(mesh.tried || []).join(' · ') || 'nenhuma porta'}`,
+    }
+  }
+  if (mesh.missing_nodes && mesh.missing_nodes.length) {
+    return { label: '3D sem nós', title: `faltam nós no ComfyUI: ${mesh.missing_nodes.join(', ')}` }
+  }
+  if (!mesh.checkpoint_present) {
+    return { label: '3D sem peso', title: `${mesh.checkpoint_name} não está em models/checkpoints` }
+  }
+  return {
+    label: 'foto→3D',
+    title:
+      `${mesh.device || mesh.device_label || 'GPU'} · ` +
+      `${mesh.vram_free_mib}/${mesh.vram_total_mib} MiB livres · octree até ${mesh.octree_max}`,
+  }
 }
 
 function reducer(state, action) {
@@ -30,6 +53,7 @@ function TopBar({ state, onOpenSettings, onLaunchBlender, onRetryBlender, inspec
   const scene = sceneView(state)
   const rev = scene?.rev ?? state.blender?.rev
   const connected = Boolean(state.blender?.connected)
+  const mesh = meshChip(state.mesh)
 
   return (
     <header className="topbar">
@@ -89,6 +113,17 @@ function TopBar({ state, onOpenSettings, onLaunchBlender, onRetryBlender, inspec
         >
           {state.config?.model || 'modelo'}
         </button>
+        {mesh && (
+          <button
+            type="button"
+            className={`chip ${state.mesh.ready ? 'chip-live' : 'chip-warn'}`}
+            onClick={onOpenSettings}
+            title={mesh.title}
+          >
+            <i />
+            {mesh.label}
+          </button>
+        )}
         <span className="chip chip-rev">rev {fmtInt(rev)}</span>
         <button
           type="button"
@@ -168,10 +203,10 @@ export default function App() {
     })
   }
 
-  const send = async (text) => {
+  const send = async (text, images) => {
     setComposer('')
     try {
-      const result = await window.meshloom.send(text)
+      const result = await window.meshloom.send(text, images)
       if (!result?.ok) reportLocal('agent', result?.error || 'Falha ao enviar.')
     } catch (error) {
       reportLocal('agent', String(error?.message || error))
@@ -253,6 +288,7 @@ export default function App() {
             onRetry={retryBlender}
             onLaunch={launchBlender}
             onOpenSettings={() => setSettingsOpen(true)}
+            onError={reportLocal}
           />
           <Telemetry state={state} />
         </section>
@@ -262,6 +298,8 @@ export default function App() {
       <Settings
         open={settingsOpen}
         config={state.config}
+        mesh={state.mesh}
+        meshWeights={state.meshWeights}
         onClose={() => setSettingsOpen(false)}
         onSaved={(config) => dispatch({ type: 'config', config })}
       />

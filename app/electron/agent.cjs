@@ -1,18 +1,35 @@
 const fs = require('node:fs')
-const { streamChat } = require('./provider.cjs')
+const { streamChat, warmOllamaModel } = require('./provider.cjs')
+const { modelCapabilities, VISION_NUM_CTX, VISION_KEEP_ALIVE } = require('./config.cjs')
 const { TOOLS } = require('./toolschemas.cjs')
 const { runTextureTool } = require('./textures.cjs')
 const { runModelTool } = require('./models.cjs')
+const { runMeshTool, discover, statusBrief } = require('./meshgen.cjs')
 const { runWebTool } = require('./web.cjs')
-const { runVoiceTool } = require('./voice.cjs')
-const { buildSystemPrompt, buildVisionReviewPrompt } = require('./prompt.cjs')
+const { runVoiceTool, loadCast } = require('./voice.cjs')
+const { runLipSyncTool, rhubarbAvailable } = require('./lip.cjs')
+const { loadReferenceImages } = require('./references.cjs')
+const {
+  buildSystemPrompt,
+  buildVisionReviewPrompt,
+  buildReferenceBriefPrompt,
+} = require('./prompt.cjs')
 
 const TEXTURE_TOOLS = new Set(['find_texture', 'download_texture'])
 const MODEL_TOOLS = new Set(['find_model', 'download_model'])
 const WEB_TOOLS = new Set(['web_search', 'web_fetch'])
-const VOICE_TOOLS = new Set(['generate_voice'])
-const APP_TOOLS = new Set([...TEXTURE_TOOLS, ...MODEL_TOOLS, ...WEB_TOOLS, ...VOICE_TOOLS])
+const VOICE_TOOLS = new Set(['generate_voice', 'list_voices'])
+const MESH_TOOLS = new Set(['generate_mesh'])
+const LIP_TOOLS = new Set(['lip_sync'])
+const APP_TOOLS = new Set([
+  ...TEXTURE_TOOLS,
+  ...MODEL_TOOLS,
+  ...WEB_TOOLS,
+  ...VOICE_TOOLS,
+  ...MESH_TOOLS,
+])
 const PHYSICS_TOOLS = new Set(['add_rigid_body', 'bake_physics'])
+const LOCAL_JOB_TOOLS = new Set([...VOICE_TOOLS, ...MESH_TOOLS])
 const PHYSICS_INTENT =
   /f[íi]sica|corpo\s*r[íi]gido|gravidade|colis[ãa]o|derrub|queda livre|cair|caia|caindo|cai\b|tomb\w*|passive|simul\w*/i
 
@@ -32,6 +49,7 @@ function appToolKind(name) {
   if (MODEL_TOOLS.has(name)) return 'model'
   if (WEB_TOOLS.has(name)) return 'web'
   if (VOICE_TOOLS.has(name)) return 'voice'
+  if (MESH_TOOLS.has(name)) return 'mesh'
   return null
 }
 
@@ -80,12 +98,24 @@ const TIMEOUTS = {
   capture_viewport: 30000,
   add_camera: 15000,
   add_light: 15000,
+  set_light: 10000,
   configure_scene: 20000,
   render_camera: 120000,
   add_audio: 15000,
-  generate_voice: 60000,
+  generate_voice: 90000,
+  list_voices: 30000,
   set_frame: 5000,
   keyframe_object: 20000,
+  add_body: 60000,
+  add_armature: 20000,
+  bind_armature: 60000,
+  pose_bone: 30000,
+  add_face: 120000,
+  add_hair: 60000,
+  set_face_pose: 15000,
+  lip_sync_face: 30000,
+  inspect_face: 10000,
+  lip_sync: 150000,
   add_rigid_body: 10000,
   bake_physics: 180000,
   add_modifier: 30000,
@@ -94,6 +124,9 @@ const TIMEOUTS = {
   python_exec: 15000,
   find_model: 30000,
   download_model: 120000,
+  // Orçamento do trabalho no ComfyUI (não é uma chamada de bridge): a decodificação
+  // em octree 384 na RX 9060 XT ainda não foi medida, então o teto é o do watcher.
+  generate_mesh: 600000,
   web_search: 30000,
   web_fetch: 30000,
   import_model: 90000,
@@ -118,13 +151,32 @@ function requestedMaterial(text) {
   )
 }
 
+function requestWantsRender(text) {
+  return /render|renderiza|imagem final|png final/i.test(String(text || ''))
+}
+
+// Fala na timeline: o pedido pode nomear a tool, falar em "voz"/"áudio" ou descrever a boca.
+const SPEECH_INTENT =
+  /\b(?:add_audio|generate_voice|lip_sync)\b|\bdubl\w*|\bvoz\b|\b[áa]udio\b|\bfala\w*|\bfalando\b|\bnarr\w*|\bdi[áa]logo\b|\btts\b|\bl[áa]bio/i
+
+// "sem áudio", "sem voz", "sem narração" descrevem o que NÃO gravar. Só essa forma
+// negativa: "muda a cor" é verbo, não vídeo mudo, e mataria o gate.
+const SPEECH_AWAY = /\bsem\s+(?:voz|[áa]udio|fala\w*|narra\w*|dublagem|legendas)/i
+
+function requestWantsSpeech(text) {
+  const value = String(text || '')
+  return SPEECH_INTENT.test(value) && !SPEECH_AWAY.test(value)
+}
+
 const PROMISE =
   /(^|[\s,.;:])(vou|vamos|irei|pretendo|deixe-me|[A-Za-z]+(?:arei|irei)|farei|refarei|direi|verei|terei|manterei|poderei|serei|estarei|removerei|moverei|escreverei)([\s,.;:]|$)/i
+const PRESENT_ACTION =
+  /(^|[\s,.;:!?])(renderizo|capturo|configuro|adiciono|crio|aplico|movo|ajusto|posiciono|coloco|executo|verifico|confiro|valido|exporto|monto|preparo|finalizo|continuo|começo|sigo|faço|ponho|dou|refaço|aumento|reduzo|escalo|giro|testo|salvo|organizo|agrupo|uno|pauso|toco|reproduzo)([\s,.;:!?]|$)/i
 
 function promisesAction(text) {
   const value = String(text || '').trim()
   if (!value) return true
-  return PROMISE.test(value)
+  return PROMISE.test(value) || PRESENT_ACTION.test(value)
 }
 
 function completionNudge({
@@ -200,6 +252,42 @@ const TOOL_INTENTS = [
     tool: 'set_transform',
     args: '{"object": "<peça>", "location_m": [x, y, z]}',
     note: 'use delta_m para deslocamento relativo e rest_on para apoiar no topo de outra peça.',
+  },
+  {
+    test: /(oss\w*|bone|esquelet|armadur|rig\b|articul|pose|membro)/i,
+    tool: 'pose_bone',
+    args: '{"armature": "SN_Rig", "poses": [{"bone": "thigh.L", "frame": 1, "rotation_deg": [25, 0, 0]}]}',
+    note: 'personagem articulado se anima nos ossos com pose_bone; keyframe_object não move a malha ligada.',
+  },
+  {
+    test: /(cabelo|mecha|madeixa|cachead|ondul|franja|coque|hair)/i,
+    tool: 'add_hair',
+    args: '{"target": "<corpo ou rosto>", "length_m": 0.45, "color": "#2A2118"}',
+    note: 'cabelo é a casca que add_hair cria sobre o crânio medido do alvo; add_face e add_body não criam fio nenhum e uma esfera achatada na cabeça não é cabelo.',
+  },
+  {
+    test: /(face|rosto|\bboca\b|l[íi]bio|viseme|bust\w*)/i,
+    tool: 'add_face',
+    args: '{"target": "<nome do corpo sem cabeça>"}',
+    note: 'rosto humano é o busto CC0 de add_face encaixado no pescoço que o add_body head:false deixou; com target a base e a escala saem da malha do corpo, nunca de chute de altura.',
+  },
+  {
+    test: /(human\w*|personagem|\bpessoa\b|\bgente\b|\bcorpo\b|b[íi]pede|character|avatar|homem|mulher|crian[cç]a)/i,
+    tool: 'add_body',
+    args: '{"height_m": 1.75, "head": false}',
+    note: 'gente é uma malha contínua: add_body cria o bípede e add_face encaixa no pescoço dele com target; nunca empilhe primitivas para formar um corpo.',
+  },
+  {
+    test: /(mesh|malha|glb|hunyuan|to_?3d|2_?3d|sculpt|triangul)/i,
+    tool: 'generate_mesh',
+    args: '{"name": "SN_<Nome>", "quality": "standard"}',
+    note: 'foto de referência vira malha com generate_mesh: ele gera o .glb no ComfyUI local e já importa como SN_* — não chame import_model nem group_objects depois.',
+  },
+  {
+    test: /(voz|vozes|fala|falar|narra|dubl|sotaque|\btts\b|neural|elenco)/i,
+    tool: 'generate_voice',
+    args: '{"text": "<fala>", "character": "<personagem>"}',
+    note: 'liste as vozes com list_voices, mantenha a mesma character para o mesmo personagem e adicione o path com add_audio.',
   },
   { test: /(keyframe|key\b|anim|chave|action)/i, tool: 'keyframe_object' },
   { test: /(material|textur|cor\b|pintar)/i, tool: 'assign_material' },
@@ -577,18 +665,158 @@ function reviewFixJustified(review, objectList, floorObj, request) {
   return true
 }
 
-function missingSteps({ request, digest, turn }) {
+// Mesma régua do addon: quem decide se o PNG está escuro é o render_camera, que mede
+// o realce (média dos 10% pixels mais claros) dentro da caixa do assunto no arquivo
+// salvo. O app não re-deriva a régua: um brilho médio baixo pode ser só um fundo escuro
+// atrás de um assunto aceso, e um realce alto do quadro pode ser só um mundo lavado.
+// Medir e não medir são coisas diferentes: Number(null) é 0 e transformaria
+// "nenhum render medido" no pior valor possível.
+function measured(value) {
+  if (value === null || value === undefined || value === '') return null
+  const number = Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+function missingSteps({ request, digest, turn, available = null }) {
   const text = String(request || '')
   const data = (digest && digest.data) || {}
   const gaps = []
   const wantsPhysics = requestWantsPhysics(text)
-  const wantsAnimation = /anima|keyframe|quic|moviment|oscil|gir(?:ar|a\b)|rotac|balan[cç]/i.test(
+  const wantsAnimation = /anim\w*|keyframe|quic|moviment|oscil|gir(?:ar|a\b)|rotac|balan[cç]/i.test(
     text
   )
+  const availableSet = available ? new Set(available) : null
+  const wantsPerson =
+    /personagem|\bgente\b|humano|\bhomem\b|\bmulher\b|menino|menina|\bcrian[cç]a\b|\bcorpo\b|\bpessoa\b/i.test(
+      text
+    )
+  const rigToolsAvailable = Boolean(
+    availableSet &&
+      availableSet.has('add_armature') &&
+      availableSet.has('bind_armature') &&
+      availableSet.has('pose_bone')
+  )
+  const wantsRig =
+    /oss\w*|esquelet\w*|armadur\w*|\brig\b|articul\w*|b[íi]pede/i.test(text) ||
+    (wantsPerson && wantsAnimation)
+  const rigGate = wantsRig && rigToolsAvailable
+  const rigs = data.armatures || []
+  if (rigGate) {
+    if (!rigs.length) {
+      gaps.push('criar o esqueleto com add_armature type "humanoid" sobre a malha do personagem')
+    } else if (wantsAnimation) {
+      const bound = (data.objects || []).some((obj) => obj.armature)
+      if (!bound) {
+        gaps.push(`ligar a malha à armadura ${rigs[0].name} com bind_armature mode "auto"`)
+      }
+      if (!(data.actions || []).length) {
+        gaps.push(`animar os ossos de ${rigs[0].name} com pose_bone e um action_name único`)
+      }
+    }
+  }
+  const wantsFace = /rosto|\bbusto\b|\bface\b|cabe[cç]a humana/i.test(text)
+  const faceToolsAvailable = Boolean(
+    availableSet && availableSet.has('add_face') && availableSet.has('lip_sync_face')
+  )
+  const faces = (data.objects || []).filter((obj) => Number(obj.shape_keys) >= 8)
+  const bodyToolsAvailable = Boolean(availableSet && availableSet.has('add_body'))
+  const bodies = (data.objects || []).filter(
+    (obj) =>
+      obj.type === 'MESH' &&
+      (/^SN_Corpo/.test(String(obj.name)) ||
+        (obj.materials || []).includes('SN_Mat_Pele'))
+  )
+  if (wantsFace && faceToolsAvailable && !faces.length) {
+    gaps.push(
+      bodies.length === 1
+        ? `encaixar o rosto humano no pescoço de ${bodies[0].name} com add_face {"target":"${bodies[0].name}"} — a base e a escala saem da malha do corpo`
+        : 'criar o rosto humano com add_face (busto CC0 com visemes e blink)'
+    )
+  }
+  if (wantsPerson && bodyToolsAvailable && !bodies.length) {
+    gaps.push(
+      'criar o corpo com add_body (bípede contínuo e proporcional, head:false para receber add_face) — nunca empilhe cubos e esferas'
+    )
+  }
+  const wantsHair = /cabelo|mecha|madeixa|cachead|franja|coque|\bhair\b/i.test(text)
+  const hairToolsAvailable = Boolean(availableSet && availableSet.has('add_hair'))
+  const hairs = (data.objects || []).filter(
+    (obj) =>
+      /^SN_Cabelo/.test(String(obj.name)) || (obj.materials || []).includes('SN_Mat_Cabelo')
+  )
+  const hairTarget = (data.objects || []).find(
+    (obj) =>
+      obj.type === 'MESH' &&
+      (/^SN_Corpo/.test(String(obj.name)) ||
+        /^SN_Face/.test(String(obj.name)) ||
+        (obj.materials || []).includes('SN_Mat_Pele'))
+  )
+  if (wantsHair && hairToolsAvailable && !hairs.length && hairTarget) {
+    gaps.push(
+      `criar o cabelo com add_hair {"target":"${hairTarget.name}"} — casca anisotrópica sobre o crânio medido, não esfera achatada nem add_face de novo`
+    )
+  }
+  const wantsLipSync =
+    /sincron\w* (?:labial|a boca|os l[áa]bios)|anima\w* (?:de )?fala|fala\w* do (?:rosto|personagem)|lip.?sync/i.test(
+      text
+    )
+  if (
+    wantsFace &&
+    wantsLipSync &&
+    faceToolsAvailable &&
+    availableSet.has('lip_sync') &&
+    faces.length &&
+    !faces[0].shape_key_action
+  ) {
+    gaps.push(`sincronizar a fala de ${faces[0].name} com lip_sync usando o áudio gerado`)
+  }
+  const animatedFace = faces.find((obj) => obj.shape_key_action) || faces[0]
+  if (
+    wantsFace &&
+    faceToolsAvailable &&
+    turn.faceLipSynced &&
+    animatedFace &&
+    !turn.inspectedFace
+  ) {
+    gaps.push(`conferir o rosto falante com inspect_face {"object":"${animatedFace.name}"}`)
+  }
+  const suggestedFrame = measured(turn.faceSuggestedFrame)
+  const renderFrames = (turn.renderedFrames || []).filter((frame) => Number.isFinite(frame))
+  if (
+    suggestedFrame !== null &&
+    renderFrames.length &&
+    !renderFrames.some((frame) => Math.abs(frame - suggestedFrame) <= 2)
+  ) {
+    gaps.push(
+      `mostrar a boca aberta no render: set_frame {"frame":${suggestedFrame}} e render_camera — os renders caíram nos frames ${renderFrames.join(', ')}, fora da fala`
+    )
+  }
+  const wantsDark = /escuro|escurid|sombri|noite|apagad|silhueta|dram[áa]tic/i.test(text)
+  if (!wantsDark && turn.renderDark === true) {
+    const lightCount = measured(turn.renderLights)
+    gaps.push(
+      `iluminar e renderizar de novo: o último render saiu escuro (realce` +
+        `${turn.renderSubject ? ` do assunto ${turn.renderSubject}` : ''} ` +
+        `${measured(turn.renderHighlight)}, brilho médio ${measured(turn.renderBrightness)}` +
+        `${lightCount !== null ? `, ${lightCount} luz(es) na cena` : ''}) — use o add_light ` +
+        'sugerido pelo próprio resumo de render_camera e renderize outra vez'
+    )
+  }
   const wantsKeyframes =
-    wantsAnimation && (!wantsPhysics || /keyframe|quic|anime|animar/i.test(text))
+    !rigGate &&
+    !(wantsFace && faceToolsAvailable) &&
+    wantsAnimation &&
+    (!wantsPhysics || /keyframe|quic|anime|animar/i.test(text))
   if (wantsKeyframes && !(data.actions || []).length) {
     gaps.push('criar a animação com keyframe_object')
+  }
+  const voiceToolsAvailable = Boolean(
+    availableSet && availableSet.has('generate_voice') && availableSet.has('add_audio')
+  )
+  if (requestWantsSpeech(text) && voiceToolsAvailable && !(data.audio || []).length) {
+    gaps.push(
+      'gerar a fala com generate_voice (character do personagem) e adicionar o path com add_audio'
+    )
   }
   const rangeMatch = text.match(/frames?\s*(\d+)\s*(?:e|a|–|-|até)\s*(\d+)/i)
   if (wantsKeyframes && rangeMatch && (data.actions || []).length) {
@@ -612,18 +840,23 @@ function missingSteps({ request, digest, turn }) {
   const wantsPlayback =
     (wantsAnimation || wantsPhysics) &&
     /toque|tocar|reproduz|reproduza|para eu ver|quero ver|mostre a anima|veja a anima/i.test(text)
-  if (wantsPlayback && !turn.played) {
+  // A timeline do app liga e desliga a reprodução sem passar pelo modelo;
+  // quadro rolando no Blender já atende ao pedido de "reproduzir".
+  const scenePlaying = Boolean(data.playing)
+  if (wantsPlayback && !turn.played && !scenePlaying) {
     gaps.push('reproduzir com control_playback action "play"')
   }
   const pauseFrame = requestedPauseFrame(text)
   if (pauseFrame !== null && Number(data.frame) !== pauseFrame) {
     gaps.push(`voltar ao frame ${pauseFrame} com set_frame`)
   }
-  if ((wantsPlayback || pauseFrame !== null) && turn.playbackActive) {
+  if ((wantsPlayback && !scenePlaying || pauseFrame !== null) && turn.playbackActive) {
     gaps.push('pausar a reprodução com control_playback action "pause"')
   }
   const wantsAirAndGround = /frame no ar/i.test(text) && /frame no ch[ãa]o/i.test(text)
-  const wantsBeforeAfter = /antes/i.test(text) && /depois/i.test(text)
+  // "antes" e "depois" soltos são conectores de narrativa — "Depois gere uma voz",
+  // "confira antes de encerrar" — e não pedem quadro nenhum. Só a locução pede.
+  const wantsBeforeAfter = /antes e (?:o )?depois/i.test(text)
   const wantsTwoCaptures = wantsAirAndGround || wantsBeforeAfter
   if (/capture|captura/i.test(text) && !turn.captures && !wantsTwoCaptures) {
     gaps.push('capturar o viewport com capture_viewport')
@@ -632,7 +865,7 @@ function missingSteps({ request, digest, turn }) {
     gaps.push(
       wantsAirAndGround
         ? 'capturar o viewport duas vezes: um frame no ar e um frame no chão'
-        : 'capturar o viewport duas vezes: antes e depois da simulação'
+        : 'capturar o viewport duas vezes: um frame antes e um depois da mudança'
     )
   }
   const wantsTower = /torre|empilh|pilha/i.test(text)
@@ -1014,18 +1247,56 @@ function syntheticNarration(call) {
       return `Criando a câmera ${args.name || 'SN_Camera'}${args.lens_mm ? ' (' + args.lens_mm + ' mm)' : ''}.`
     case 'add_light':
       return `Adicionando luz ${args.type || 'area'} ${args.name || 'SN_Luz'}.`
+    case 'set_light':
+      return `Ajustando a luz ${args.object || 'da cena'}.`
     case 'configure_scene':
       return 'Configurando cena, mundo e render.'
     case 'render_camera':
       return `Renderizando pela câmera${args.camera ? ' ' + args.camera : ' ativa'}.`
     case 'add_audio':
       return `Adicionando áudio ${args.name || 'SN_Voz'} na cena.`
+    case 'list_voices':
+      return 'Listando as vozes disponíveis.'
     case 'generate_voice':
       return 'Gerando a voz do personagem.'
     case 'set_frame':
       return `Posicionando o frame em ${args.frame}.`
     case 'keyframe_object':
       return `Animando ${args.object || 'o objeto'} (${(args.keys || []).length} chave(s)).`
+    case 'add_armature': {
+      const parts = [args.type || 'humanoid', args.object || args.name || 'SN_Rig']
+      if (Array.isArray(args.bones)) parts.push(`${args.bones.length} osso(s)`)
+      return `Criando armadura ${parts.join(' · ')}.`
+    }
+    case 'bind_armature': {
+      const names = Array.isArray(args.objects) ? args.objects : []
+      return `Ligando ${names.join(', ') || 'a malha'} à armadura ${args.armature || 'SN_Rig'}.`
+    }
+    case 'pose_bone': {
+      const count = Array.isArray(args.poses) ? args.poses.length : 1
+      if (args.clear) return `Zerando a pose de ${args.armature || 'SN_Rig'}.`
+      return `Pousando ${count} osso(s) de ${args.armature || 'SN_Rig'}.`
+    }
+    case 'add_face':
+      return `Criando o rosto ${args.name || 'SN_Face'}${
+        args.target && args.target !== 'none' ? ` encaixado em ${args.target}` : ''
+      } com visemes ${args.brows === false ? 'sem sobrancelhas' : 'e sobrancelhas'}.`
+    case 'add_hair':
+      return `Criando o cabelo ${args.name || 'SN_Cabelo'} em ${args.target || 'o personagem'}${
+        args.length_m ? ` (${args.length_m} m)` : ''
+      }.`
+    case 'set_face_pose': {
+      const faces = Object.keys(args.visemes || {})
+      return args.reset
+        ? `Zerando a expressão de ${args.object || 'o rosto'}.`
+        : `Pousando ${args.object || 'o rosto'}${faces.length ? ' (' + faces.join('/') + ')' : ''}.`
+    }
+    case 'lip_sync_face':
+      return `Sincronizando ${(args.cues || []).length} boca(s) em ${args.object || 'o rosto'}.`
+    case 'inspect_face':
+      return `Inspecionando o rosto ${args.object || ''}.`.trim()
+    case 'lip_sync':
+      return `Analisando a fala e sincronizando a boca de ${args.object || 'o rosto'}.`
     case 'add_rigid_body':
       return `Adicionando corpo rígido ${args.type || 'ACTIVE'} em ${args.object || 'o objeto'}.`
     case 'bake_physics':
@@ -1059,6 +1330,19 @@ function syntheticNarration(call) {
   }
 }
 
+// O addon é a única fonte do que mudou na cena: ele devolve o diff de objetos em
+// `changed`. set_shading fica de fora do diff porque só troca o modo do viewport,
+// e mesmo assim a imagem muda — por isso é a exceção nomeada aqui.
+function sceneMutation(callName, envelope) {
+  if (!envelope || !envelope.ok) return false
+  if (callName === 'set_shading') return true
+  const changed = envelope.changed
+  if (!changed) return false
+  return ['added', 'modified', 'removed'].some(
+    (key) => Array.isArray(changed[key]) && changed[key].length > 0
+  )
+}
+
 function compactResult(envelope) {
   const payload = envelope.ok
     ? {
@@ -1072,6 +1356,196 @@ function compactResult(envelope) {
   let text = JSON.stringify(payload)
   if (text.length > 8000) text = text.slice(0, 8000) + '…'
   return text
+}
+
+// O turno ao vivo de 2026-11-01 morreu no meio com "request (33015 tokens) exceeds
+// the available context size (32768)": cada iteração empilha o JSON inteiro do
+// tool.result no histórico e nada olhava o tamanho antes de chamar o Ollama, então
+// o erro vinha do provedor e o turno parava sem entregar nada. Estimar antes de
+// mandar e compactar é o que transforma o 400 em algo que nunca acontece.
+const CONTEXT_OUTPUT_RESERVE = 2048
+const CONTEXT_KEEP_TOOLS = 6
+const CONTEXT_CHARS_PER_TOKEN = 3.2
+const CONTEXT_IMAGE_TOKENS = 1200
+
+function estimateTokens({ messages, tools }) {
+  let chars = 0
+  let images = 0
+  for (const message of messages || []) {
+    chars += String(message.content || '').length
+    if (message.toolCalls) chars += JSON.stringify(message.toolCalls).length
+    images += message.images ? message.images.length : 0
+  }
+  if (tools && tools.length) chars += JSON.stringify(tools).length
+  return Math.round(chars / CONTEXT_CHARS_PER_TOKEN + images * CONTEXT_IMAGE_TOKENS)
+}
+
+function contextBudget(config) {
+  const numCtx = Number(config && config.numCtx) || 32768
+  return Math.max(1024, numCtx - CONTEXT_OUTPUT_RESERVE)
+}
+
+// O tool.result é o maior consumidor do histórico: traz `data` inteiro (lista de
+// objetos, diff, digests). Depois de algumas iterações o que importa para o modelo
+// é só "deu certo, rev N, resumo". toolCallId e name ficam intactos — a estrutura
+// assistant(tool_calls) → tool precisa continuar de pé para o template aceitar.
+function shrinkToolContent(content) {
+  const text = String(content || '')
+  if (!text) return text
+  let payload
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    return text.length > 240 ? text.slice(0, 240) + '…' : text
+  }
+  const kept = { ok: Boolean(payload.ok), sceneRev: payload.sceneRev }
+  if (payload.error) {
+    kept.error = {
+      code: payload.error.code || 'ERROR',
+      message: String(payload.error.message || '').slice(0, 160),
+    }
+  } else {
+    kept.summary = String(payload.summary || '').slice(0, 180)
+  }
+  return JSON.stringify(kept)
+}
+
+// Um resumo antigo precisa de um ponto de corte onde não separamos um
+// assistant com tool_calls das suas respostas.
+function isSafeCutIndex(messages, index) {
+  const previous = messages[index - 1]
+  const current = messages[index]
+  if (!previous || !current) return false
+  if (Array.isArray(previous.toolCalls) && previous.toolCalls.length) return false
+  return current.role !== 'tool'
+}
+
+function compactMessages({ messages, tools, budget, hard = false }) {
+  const keepTools = hard ? 2 : CONTEXT_KEEP_TOOLS
+  const tailKeep = hard ? 6 : 12
+  const out = (messages || []).map((message) => ({ ...message }))
+  const stats = { freed: 0, shrunkResults: 0, shrunkNarration: 0, droppedNudges: 0, summarized: 0 }
+  const size = () => estimateTokens({ messages: out, tools })
+
+  let before = size()
+  let seen = 0
+  for (let i = out.length - 1; i >= 0 && before > budget; i -= 1) {
+    if (out[i].role !== 'tool') continue
+    seen += 1
+    if (seen <= keepTools) continue
+    const replacement = shrinkToolContent(out[i].content)
+    if (replacement === out[i].content) continue
+    const freed = out[i].content.length - replacement.length
+    out[i].content = replacement
+    stats.freed += freed
+    stats.shrunkResults += 1
+    before = size()
+  }
+
+  before = size()
+  for (let i = 0; i < out.length && before > budget; i += 1) {
+    if (out[i].role !== 'assistant') continue
+    const text = String(out[i].content || '')
+    if (text.length <= 200) continue
+    out[i].content = text.slice(0, 200) + '…'
+    stats.freed += text.length - out[i].content.length
+    stats.shrunkNarration += 1
+    before = size()
+  }
+
+  before = size()
+  for (let i = 0; i < out.length - 1 && before > budget; i += 1) {
+    if (out[i].role !== 'user' || !out[i].nudge) continue
+    stats.freed += String(out[i].content || '').length
+    out.splice(i, 1)
+    stats.droppedNudges += 1
+    i -= 1
+    before = size()
+  }
+
+  before = size()
+  if (before > budget && out.length > tailKeep + 1) {
+    for (let cut = out.length - tailKeep; cut >= 1; cut -= 1) {
+      if (!isSafeCutIndex(out, cut)) continue
+      const head = out.slice(1, cut)
+      const tally = new Map()
+      for (const message of head) {
+        if (message.role !== 'tool') continue
+        let payload = null
+        try {
+          payload = JSON.parse(message.content)
+        } catch {
+          payload = null
+        }
+        const key = `${message.name || 'tool'}${payload && payload.ok === false ? ' (erro)' : ''}`
+        tally.set(key, (tally.get(key) || 0) + 1)
+      }
+      const done = [...tally].map(([key, count]) => (count > 1 ? `${key}×${count}` : key))
+      if (!done.length) continue
+      const note = {
+        role: 'user',
+        contextSummary: true,
+        content:
+          `Resumo das ${head.length} mensagens anteriores deste turno: já foram chamadas ` +
+          `${done.join(', ')}. O estado real da cena está no digest desta mensagem e ele ` +
+          'é a verdade; não repita um passo que o resumo já lista como feito.',
+      }
+      out.splice(1, head.length, note)
+      stats.summarized = head.length
+      before = size()
+      break
+    }
+  }
+
+  return { messages: out, estimate: size(), budget, ...stats }
+}
+
+function isContextOverflow(error) {
+  const text = String((error && error.message) || error || '')
+  return /exceeds the available context size|context (?:length|window) too long|maximum context length/i.test(
+    text
+  )
+}
+
+// O laço que travou o turno não foi uma sequência de erros: foi sucesso, erro,
+// delete, sucesso, erro, delete — o delete zerava a contagem de erros e o agente
+// recriava o mesmo objeto três vezes. Quem repete o mesmo passo sem produzir nada
+// novo tem de parar, mesmo com meio caminho de chamadas dando ok.
+const CREATE_STEPS = 2
+const CREATE_STOP = 3
+const NARRATION_STOP = 3
+
+// Só tools que põem um objeto novo na cena. delete_object também leva `name` e não
+// pode contar como criação, senão o primeiro delete legitimo viraria "laço".
+const OBJECT_CREATORS = new Set([
+  'add_primitive',
+  'add_body',
+  'add_face',
+  'add_hair',
+  'add_armature',
+  'add_camera',
+  'add_light',
+  'add_audio',
+  'import_model',
+  'generate_mesh',
+  'create_material',
+])
+
+function objectNameOf(call) {
+  const args = call && call.arguments
+  if (!args || typeof args !== 'object') return ''
+  const name = args.name
+  return typeof name === 'string' ? name : ''
+}
+
+function countsAsCreate(callName) {
+  return OBJECT_CREATORS.has(callName)
+}
+
+function repeatedNarration(lastText, text) {
+  const current = String(text || '').trim()
+  if (!current) return false
+  return current === String(lastText || '').trim()
 }
 
 function loadImageBase64(filePath) {
@@ -1095,10 +1569,14 @@ class Agent {
     this.queued = []
     this.pendingImage = null
     this.lastCapture = null
+    this.turnImages = []
+    this.turnReferenceMessage = null
+    this.meshStatus = null
     this.running = false
     this.stopRequested = false
     this.abort = null
     this.turn = 0
+    this.caps = new Map()
     this.maxIterations = 52
     this.stats = { turns: 0, tools: 0, errors: 0, firstPixels: [] }
   }
@@ -1109,7 +1587,10 @@ class Agent {
     for (const event of events) {
       const data = event.data || {}
       if (event.type === 'user.message') {
-        raw.push({ role: 'user', content: data.text || '' })
+        const message = { role: 'user', content: data.text || '' }
+        const images = loadReferenceImages(data.images)
+        if (images.length) message.images = images.map((image) => image.base64)
+        raw.push(message)
         assistantBatch = null
       } else if (event.type === 'assistant.message' && !data.synthetic) {
         assistantBatch = { role: 'assistant', content: data.text || '', toolCalls: [] }
@@ -1174,6 +1655,9 @@ class Agent {
     this.queued = []
     this.pendingImage = null
     this.lastCapture = null
+    this.turnImages = []
+    this.turnReferenceMessage = null
+    this.meshStatus = null
     this.turn = 0
     this.stopRequested = false
   }
@@ -1182,11 +1666,26 @@ class Agent {
     this.emit({ type: 'agent.status', ts: Date.now(), data: { phase, detail } })
   }
 
-  async send(text) {
+  async send(text, images = []) {
     const clean = String(text || '').trim()
-    if (!clean) return { ok: false, error: 'Mensagem vazia.' }
+    const refs = Array.isArray(images)
+      ? images
+          .filter((image) => image && typeof image.path === 'string')
+          .map((image) => ({
+            id: image.id || '',
+            path: image.path,
+            mime: image.mime || '',
+            name: image.name || '',
+            bytes: Number(image.bytes) || 0,
+          }))
+      : []
+    if (!clean && !refs.length) return { ok: false, error: 'Mensagem vazia.' }
     if (clean.length > 4000) return { ok: false, error: 'Mensagem longa demais.' }
-    const entry = { id: makeId('u'), text: clean }
+    const entry = {
+      id: makeId('u'),
+      text: clean || 'Modele a partir da imagem de referência.',
+      images: refs,
+    }
     this.emit({ type: 'user.message', ts: Date.now(), data: entry })
     this.queued.push(entry)
     if (this.running) {
@@ -1222,8 +1721,19 @@ class Agent {
       while (this.queued.length) {
         const batch = this.queued.splice(0)
         this.turnRequest = batch.map((entry) => entry.text).join('\n')
+        this.turnImages = []
+        this.turnReferenceMessage = null
         for (const entry of batch) {
-          this.history.push({ role: 'user', content: entry.text })
+          const message = { role: 'user', content: entry.text }
+          const images = loadReferenceImages(entry.images)
+          if (images.length) {
+            message.images = images.map((image) => image.base64)
+            if (!this.turnReferenceMessage) {
+              this.turnImages = images
+              this.turnReferenceMessage = message
+            }
+          }
+          this.history.push(message)
         }
         this.stopRequested = false
         this.stats.turns += 1
@@ -1258,21 +1768,121 @@ class Agent {
     return null
   }
 
+  visionConfigFor(config) {
+    const alt = String(config.visionModel || '').trim()
+    if (!alt || alt === config.model) return config
+    return { ...config, model: alt, numCtx: VISION_NUM_CTX }
+  }
+
+  // Paga o load frio e o prefill do prompt de sistema antes do primeiro pedido.
+  // O pedido do usuário não entra no system prompt, então o prefixo aquecido aqui é
+  // exatamente o que a primeira iteração do loop vai reutilizar.
+  async warm() {
+    const config = this.getConfig()
+    if (config.provider !== 'ollama' || this.running) return { ok: false, skipped: 'ocupado' }
+    const results = []
+    const loopVision = await this.visionCapable(config.model, config)
+    const digest = this.bridge.connected ? await this.getDigest() : null
+    await this.warmMeshStatus(config)
+    const tools = this.getTools()
+    const system = digest
+      ? buildSystemPrompt({
+          digest,
+          plan: this.plan,
+          config,
+          tools: tools.map((tool) => tool.function.name),
+          request: '',
+          references: 0,
+          visionOn: Boolean(config.vision) && loopVision !== false,
+          voiceCast: loadCast(),
+          mesh: this.meshStatus,
+        })
+      : ''
+    this.status('loading-model', config.model)
+    const loopStarted = Date.now()
+    try {
+      if (system) {
+        await streamChat({
+          config,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: 'ok' },
+          ],
+          tools,
+          signal: new AbortController().signal,
+          maxTokens: 1,
+          onDelta: () => {},
+        })
+      } else {
+        await warmOllamaModel({ baseUrl: config.baseUrl, model: config.model, numCtx: config.numCtx || 32768 })
+      }
+      results.push({ model: config.model, ms: Date.now() - loopStarted, primed: Boolean(system) })
+    } catch (error) {
+      return { ok: false, error: String(error.message || error) }
+    }
+    const review = this.visionConfigFor(config)
+    if (review.model !== config.model) {
+      // Só mede a capacidade do revisor; segurar os dois na placa de 8 GB custa a
+      // decodificação do loop (ver VISION_KEEP_ALIVE e docs/07-latency.md).
+      await this.visionCapable(review.model, review)
+    }
+    return { ok: true, warmed: results }
+  }
+
+  async visionCapable(model, config) {
+    if (!model) return null
+    const key = `${config.baseUrl}|${model}`
+    if (this.caps.has(key)) return this.caps.get(key)
+    const result = await modelCapabilities({ ...config, model })
+    const capable = result.known ? result.vision : null
+    this.caps.set(key, capable)
+    this.emit({
+      type: 'model.caps',
+      ts: Date.now(),
+      data: {
+        model,
+        vision: capable,
+        tools: result.known ? result.tools : null,
+        thinking: result.known ? result.thinking : null,
+        parameterSize: result.parameterSize || '',
+        error: result.error || '',
+      },
+    })
+    if (capable === false && config.vision) {
+      this.emit({
+        type: 'error',
+        ts: Date.now(),
+        data: {
+          scope: 'model',
+          message: `${model} não tem visão; o Meshloom não envia capturas para ele.`,
+          hint: 'Escolha um modelo com capacidade de visão (ex.: qwen3-vl) ou desmarque "ver o viewport".',
+        },
+      })
+    }
+    return capable
+  }
+
   async reviewCapture(pending, digest, config) {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 60000)
+    const references = this.turnImages.slice(0, 2)
     try {
       const result = await streamChat({
         config,
         messages: [
           {
             role: 'user',
-            content: buildVisionReviewPrompt({ request: this.turnRequest, digest }),
-            images: [pending.base64],
+            content: buildVisionReviewPrompt({
+              request: this.turnRequest,
+              digest,
+              references: references.length,
+            }),
+            images: [pending.base64, ...references.map((image) => image.base64)],
           },
         ],
         signal: controller.signal,
         maxTokens: 220,
+        keepAlive: VISION_KEEP_ALIVE,
         onDelta: () => {},
       })
       const text = String(result.content || '').trim()
@@ -1287,7 +1897,7 @@ class Agent {
           metrics: result.metrics,
         },
       })
-      return text || null
+      return { text, ms: result.totalMs, loadMs: result.metrics && result.metrics.loadMs }
     } catch (error) {
       this.emit({
         type: 'vision.review',
@@ -1305,6 +1915,80 @@ class Agent {
     }
   }
 
+  async analyzeReference(images, config) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 60000)
+    try {
+      const result = await streamChat({
+        config,
+        messages: [
+          {
+            role: 'user',
+            content: buildReferenceBriefPrompt({
+              request: this.turnRequest,
+              count: images.length,
+            }),
+            images: images.map((image) => image.base64),
+          },
+        ],
+        signal: controller.signal,
+        maxTokens: 700,
+        keepAlive: VISION_KEEP_ALIVE,
+        onDelta: () => {},
+      })
+      const text = String(result.content || '').trim()
+      this.emit({
+        type: 'reference.brief',
+        ts: Date.now(),
+        data: {
+          text,
+          images: images.map((image) => ({ path: image.path, mime: image.mime })),
+          ms: result.totalMs,
+          metrics: result.metrics,
+        },
+      })
+      return text || null
+    } catch (error) {
+      this.emit({
+        type: 'reference.brief',
+        ts: Date.now(),
+        data: {
+          text: '',
+          images: images.map((image) => ({ path: image.path, mime: image.mime })),
+          error: String((error && error.message) || error),
+        },
+      })
+      return null
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async warmMeshStatus(config, options = {}) {
+    const brief = statusBrief(await discover({ config: config || this.getConfig(), force: Boolean(options.force) }))
+    this.meshStatus = brief
+    this.emit({ type: 'mesh.status', ts: Date.now(), data: brief })
+    return brief
+  }
+
+  runMeshCall(call) {
+    const callId = call.id
+    return runMeshTool(call.name, call.arguments, {
+      config: this.getConfig(),
+      references: this.turnImages,
+      signal: this.abort ? this.abort.signal : undefined,
+      timeoutMs: TIMEOUTS.generate_mesh,
+      callBlender: (name, args) => this.bridge.call(name, args, TIMEOUTS[name] || 30000),
+      onProgress: (step) => {
+        this.emit({
+          type: 'mesh.progress',
+          ts: Date.now(),
+          data: { callId, tool: call.name, ...step },
+        })
+      },
+    })
+  }
+
   getTools() {
     const advertised =
       this.bridge && this.bridge.info && Array.isArray(this.bridge.info.tools)
@@ -1314,11 +1998,18 @@ class Agent {
     // find_texture/download_texture rodam no app: só fazem sentido com material no addon.
     const canMaterial = advertised.includes('create_material')
     const canAudio = advertised.includes('add_audio')
+    const canImport = advertised.includes('import_model')
+    const canLipSync = advertised.includes('lip_sync_face') && rhubarbAvailable()
     return TOOLS.filter((tool) => {
       const name = tool.function.name
       if (advertised.includes(name)) return true
       if (TEXTURE_TOOLS.has(name)) return canMaterial
       if (VOICE_TOOLS.has(name)) return canAudio
+      if (LIP_TOOLS.has(name)) return canLipSync
+      // generate_mesh roda no app contra o ComfyUI local e só pede import_model no
+      // addon para entrar na cena. Motor fora do ar não é motivo para esconder a
+      // tool: a resposta MESH_BACKEND_OFFLINE diz ao usuário o que abrir.
+      if (MESH_TOOLS.has(name)) return canImport
       return MODEL_TOOLS.has(name) || WEB_TOOLS.has(name)
     })
   }
@@ -1376,6 +2067,8 @@ class Agent {
     let repairNudges = 0
     let captureNudges = 0
     let materialNudges = 0
+    let renderNudges = 0
+    let renders = 0
     let sceneQuestionNudges = 0
     let webNudges = 0
     let internetCalls = 0
@@ -1390,14 +2083,33 @@ class Agent {
     const wantsSimulation = /f[íi]sica|corpo\s*r[íi]gido|bake|assar|simula|keyframe|anima/i.test(
       this.turnRequest
     )
+    const renderAvailable = this.getTools().some(
+      (tool) => tool.function.name === 'render_camera'
+    )
+    const wantsRender = requestWantsRender(this.turnRequest)
     let liveFrame = null
     let bakeMoves = null
     let bakeImpacts = null
     let played = false
     let playbackActive = false
+    let inspectedFace = false
+    let faceLipSynced = false
+    let faceSuggestedFrame = null
+    let renderedFrames = []
+    let renderBrightness = null
+    let renderHighlight = null
+    let renderSubject = null
+    let renderDark = null
+    let renderLights = null
     let gapNudges = 0
     let gapNudgeTools = 0
     let timeoutRetries = 0
+    let contextRetries = 0
+    let narrationRepeats = 0
+    let lastNarration = ''
+    let createChurn = null
+    let churnNudged = false
+    const createdNames = new Map()
     let planFailures = 0
     let unknownCalls = 0
     let unknownNudges = 0
@@ -1407,6 +2119,32 @@ class Agent {
     const failedCalls = new Map()
     let endReason = 'done'
     this.turn += 1
+    const turnConfig = this.getConfig()
+    if (this.turnImages.length) {
+      // Sonda o ComfyUI enquanto o modelo lê a referência: um generate_mesh não pode
+      // pagar a descoberta inteira depois de minutos de GPU.
+      this.warmMeshStatus(turnConfig).catch(() => null)
+    }
+    const loopVision = await this.visionCapable(turnConfig.model, turnConfig)
+    let reviewConfig = this.visionConfigFor(turnConfig)
+    let reviewVision =
+      reviewConfig.model === turnConfig.model
+        ? loopVision
+        : await this.visionCapable(reviewConfig.model, reviewConfig)
+    if (reviewVision === false && loopVision !== false) {
+      reviewConfig = turnConfig
+      reviewVision = loopVision
+    }
+    if (this.turnImages.length && this.turnReferenceMessage) {
+      if (turnConfig.vision && reviewVision !== false) {
+        this.status('thinking', 'Analisando a referência')
+        const brief = await this.analyzeReference(this.turnImages, reviewConfig)
+        if (brief) {
+          this.turnReferenceMessage.content +=
+            `\n\nBrief automático da(s) imagem(ns) de referência (visão do modelo; confirme as medidas no digest):\n${brief}`
+        }
+      }
+    }
     while (iteration < this.maxIterations) {
       iteration += 1
       if (this.stopRequested) {
@@ -1447,7 +2185,7 @@ class Agent {
       }
       const config = this.getConfig()
       let observation = null
-      if (this.pendingImage && config.vision) {
+      if (this.pendingImage && config.vision && loopVision !== false) {
         const content = `Captura do viewport (rev ${digest.sceneRev})${this.pendingImage.label ? ' — ' + this.pendingImage.label : ''}. Compare proporções, apoios e alinhamento antes de continuar.`
         observation = {
           role: 'user',
@@ -1473,8 +2211,25 @@ class Agent {
         config,
         tools: tools.map((tool) => tool.function.name),
         request: this.turnRequest,
+        references: this.turnImages.length,
+        visionOn: Boolean(config.vision) && loopVision !== false,
+        voiceCast: loadCast(),
+        mesh: this.meshStatus,
       })
-      const messages = [{ role: 'system', content: system }, ...this.history]
+      const messages0 = [{ role: 'system', content: system }, ...this.history]
+      const budget = contextBudget(config)
+      const rawEstimate = estimateTokens({ messages: messages0, tools })
+      let messages = messages0
+      let compacted = null
+      if (rawEstimate > budget || contextRetries > 0) {
+        compacted = compactMessages({
+          messages: messages0,
+          tools,
+          budget,
+          hard: contextRetries > 0,
+        })
+        messages = compacted.messages
+      }
       this.emit({
         type: 'context.snapshot',
         ts: Date.now(),
@@ -1499,6 +2254,18 @@ class Agent {
           characters:
             system.length +
             this.history.reduce((sum, m) => sum + String(m.content || '').length, 0),
+          contextTokens: rawEstimate,
+          contextBudget: budget,
+          contextCompacted: compacted
+            ? {
+                estimate: compacted.estimate,
+                freed: compacted.freed,
+                shrunkResults: compacted.shrunkResults,
+                shrunkNarration: compacted.shrunkNarration,
+                droppedNudges: compacted.droppedNudges,
+                summarized: compacted.summarized,
+              }
+            : null,
         },
       })
       this.status('thinking', config.model)
@@ -1600,6 +2367,51 @@ class Agent {
           endReason = 'stopped'
           break
         }
+        if (isContextOverflow(error) && contextRetries < 2) {
+          // O provedor recusou o prompt inteiro. Perder o turno por causa disso é
+          // pior do que refazer a chamada com o histórico resumido, e a recusa
+          // ainda diz o tamanho que faltava, então a próxima passada já compacta
+          // no modo duro.
+          contextRetries += 1
+          this.emit({
+            type: 'agent.nudge',
+            ts: Date.now(),
+            data: {
+              kind: 'context',
+              iteration,
+              contextRetries,
+              detail: String((error && error.message) || error),
+            },
+          })
+          this.history.push({
+            role: 'user',
+            nudge: true,
+            content:
+              'O prompt anterior passou do contexto e foi compactado. Continue de onde parou: ' +
+              'o digest desta rodada é a verdade sobre a cena, os resultados antigos viraram resumo. ' +
+              'Não recrie objeto que o resumo já lista como feito.',
+          })
+          this.status('thinking', 'Compactando o contexto')
+          continue
+        }
+        if (isContextOverflow(error)) {
+          this.emit({
+            type: 'error',
+            ts: Date.now(),
+            data: {
+              scope: 'llm',
+              message:
+                'O prompt não cabe no contexto nem depois de compactado duas vezes.',
+              hint:
+                'Aumente num_ctx nos ajustes (a RTX precisa da VRAM correspondente) ou peça uma etapa menor: ' +
+                'o teto atual é ' +
+                contextBudget(config) +
+                ' tokens e o sistema já ocupa a maior parte dele.',
+            },
+          })
+          endReason = 'error'
+          break
+        }
         this.emit({
           type: 'error',
           ts: Date.now(),
@@ -1618,6 +2430,7 @@ class Agent {
         clearTimeout(idleTimer)
         clearTimeout(hardTimer)
       }
+      contextRetries = 0
       if (observation) observation.images = undefined
       this.emit({
         type: 'llm.metrics',
@@ -1638,6 +2451,10 @@ class Agent {
         ...call,
         id: makeId('call'),
       }))
+      if (content && calls.length) {
+        narrationRepeats = repeatedNarration(lastNarration, content) ? narrationRepeats + 1 : 1
+        lastNarration = content
+      }
       if (content) {
         this.emit({
           type: 'assistant.message',
@@ -1716,7 +2533,24 @@ class Agent {
           gaps = missingSteps({
             request: this.turnRequest,
             digest,
-            turn: { captures, captureFrames, bakeMoves, bakeImpacts, played, playbackActive },
+            turn: {
+              captures,
+              captureFrames,
+              bakeMoves,
+              bakeImpacts,
+              played,
+              playbackActive,
+              inspectedFace,
+              faceLipSynced,
+              faceSuggestedFrame,
+              renderedFrames,
+              renderBrightness,
+              renderHighlight,
+              renderSubject,
+              renderDark,
+              renderLights,
+            },
+            available: this.getTools().map((tool) => tool.function.name),
           })
           if (gaps.length && continues < 8 && !this.stopRequested) {
             if (toolCount > gapNudgeTools) {
@@ -1749,6 +2583,7 @@ class Agent {
           !mutatedSinceCapture &&
           this.lastCapture &&
           config.vision &&
+          reviewVision !== false &&
           config.visionReview !== false &&
           !wantsSimulation &&
           visionReviews < 2 &&
@@ -1759,7 +2594,8 @@ class Agent {
           visionReviews += 1
           reviewedCapture = this.lastCapture.id
           this.status('thinking', 'Conferindo a imagem')
-          const review = await this.reviewCapture(this.lastCapture, digest, config)
+          const outcome = await this.reviewCapture(this.lastCapture, digest, reviewConfig)
+          const review = (outcome && outcome.text) || ''
           if (this.stopRequested) {
             endReason = 'stopped'
             break
@@ -1786,6 +2622,8 @@ class Agent {
                 artifactId: this.lastCapture.artifactId,
                 review,
                 advisory,
+                ms: outcome.ms,
+                loadMs: outcome.loadMs,
               },
             })
           }
@@ -1828,6 +2666,33 @@ class Agent {
             content: `Objetos sem material: ${missingMaterial.join(', ')}. O pedido inclui material: chame assign_material em CADA peça listada antes de encerrar; não recrie as peças.`,
           })
           this.status('thinking', 'Aplicando material faltante')
+          continue
+        }
+        if (
+          wantsRender &&
+          renders === 0 &&
+          renderAvailable &&
+          renderNudges < 2 &&
+          continues < 8 &&
+          !this.stopRequested
+        ) {
+          renderNudges += 1
+          continues += 1
+          this.emit({
+            type: 'agent.nudge',
+            ts: Date.now(),
+            data: { kind: 'render', renders, continues },
+          })
+          this.history.push({
+            role: 'user',
+            nudge: true,
+            content:
+              'O pedido inclui um render e nenhum render_camera ok aconteceu neste turno. ' +
+              'Chame render_camera agora com a câmera SN_* existente (ou add_camera antes), ' +
+              'informe camera, width_px e label, e só encerre depois de um resultado ok. ' +
+              'Não peça confirmação e não responda que o render está pronto sem a tool.',
+          })
+          this.status('thinking', 'Renderizando a cena')
           continue
         }
         const openTitles =
@@ -1923,8 +2788,12 @@ class Agent {
         })
         const policyError = physicsPolicyError(call.name, this.turnRequest)
         const previousFailure = failedCalls.get(callKey)
+        // generate_mesh fica fora de propósito: repetir idêntico um job de GPU de
+        // minutos faria o turno girar no mesmo erro sem gastar cena.
         const retryableRead =
-          call.name === 'scene_digest' || call.name === 'capture_viewport' || APP_TOOLS.has(call.name)
+          call.name === 'scene_digest' ||
+          call.name === 'capture_viewport' ||
+          (APP_TOOLS.has(call.name) && !MESH_TOOLS.has(call.name))
         if (!toolNames.has(call.name)) {
           envelope = {
             ok: false,
@@ -1993,6 +2862,20 @@ class Agent {
             ms: 0,
             error: policyError,
           }
+        } else if (LIP_TOOLS.has(call.name)) {
+          const lipStart = Date.now()
+          const result = await runLipSyncTool(call.arguments, {
+            callBlender: (name, args) => this.bridge.call(name, args, TIMEOUTS[name] || 30000),
+          })
+          envelope = {
+            ok: Boolean(result.ok),
+            sceneRev: result.sceneRev || liveRev,
+            ms: Date.now() - lipStart,
+            summary: result.summary || '',
+            changed: result.changed || { added: [], modified: [], removed: [] },
+            data: result.data || null,
+            error: result.error || null,
+          }
         } else if (APP_TOOLS.has(call.name)) {
           const appStart = Date.now()
           const kind = appToolKind(call.name)
@@ -2003,13 +2886,15 @@ class Agent {
                 ? await runModelTool(call.name, call.arguments)
                 : kind === 'voice'
                   ? await runVoiceTool(call.name, call.arguments)
-                  : await runWebTool(call.name, call.arguments)
+                  : kind === 'mesh'
+                    ? await this.runMeshCall(call)
+                    : await runWebTool(call.name, call.arguments)
           envelope = {
             ok: Boolean(result.ok),
-            sceneRev: liveRev,
+            sceneRev: result.sceneRev || liveRev,
             ms: Date.now() - appStart,
             summary: result.summary || '',
-            changed: { added: [], modified: [], removed: [] },
+            changed: result.changed || { added: [], modified: [], removed: [] },
             data: result.data || null,
             error: result.error || null,
           }
@@ -2037,7 +2922,15 @@ class Agent {
         if (envelope.ok) {
           failedCalls.delete(callKey)
           failedStreak = 0
-          if (APP_TOOLS.has(call.name) && !VOICE_TOOLS.has(call.name)) internetCalls += 1
+          const churnName = countsAsCreate(call.name) ? objectNameOf(call) : ''
+          if (churnName) {
+            const times = (createdNames.get(churnName) || 0) + 1
+            createdNames.set(churnName, times)
+            if (times >= CREATE_STEPS) createChurn = { name: churnName, times }
+          }
+          // Voz e foto→3D rodam contra serviços locais: não provam que o agente
+          // pesquisou na internet, então não satisfazem o gate de web do turno.
+          if (APP_TOOLS.has(call.name) && !LOCAL_JOB_TOOLS.has(call.name)) internetCalls += 1
         } else {
           failedStreak += 1
           if (call.name === 'update_plan') planFailures += 1
@@ -2080,6 +2973,30 @@ class Agent {
           captures += 1
           captureFrames.push(Number.isFinite(liveFrame) ? liveFrame : null)
         }
+        if (envelope.ok && call.name === 'render_camera') {
+          renders += 1
+          const renderedData = envelope.data || {}
+          const rendered = Number(renderedData.frame)
+          renderedFrames.push(
+            Number.isFinite(rendered) ? rendered : Number.isFinite(liveFrame) ? liveFrame : null
+          )
+          const brightness = measured(renderedData.brightness)
+          const lightCount = measured(renderedData.lights)
+          renderBrightness = brightness
+          renderHighlight = measured(renderedData.highlight)
+          renderSubject =
+            renderedData.highlight_scope === 'subject' && renderedData.subject
+              ? String(renderedData.subject)
+              : null
+          renderDark = typeof renderedData.dark === 'boolean' ? renderedData.dark : null
+          renderLights = lightCount
+        }
+        if (envelope.ok && call.name === 'inspect_face') inspectedFace = true
+        if (envelope.ok && ['lip_sync', 'lip_sync_face'].includes(call.name)) {
+          faceLipSynced = true
+          const suggested = measured((envelope.data || {}).suggested_frame)
+          if (suggested !== null) faceSuggestedFrame = suggested
+        }
         if (envelope.ok && call.name === 'set_frame') {
           const frame = Number((envelope.data || {}).frame)
           if (Number.isFinite(frame)) liveFrame = frame
@@ -2109,40 +3026,11 @@ class Agent {
           this.stats.errors += 1
         } else if (['capture_viewport', 'render_camera'].includes(call.name)) {
           mutatedSinceCapture = false
-        } else if (
-          [
-            'add_primitive',
-            'set_transform',
-            'delete_object',
-            'assign_material',
-            'uv_unwrap',
-            'group_objects',
-            'set_shading',
-            'keyframe_object',
-            'add_rigid_body',
-            'add_modifier',
-            'add_camera',
-            'add_light',
-            'configure_scene',
-            'add_audio',
-            'python_exec',
-          ].includes(call.name) &&
-          (call.name === 'set_shading' ||
-            (envelope.changed &&
-              (envelope.changed.added.length ||
-                envelope.changed.modified.length ||
-                envelope.changed.removed.length)))
-        ) {
+        } else if (sceneMutation(call.name, envelope)) {
           mutatedSinceCapture = true
           mutatedThisTurn = true
         }
-        if (
-          envelope.ok &&
-          firstPixelMs === null &&
-          ['add_primitive', 'set_transform'].includes(call.name) &&
-          envelope.changed &&
-          (envelope.changed.added.length || envelope.changed.modified.length)
-        ) {
+        if (firstPixelMs === null && sceneMutation(call.name, envelope)) {
           firstPixelMs = Date.now() - turnStart
           this.stats.firstPixels.push(firstPixelMs)
           this.emit({
@@ -2233,6 +3121,53 @@ class Agent {
         })
         break
       }
+      // O laço que morreu no 400 não foi sequência de erro: foi o mesmo objeto
+      // criado três vezes com um delete no meio e a mesma frase de narração quatro
+      // vezes. Os dois queimam contexto sem mudar a cena, e o contexto é o que
+      // derruba o turno — por isso o corte é por progresso, não por erro.
+      const churnHit = Boolean(createChurn) && createChurn.times >= CREATE_STOP
+      const narrationHit = narrationRepeats >= NARRATION_STOP
+      if ((churnHit || narrationHit) && !this.stopRequested) {
+        endReason = 'loop'
+        const detail = churnHit
+          ? `${createChurn.name} foi criado ${createChurn.times} vezes neste turno, com delete entre as tentativas`
+          : `a mesma frase do modelo se repetiu ${narrationRepeats} vezes`
+        this.emit({
+          type: 'error',
+          ts: Date.now(),
+          data: {
+            scope: 'agent',
+            message: `O agente entrou em laço: ${detail}. O turno foi encerrado antes de estourar o contexto.`,
+            hint:
+              'Retome pedindo só o passo que falta. Se a peça pedida não tem tool própria, o agente deve dizer ' +
+              'que ela não existe em vez de apagar e recriar o rosto.',
+          },
+        })
+        break
+      }
+      if (
+        !churnNudged &&
+        !this.stopRequested &&
+        ((createChurn && createChurn.times >= CREATE_STEPS) || narrationRepeats >= CREATE_STEPS)
+      ) {
+        churnNudged = true
+        const detail = createChurn
+          ? `${createChurn.name} já foi criado ${createChurn.times} vezes neste turno`
+          : `a mesma frase se repetiu ${narrationRepeats} vezes`
+        this.emit({
+          type: 'agent.nudge',
+          ts: Date.now(),
+          data: { kind: 'churn', iteration, detail },
+        })
+        this.history.push({
+          role: 'user',
+          nudge: true,
+          content:
+            `Você está repetindo o mesmo passo: ${detail}. Não apague e recrie o objeto outra vez. ` +
+            'Ou avance para a próxima peça com uma tool diferente, ou pare e responda dizendo exatamente ' +
+            'o que falta na cena e por qual tool.',
+        })
+      }
       if (loopBreakerHit(failedStreak) && !this.stopRequested) {
         endReason = 'loop'
         this.emit({
@@ -2254,7 +3189,24 @@ class Agent {
         ? missingSteps({
             request: this.turnRequest,
             digest: lastDigest,
-            turn: { captures, captureFrames, bakeMoves, bakeImpacts, played, playbackActive },
+            turn: {
+              captures,
+              captureFrames,
+              bakeMoves,
+              bakeImpacts,
+              played,
+              playbackActive,
+              inspectedFace,
+              faceLipSynced,
+              faceSuggestedFrame,
+              renderedFrames,
+              renderBrightness,
+              renderHighlight,
+              renderSubject,
+              renderDark,
+              renderLights,
+            },
+            available: this.getTools().map((tool) => tool.function.name),
           })
         : []
     if (
@@ -2301,6 +3253,16 @@ class Agent {
         repairNudges,
         captureNudges,
         materialNudges,
+        renderNudges,
+        renders,
+        renderedFrames,
+        renderBrightness,
+        renderHighlight,
+        renderSubject,
+        renderDark,
+        renderLights,
+        inspectedFace,
+        faceSuggestedFrame,
         gaps: pendingGaps,
         openTitles: this.plan
           .filter((item) => ['pending', 'in_progress'].includes(item.status))
@@ -2312,12 +3274,27 @@ class Agent {
 
 module.exports = {
   Agent,
+  sceneMutation,
   missingMaterialObjects,
   requestedMaterial,
+  requestWantsRender,
+  requestWantsSpeech,
   requestWantsPhysics,
   physicsPolicyError,
   loopBreakerHit,
   FAILED_STREAK_LIMIT,
+  estimateTokens,
+  contextBudget,
+  compactMessages,
+  shrinkToolContent,
+  isContextOverflow,
+  repeatedNarration,
+  objectNameOf,
+  countsAsCreate,
+  CONTEXT_OUTPUT_RESERVE,
+  CREATE_STEPS,
+  CREATE_STOP,
+  NARRATION_STOP,
   isSceneQuestion,
   sceneFactsText,
   requestWantsWeb,

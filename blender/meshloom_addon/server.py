@@ -29,6 +29,8 @@ def _mirror_fps():
 
 
 MIRROR_INTERVAL = 1.0 / _mirror_fps()
+PLAYBACK_INTERVAL = 1.0 / 15.0
+PLAYBACK_IDLE_INTERVAL = 0.25
 DEFAULT_TIMEOUT_MS = 30000
 MAX_LINE = 4 * 1024 * 1024
 
@@ -183,6 +185,7 @@ class MeshloomServer:
         self.mirror_lock = threading.Lock()
         self.plan = {"items": []}
         self.stats = {"frames": 0, "fps": 0.0, "last_tick": time.time(), "frame_ms": 0.0}
+        self.playback = None
         self.seq = 0
         self.main_thread = None
         self.control_server = None
@@ -222,6 +225,7 @@ class MeshloomServer:
         bpy.app.timers.register(self._drain, first_interval=0.01, persistent=True)
         bpy.app.timers.register(self._mirror_tick, first_interval=MIRROR_INTERVAL, persistent=True)
         bpy.app.timers.register(self._stats_tick, first_interval=2.0, persistent=True)
+        bpy.app.timers.register(self._playback_tick, first_interval=0.5, persistent=True)
         self._write_discovery()
         log(
             f"servidor ativo control={self._port(self.control_server)} "
@@ -232,7 +236,7 @@ class MeshloomServer:
         self.stop_event.set()
         log("encerrando servidor")
         self.events.put(None)
-        for fn in (self._drain, self._mirror_tick, self._stats_tick):
+        for fn in (self._drain, self._mirror_tick, self._stats_tick, self._playback_tick):
             try:
                 if bpy.app.timers.is_registered(fn):
                     bpy.app.timers.unregister(fn)
@@ -676,3 +680,21 @@ class MeshloomServer:
             }
         )
         return 2.0
+
+    def _playback_tick(self):
+        """Publish the playhead so the app can drive and follow playback.
+
+        Polling covers playback started inside Blender; nothing broadcasts while
+        the scene sits still.
+        """
+        if self.stop_event.is_set():
+            return None
+        try:
+            state = scene.playback_state()
+        except Exception:
+            log("estado de playback falhou:\n" + traceback.format_exc())
+            return PLAYBACK_IDLE_INTERVAL
+        if state != self.playback:
+            self.playback = state
+            self._broadcast({"type": "event", "event": "playback", "data": state})
+        return PLAYBACK_INTERVAL if state["playing"] else PLAYBACK_IDLE_INTERVAL

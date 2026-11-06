@@ -1,38 +1,106 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
-import { clip } from '../lib/format.js'
+import { clip, fmtBytes, fmtInt, meshWeightsProgress } from '../lib/format.js'
 
 function emptyDraft(config) {
   return {
     provider: config?.provider || 'ollama',
     baseUrl: config?.baseUrl || 'http://127.0.0.1:11434',
-    model: config?.model || 'gemma4:latest',
+    model: config?.model || '',
+    visionModel: config?.visionModel || '',
     temperature: config?.temperature ?? 0.1,
     vision: config?.vision !== false,
     blenderPath: config?.blenderPath || '',
+    comfyUrl: config?.comfyUrl || 'http://127.0.0.1:8000',
     apiKey: '',
   }
 }
 
-export default function Settings({ open, config, onClose, onSaved }) {
+function motorState(mesh) {
+  if (!mesh) return { label: 'lendo…', tone: '' }
+  if (!mesh.online) return { label: 'offline', tone: 'is-off' }
+  if (!mesh.checkpoint_present) return { label: 'sem peso', tone: 'is-warn' }
+  if (mesh.missing_nodes && mesh.missing_nodes.length)
+    return { label: 'nós faltando', tone: 'is-warn' }
+  return { label: 'pronto', tone: 'is-ok' }
+}
+
+function motorRows(mesh) {
+  if (!mesh) return []
+  if (!mesh.online) {
+    return [
+      { label: 'servidor', value: 'offline', warn: true },
+      { label: 'portas', value: (mesh.tried || []).join(' · ') || '—' },
+    ]
+  }
+  const rows = [
+    { label: 'servidor', value: mesh.url },
+    {
+      label: 'placa',
+      value: mesh.device || mesh.device_label || 'sem GPU detectado',
+      warn: !mesh.device && !mesh.device_label,
+    },
+    { label: 'vram livre', value: `${fmtInt(mesh.vram_free_mib)} / ${fmtInt(mesh.vram_total_mib)} MiB` },
+    { label: 'octree máx', value: fmtInt(mesh.octree_max) },
+    {
+      label: 'peso',
+      value: mesh.checkpoint_present
+        ? `instalado · ${fmtBytes(mesh.checkpoint_bytes)}`
+        : `faltando · ${fmtBytes(mesh.checkpoint_bytes)}`,
+      warn: !mesh.checkpoint_present,
+    },
+    { label: 'recorte', value: mesh.bg_model || 'não instalado' },
+  ]
+  if (mesh.missing_nodes && mesh.missing_nodes.length) {
+    rows.push({ label: 'nós faltando', value: mesh.missing_nodes.join(', '), warn: true })
+  }
+  rows.push({ label: 'versão', value: `${mesh.version || '—'} · torch ${mesh.pytorch || '—'}` })
+  return rows
+}
+
+export default function Settings({ open, config, mesh, meshWeights, onClose, onSaved }) {
   const [draft, setDraft] = useState(() => emptyDraft(config))
   const [models, setModels] = useState(null)
+  const [modelInfo, setModelInfo] = useState(null)
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState('')
   const [errors, setErrors] = useState([])
   const [saving, setSaving] = useState(false)
+  const [motor, setMotor] = useState(mesh || null)
+  const [probing, setProbing] = useState(false)
+  const [downloadError, setDownloadError] = useState('')
   const firstField = useRef(null)
 
   useEffect(() => {
     if (!open) return
     setDraft(emptyDraft(config))
     setModels(null)
+    setModelInfo(null)
     setCheckError('')
     setErrors([])
     setSaving(false)
+    setDownloadError('')
     const timer = setTimeout(() => firstField.current?.focus(), 60)
     return () => clearTimeout(timer)
   }, [open, config])
+
+  useEffect(() => {
+    if (open && mesh) setMotor(mesh)
+  }, [open, mesh])
+
+  useEffect(() => {
+    if (!open) return undefined
+    let active = true
+    window.meshloom
+      .meshStatus(true)
+      .then((status) => {
+        if (active && status) setMotor(status)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [open])
 
   useEffect(() => {
     if (!open) return undefined
@@ -47,6 +115,42 @@ export default function Settings({ open, config, onClose, onSaved }) {
 
   const patch = (values) => setDraft((current) => ({ ...current, ...values }))
 
+  const probeMotor = async () => {
+    setProbing(true)
+    try {
+      const status = await window.meshloom.meshStatus(true)
+      if (status) setMotor(status)
+    } catch {
+      setMotor((current) => current)
+    } finally {
+      setProbing(false)
+    }
+  }
+
+  const downloadWeights = async () => {
+    setDownloadError('')
+    try {
+      const result = await window.meshloom.meshWeightsDownload()
+      if (!result?.ok) {
+        setDownloadError(result?.hint ? `${result.error} ${result.hint}` : result?.error || 'Falha.')
+      }
+      if (result?.status) setMotor(result.status)
+    } catch (error) {
+      setDownloadError(String(error?.message || error))
+    }
+  }
+
+  const cancelDownload = () => {
+    window.meshloom.meshWeightsCancel().catch(() => {})
+  }
+
+  const selectedCaps =
+    (modelInfo || []).find((entry) => entry.name === draft.model) || null
+
+  const weightBar = meshWeightsProgress(meshWeights, motor && motor.checkpoint_bytes)
+  const downloading = Boolean(weightBar && weightBar.phase === 'baixando')
+  const motorView = motorState(motor)
+
   const check = async () => {
     setChecking(true)
     setCheckError('')
@@ -54,8 +158,10 @@ export default function Settings({ open, config, onClose, onSaved }) {
       const result = await window.meshloom.listModels(draft)
       if (result.ok) {
         setModels(result.models || [])
+        setModelInfo(result.info || null)
       } else {
         setModels([])
+        setModelInfo(null)
         setCheckError(result.error || 'Falha ao consultar o provedor.')
       }
     } catch (error) {
@@ -159,17 +265,41 @@ export default function Settings({ open, config, onClose, onSaved }) {
           {checkError && <div className="field-error">{checkError}</div>}
           {models && models.length > 0 && (
             <div className="model-list">
-              {models.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  className={draft.model === name ? 'is-active' : ''}
-                  onClick={() => patch({ model: name })}
-                  title={name}
-                >
-                  {clip(name, 34)}
-                </button>
-              ))}
+              {models.map((name) => {
+                const caps = (modelInfo || []).find((entry) => entry.name === name)
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    className={draft.model === name ? 'is-active' : ''}
+                    onClick={() => patch({ model: name })}
+                    title={name}
+                  >
+                    {clip(name, 30)}
+                    {caps && caps.vision !== null && (
+                      <em className={caps.vision ? 'model-tag is-ok' : 'model-tag is-off'}>
+                        {caps.vision ? 'visão' : 'cego'}
+                      </em>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+
+          <label className="field">
+            <span className="field-label">modelo de visão (revisão e referência)</span>
+            <input
+              type="text"
+              value={draft.visionModel}
+              spellCheck={false}
+              placeholder={draft.model}
+              onChange={(event) => patch({ visionModel: event.target.value })}
+            />
+          </label>
+          {selectedCaps && selectedCaps.vision === false && (
+            <div className="field-error">
+              {draft.model} não tem visão: as capturas não são enviadas para ele.
             </div>
           )}
           {models && models.length === 0 && !checkError && (
@@ -226,6 +356,96 @@ export default function Settings({ open, config, onClose, onSaved }) {
               onChange={(event) => patch({ blenderPath: event.target.value })}
             />
           </label>
+
+          <label className="field">
+            <span className="field-label">comfy url (foto → 3D)</span>
+            <input
+              type="text"
+              value={draft.comfyUrl}
+              spellCheck={false}
+              placeholder="http://127.0.0.1:8000"
+              onChange={(event) => patch({ comfyUrl: event.target.value })}
+            />
+          </label>
+
+          <section className="mesh-box">
+            <header className="mesh-head">
+              <span className="field-label">motor 3D</span>
+              <span className={`mesh-pill ${motorView.tone}`}>{motorView.label}</span>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={probeMotor}
+                disabled={probing}
+                title="Re-testar o ComfyUI"
+                aria-label="Re-testar o ComfyUI"
+              >
+                {probing ? <i className="mini-spinner" /> : <Icon name="refresh" size={11} />}
+              </button>
+            </header>
+
+            {motor && (
+              <div className="mesh-grid">
+                {motorRows(motor).map((row) => (
+                  <div key={row.label} className={`mesh-row${row.warn ? ' is-warn' : ''}`}>
+                    <span>{row.label}</span>
+                    <b title={row.value}>{row.value}</b>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!motor && <div className="field-note">nenhuma leitura do motor ainda</div>}
+
+            {weightBar && (
+              <div className="mesh-weights">
+                <div
+                  className={`mesh-weights-row${
+                    weightBar.phase === 'erro'
+                      ? ' is-bad'
+                      : weightBar.phase === 'cancelado'
+                        ? ' is-warn'
+                        : ''
+                  }`}
+                >
+                  <span>{weightBar.phase}</span>
+                  <b>{weightBar.detail}</b>
+                </div>
+                <div className="mesh-meter">
+                  <span style={{ width: `${Math.round(weightBar.ratio * 100)}%` }} />
+                </div>
+              </div>
+            )}
+
+            {downloadError && <div className="field-error">{downloadError}</div>}
+
+            <div className="mesh-actions">
+              {motor && motor.checkpoint_present ? (
+                <span className="field-note">{motor.checkpoint_name}</span>
+              ) : (
+                !downloading && (
+                  <button
+                    type="button"
+                    className="btn-solid"
+                    onClick={downloadWeights}
+                    disabled={!motor || !motor.online || !motor.models_dir}
+                    title={
+                      motor && motor.online ? motor.checkpoint_name : 'ComfyUI Desktop fora do ar'
+                    }
+                  >
+                    <Icon name="download" size={11} />
+                    {motor
+                      ? `baixar ${fmtBytes(motor.checkpoint_bytes)}`
+                      : 'baixar o peso 3D'}
+                  </button>
+                )
+              )}
+              {downloading && (
+                <button type="button" className="btn-ghost" onClick={cancelDownload}>
+                  cancelar
+                </button>
+              )}
+            </div>
+          </section>
 
           {errors.length > 0 && (
             <div className="field-error">

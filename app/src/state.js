@@ -1,7 +1,8 @@
+import { decodeRate, fmtBytes, fmtCost, fmtInt, fmtMs, fmtRate } from './lib/format.js'
+
 const MAX_THREAD = 500
 const MAX_FEED = 300
 const MAX_SEEN = 6000
-
 export const TOOL_META = {
   scene_digest: { icon: 'scan', group: 'leitura' },
   add_primitive: { icon: 'cube', group: 'criação' },
@@ -18,7 +19,13 @@ export const TOOL_META = {
   render_camera: { icon: 'film', group: 'leitura visual' },
   add_audio: { icon: 'mic', group: 'áudio' },
   generate_voice: { icon: 'mic', group: 'áudio' },
+  list_voices: { icon: 'mic', group: 'áudio' },
+  generate_mesh: { icon: 'cube', group: 'foto → 3D' },
   update_plan: { icon: 'list', group: 'plano' },
+  add_armature: { icon: 'move', group: 'rig' },
+  bind_armature: { icon: 'move', group: 'rig' },
+  pose_bone: { icon: 'move', group: 'rig' },
+  keyframe_object: { icon: 'play', group: 'animação' },
   python_exec: { icon: 'terminal', group: 'escape' },
 }
 
@@ -42,6 +49,7 @@ export function createInitialState() {
     mirror: { connected: false, width: 640, height: 360, fps: 0 },
     scene: null,
     stats: null,
+    playback: null,
     thread: [],
     plan: [],
     status: { phase: 'idle', detail: '' },
@@ -50,6 +58,8 @@ export function createInitialState() {
     turn: null,
     firstPixel: null,
     provider: null,
+    mesh: null,
+    meshWeights: null,
     logAvailable: false,
     logError: '',
     blenderCommand: null,
@@ -158,12 +168,16 @@ function feedEntry(event) {
       }
     case 'latency.first_pixel':
       return { tag: 'latência', group: 'llm', text: `${data.ms} ms via ${data.tool}` }
-    case 'llm.metrics':
+    case 'llm.metrics': {
+      const m = data.metrics || {}
       return {
         tag: 'llm',
         group: 'llm',
-        text: `${data.model} · 1º token ${data.firstDeltaMs ?? '—'} ms · total ${data.totalMs} ms`,
+        text: `${data.model} · 1º token ${data.firstDeltaMs ?? '—'} ms · ${fmtRate(decodeRate(m))} · prompt ${fmtInt(
+          m.promptEvalCount
+        )} t em ${fmtMs(m.promptEvalMs)} · total ${fmtMs(data.totalMs)}`,
       }
+    }
     case 'context.snapshot':
       return {
         tag: 'contexto',
@@ -171,7 +185,20 @@ function feedEntry(event) {
         text: `turno ${data.turn} · iteração ${data.iteration} · ${data.characters} chars · ${data.history.length} mensagens`,
       }
     case 'observation.message':
-      return { tag: 'observação', group: 'llm', text: clip(data.text, 130) }
+      return {
+        tag: 'observação',
+        group: 'llm',
+        text: clip(data.text, Number.isFinite(data.ms) ? 116 : 130) + costSuffix(data),
+      }
+    case 'reference.brief':
+      return {
+        tag: 'referência',
+        group: 'llm',
+        text: data.error
+          ? clip(data.error, 130)
+          : clip(data.text, Number.isFinite(data.ms) ? 146 : 160) + costSuffix(data),
+        warn: Boolean(data.error),
+      }
     case 'artifact':
       return {
         tag: 'captura',
@@ -206,6 +233,37 @@ function feedEntry(event) {
       }
     case 'agent.status':
       return null
+    case 'mesh.status':
+      return {
+        tag: 'motor 3D',
+        group: 'system',
+        text: data.ready
+          ? `${data.device || 'GPU'} · octree até ${data.octree_max}${data.bg_model ? ' · recorte' : ''}`
+          : data.online
+            ? `em ${data.url} sem o peso instalado`
+            : `offline (${(data.tried || []).join(', ')})`,
+        warn: !data.ready,
+      }
+    case 'mesh.progress':
+      return null
+    case 'mesh.weights': {
+      if (data.phase === 'erro') {
+        return {
+          tag: 'peso 3D',
+          group: 'system',
+          text: `${data.code || 'erro'} · ${clip(data.message, 90)}`,
+          warn: true,
+        }
+      }
+      if (data.phase === 'pronto') {
+        return { tag: 'peso 3D', group: 'system', text: `peso instalado · ${fmtBytes(data.value || data.max)}` }
+      }
+      return {
+        tag: 'peso 3D',
+        group: 'system',
+        text: `${data.phase} · ${fmtBytes(data.value)} de ${fmtBytes(data.max)}`,
+      }
+    }
     case 'error':
       return {
         tag: data.scope || 'erro',
@@ -213,13 +271,17 @@ function feedEntry(event) {
         text: clip(data.message, 140),
         error: true,
       }
-    case 'provider.status':
+    case 'provider.status': {
+      const seen = (data.info || []).filter((entry) => entry.vision).length
       return {
         tag: 'provedor',
         group: 'system',
-        text: data.ok ? `${(data.models || []).length} modelos` : data.error || 'falha',
+        text: data.ok
+          ? `${(data.models || []).length} modelos${data.info && data.info.length ? ` · ${seen} com visão` : ''}`
+          : data.error || 'falha',
         warn: !data.ok,
       }
+    }
     case 'settings.updated':
       return {
         tag: 'ajustes',
@@ -236,6 +298,11 @@ function feedEntry(event) {
 function clip(text, max) {
   const value = String(text ?? '')
   return value.length > max ? value.slice(0, max) + '…' : value
+}
+
+function costSuffix(data) {
+  const cost = fmtCost(data)
+  return cost ? ' · ' + cost : ''
 }
 
 function nextFeed(state, event) {
@@ -286,6 +353,7 @@ export function applyEvent(state, event, options = {}) {
           kind: 'user',
           id: data.id,
           text: data.text || '',
+          images: Array.isArray(data.images) ? data.images : [],
           ts,
         }),
       }
@@ -466,12 +534,36 @@ export function applyEvent(state, event, options = {}) {
       next = { ...next, stats: data }
       break
     }
+    case 'scene.playback': {
+      next = { ...next, playback: data }
+      break
+    }
     case 'provider.status': {
       next = { ...next, provider: data }
       break
     }
     case 'settings.updated': {
       next = { ...next, config: { ...(next.config || {}), ...data } }
+      break
+    }
+    case 'mesh.status': {
+      next = { ...next, mesh: data }
+      break
+    }
+    case 'mesh.weights': {
+      next = { ...next, meshWeights: data }
+      break
+    }
+    case 'mesh.progress': {
+      const updated = updateTool(next.thread, data.callId, (item) => ({
+        ...item,
+        progress: {
+          phase: data.phase || '',
+          value: Number(data.value) || 0,
+          max: Number(data.max) || 0,
+        },
+      }))
+      if (updated.found) next = { ...next, thread: updated.thread }
       break
     }
     case 'observation.message': {
@@ -482,6 +574,24 @@ export function applyEvent(state, event, options = {}) {
           id: `obs_${ts}_${next.thread.length}`,
           text: data.text || '',
           artifactId: data.artifactId || '',
+          ms: data.ms,
+          loadMs: data.loadMs,
+          ts,
+        }),
+      }
+      break
+    }
+    case 'reference.brief': {
+      next = {
+        ...next,
+        thread: pushThread(next, {
+          kind: 'reference',
+          id: `ref_${ts}_${next.thread.length}`,
+          text: data.text || '',
+          images: Array.isArray(data.images) ? data.images : [],
+          error: data.error || '',
+          ms: data.ms,
+          loadMs: data.metrics && data.metrics.loadMs,
           ts,
         }),
       }
@@ -517,6 +627,8 @@ export function restoreState(init) {
     blender: init.blender || { connected: false },
     mirror: init.mirror || state.mirror,
     scene: init.sceneSync || null,
+    playback: init.playback || null,
+    mesh: init.mesh || null,
     logAvailable: Boolean(init.logAvailable),
     logError: init.logError || '',
     blenderCommand: init.blenderCommand || null,
@@ -537,6 +649,33 @@ export function sceneView(state) {
   const rev = Math.max(scene.rev || 0, state.stats?.rev || 0, state.blender?.rev || 0)
   const objectCount = state.stats?.objects ?? scene.objectCount ?? 0
   return { ...scene, rev, objectCount, tris: scene.tris || 0 }
+}
+
+export function playbackView(state) {
+  const scene = state.scene
+  if (!state.blender?.connected || !scene) return null
+  const live = state.playback
+  const range = Array.isArray(scene.frameRange) ? scene.frameRange : []
+  const frameStart = Number.isFinite(live?.frame_start) ? live.frame_start : Number(range[0])
+  const frameEnd = Number.isFinite(live?.frame_end) ? live.frame_end : Number(range[1])
+  if (!Number.isFinite(frameStart) || !Number.isFinite(frameEnd) || frameEnd <= frameStart) {
+    return null
+  }
+  const raw = Number.isFinite(live?.frame) ? live.frame : Number(scene.frame)
+  const frame = Number.isFinite(raw) ? Math.min(Math.max(raw, frameStart), frameEnd) : frameStart
+  const fps = Math.max(1, Number(live?.fps ?? scene.fps) || 24)
+  const span = frameEnd - frameStart
+  return {
+    playing: live ? Boolean(live.playing) : Boolean(scene.playing),
+    live: Boolean(live),
+    frame,
+    frameStart,
+    frameEnd,
+    frames: span + 1,
+    fps,
+    at: (frame - frameStart) / fps,
+    seconds: span / fps,
+  }
 }
 
 export function activeTool(state) {

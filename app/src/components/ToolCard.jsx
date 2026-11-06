@@ -1,9 +1,22 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icons.jsx'
 import { TOOL_META } from '../state.js'
-import { changedChips, clip, describeCall, fmtInt, fmtMs, prettyJson } from '../lib/format.js'
+import {
+  changedChips,
+  clip,
+  describeCall,
+  fmtDuration,
+  fmtInt,
+  fmtMs,
+  meshFacts,
+  meshProgress,
+  prettyJson,
+  renderMeter,
+  voiceClip,
+} from '../lib/format.js'
 
 const artifactCache = new Map()
+const soundCache = new Map()
 
 const STATE_LABEL = {
   running: 'executando',
@@ -18,6 +31,8 @@ export default function ToolCard({ item, onOpenArtifact }) {
     item.artifact?.dataUrl || artifactCache.get(item.artifact?.path) || ''
   )
   const meta = TOOL_META[item.tool] || { icon: 'cube', group: 'tool' }
+  const voice = voiceClip(item)
+  const [sound, setSound] = useState(() => (voice ? soundCache.get(voice.path) || '' : ''))
 
   useEffect(() => {
     if (!item.artifact || image) return undefined
@@ -35,14 +50,34 @@ export default function ToolCard({ item, onOpenArtifact }) {
     }
   }, [item.artifact, image])
 
+  useEffect(() => {
+    const path = voice?.path
+    if (!path || sound) return undefined
+    let active = true
+    window.meshloom
+      .readArtifact(path)
+      .then((url) => {
+        if (!active) return
+        if (url) soundCache.set(path, url)
+        setSound(url || '')
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [voice?.path, sound])
+
   const chips = changedChips(item.changed)
   const visibleChips = chips.slice(0, 6)
   const hiddenChips = chips.length - visibleChips.length
   const description = describeCall(item.tool, item.args)
   const isCapture = item.tool === 'capture_viewport' || item.tool === 'render_camera'
+  const meter = renderMeter(item)
   const captureLabel =
     item.tool === 'render_camera' ? 'render da câmera' : 'captura do viewport'
   const hasJson = Boolean(item.args && Object.keys(item.args).length) || Boolean(item.result)
+  const progress = meshProgress(item)
+  const facts = meshFacts(item)
 
   return (
     <article className={`card tool-card is-${item.status}`}>
@@ -68,6 +103,22 @@ export default function ToolCard({ item, onOpenArtifact }) {
         </div>
       )}
 
+      {progress && (
+        <div className="tc-progress">
+          <div className="tc-progress-row">
+            <span>{progress.phase}</span>
+            <b>{progress.detail || '…'}</b>
+          </div>
+          <div className={`tc-meter${progress.indeterminate ? ' is-busy' : ''}`}>
+            <span
+              style={
+                progress.indeterminate ? undefined : { width: `${Math.round(progress.ratio * 100)}%` }
+              }
+            />
+          </div>
+        </div>
+      )}
+
       {chips.length > 0 && (
         <div className="tc-chips">
           {visibleChips.map((chip) => (
@@ -76,6 +127,20 @@ export default function ToolCard({ item, onOpenArtifact }) {
             </span>
           ))}
           {hiddenChips > 0 && <span className="chip-more">+{hiddenChips}</span>}
+        </div>
+      )}
+
+      {facts.length > 0 && (
+        <div className="tc-facts">
+          {facts.map((fact) => (
+            <span
+              key={fact.label}
+              className={`tc-fact${fact.warn ? ' is-warn' : ''}`}
+            >
+              <em>{fact.label}</em>
+              <b>{fact.value}</b>
+            </span>
+          ))}
         </div>
       )}
 
@@ -106,7 +171,25 @@ export default function ToolCard({ item, onOpenArtifact }) {
               {item.artifact.label ? ' · ' + item.artifact.label : ''}
             </span>
           )}
+          {image && meter && (
+            <span className={`tc-media-meter${meter.dark ? ' is-dark' : ''}`}>{meter.text}</span>
+          )}
         </button>
+      )}
+
+      {voice && (
+        <div className="tc-audio">
+          {sound ? (
+            <audio controls src={sound} />
+          ) : (
+            <span className="tc-media-empty">
+              <i className="mini-spinner" /> carregando áudio
+            </span>
+          )}
+          {voice.seconds !== null && (
+            <span className="tc-audio-len">{fmtDuration(voice.seconds)}</span>
+          )}
+        </div>
       )}
 
       {item.status === 'error' && item.error && (

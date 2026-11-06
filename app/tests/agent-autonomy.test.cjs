@@ -3,6 +3,7 @@ const assert = require('node:assert')
 const {
   completionNudge,
   promisesAction,
+  requestWantsRender,
   recentRequest,
   missingSteps,
   requestedPauseFrame,
@@ -16,6 +17,7 @@ const {
   FAILED_STREAK_LIMIT,
   isSceneQuestion,
   sceneFactsText,
+  sceneMutation,
   requestWantsWeb,
   appToolKind,
 } = require('../electron/agent.cjs')
@@ -32,7 +34,31 @@ test('promessa no fim do turno é detectada mesmo depois de tools', () => {
   assert.equal(promisesAction('Em seguida, capturarei o quadro final.'), true)
   assert.equal(promisesAction('Alterei a posição da esfera e conferi o apoio.'), false)
   assert.equal(promisesAction('A cadeira está pronta e conferida.'), false)
+  assert.equal(
+    promisesAction(
+      'Agora, renderizo a cena pela câmera ativa e, em seguida, capturo o viewport para confirmar o resultado.'
+    ),
+    true
+  )
+  assert.equal(promisesAction('Configuro a cena e adiciono a luz agora.'), true)
+  assert.equal(
+    promisesAction('O cubo SN_Caixa está apoiado no chão e o fundo é #2E3138.'),
+    false
+  )
   assert.equal(promisesAction(''), true)
+})
+
+test('pedido de render é reconhecido no texto do usuário', () => {
+  assert.equal(
+    requestWantsRender('Renderize pela câmera e capture o viewport para conferir.'),
+    true
+  )
+  assert.equal(
+    requestWantsRender('Crie a câmera com lente 85 mm e renderize a cena.'),
+    true
+  )
+  assert.equal(requestWantsRender('Crie uma cadeira de jantar simples.'), false)
+  assert.equal(requestWantsRender(''), false)
 })
 
 test('narração com promessa depois de uma captura ainda pede a tool call', () => {
@@ -1472,6 +1498,16 @@ test('"toque a animação" continua exigindo playback', () => {
   assert.ok(gaps.some((gap) => /reproduzir/.test(gap)))
 })
 
+test('play ligado pelo usuário na timeline do app não vira gap', () => {
+  const gaps = missingSteps({
+    request: 'Anime a bola quicando e toque a animação para eu ver.',
+    digest: { data: { actions: [{ name: 'SN_Anim' }], objects: [], playing: true } },
+    turn: { captures: 1, played: false, playbackActive: false },
+  })
+  assert.ok(!gaps.some((gap) => /reproduzir/.test(gap)))
+  assert.ok(!gaps.some((gap) => /pausar/.test(gap)), 'não manda pausar o play do usuário')
+})
+
 test('revisão não manda mover peça que está na coordenada pedida', () => {
   const floor = { name: 'SN_Piso', location_m: [0, 0, 0.05], dimensions_m: [4, 4, 0.1] }
   const objects = [
@@ -1581,4 +1617,70 @@ test('plano inicial sem stage recebe stage padrão', () => {
     []
   )
   assert.equal(done.items[0].stage, 'validate')
+})
+
+test('mutação de cena vem do diff do addon, não de lista de nomes', () => {
+  const diff = (added = [], modified = [], removed = []) => ({ added, modified, removed })
+  const ok = (changed) => ({ ok: true, changed })
+  assert.equal(
+    sceneMutation(
+      'add_face',
+      ok(diff(['SN_Face', 'SN_Face_Sclera_L', 'SN_Face_Pupil_R'], [], []))
+    ),
+    true
+  )
+  assert.equal(sceneMutation('set_face_pose', ok(diff([], ['SN_Face'], []))), true)
+  assert.equal(sceneMutation('lip_sync_face', ok(diff([], ['SN_Face'], []))), true)
+  assert.equal(sceneMutation('lip_sync', ok(diff([], ['SN_Face'], []))), true)
+  assert.equal(sceneMutation('import_model', ok(diff(['SN_Modelo'], [], []))), true)
+  assert.equal(sceneMutation('uv_unwrap', ok(diff([], ['SN_Cadeira_Sento'], []))), true)
+  assert.equal(sceneMutation('delete_object', ok(diff([], [], ['SN_Cadeira_Perna4']))), true)
+  assert.equal(sceneMutation('set_shading', ok(diff([], [], []))), true)
+  assert.equal(sceneMutation('capture_viewport', ok(diff([], [], []))), false)
+  assert.equal(sceneMutation('render_camera', ok(diff([], [], []))), false)
+  assert.equal(sceneMutation('configure_scene', ok(diff([], [], []))), false)
+  assert.equal(sceneMutation('add_audio', ok(diff([], [], []))), false)
+  assert.equal(sceneMutation('create_material', ok(diff([], [], []))), false)
+  assert.equal(sceneMutation('generate_voice', ok(diff([], [], []))), false)
+  assert.equal(sceneMutation('add_face', { ok: true, changed: null }), false)
+  assert.equal(sceneMutation('add_face', { ok: true }), false)
+  assert.equal(sceneMutation('add_face', { ok: false, changed: diff(['SN_Face']) }), false)
+  assert.equal(sceneMutation('add_face', null), false)
+})
+
+test('marcadores de discurso não pedem duas capturas', () => {
+  // o prompt ao vivo do rosto falante, dito com "Depois gere…" e "antes de encerrar"
+  const request =
+    'Crie um rosto humano realista com add_face. Depois gere uma voz pt-BR dizendo ' +
+    '"Olá! Eu sou o Meshloom e esta é a minha boca falando." com generate_voice, ' +
+    'sincronize os lábios com lip_sync no fps da cena, coloque o áudio na timeline com ' +
+    'add_audio, crie uma câmera de retrato focando o rosto e renderize um frame em que a ' +
+    'boca esteja aberta. Confira com inspect_face antes de encerrar.'
+  const digest = {
+    data: {
+      objects: [{ name: 'SN_Face', shape_keys: 10, shape_key_action: 'SN_Fala_Meshloom' }],
+      audio: [{ name: 'SN_Voz_Meshloom' }],
+      actions: ['SN_Fala_Meshloom'],
+      frame: 9,
+      physics: { bodies: [], baked: false },
+    },
+  }
+  const turn = {
+    captures: 1,
+    played: false,
+    playbackActive: false,
+    inspectedFace: true,
+    faceLipSynced: true,
+    faceSuggestedFrame: 9,
+    renderedFrames: [9],
+    renderDark: false,
+  }
+  const gaps = missingSteps({ request, digest, turn })
+  assert.ok(!gaps.some((gap) => /duas vezes/.test(gap)), gaps)
+  const pedido = missingSteps({
+    request: 'Rode a física e me mostre o antes e depois do tombo.',
+    digest,
+    turn: { captures: 1 },
+  })
+  assert.ok(pedido.some((gap) => /duas vezes/.test(gap)), pedido)
 })

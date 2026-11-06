@@ -95,7 +95,70 @@ const PT_EN = {
   escultura: 'sculpture',
   estatua: 'statue',
   tronco: 'log',
+  pele: 'skin',
+  cabelo: 'hair',
+  rosto: 'face',
+  cabeca: 'head',
+  olho: 'eye',
+  olhos: 'eyes',
+  boca: 'mouth',
+  nariz: 'nose',
+  mao: 'hand',
+  maos: 'hands',
+  dedo: 'finger',
+  perna: 'leg',
+  braco: 'arm',
+  ombro: 'shoulder',
+  coluna: 'spine',
+  osso: 'bone',
+  musculo: 'muscle',
+  dente: 'tooth',
+  leao: 'lion',
+  cavalo: 'horse',
+  cachorro: 'dog',
+  gato: 'cat',
+  passaro: 'bird',
+  peixe: 'fish',
+  urso: 'bear',
+  porco: 'pig',
+  ovelha: 'sheep',
+  vaca: 'cow',
 }
+
+// Termos que só fazem sentido para um assunto humano. O catálogo Poly Haven tem
+// 521 modelos e zero deles humano, então uma busca por um desses termos não deve
+// devolver "um asset parecido": devolve nada, com o caminho procedural.
+const HUMAN_TERMS = new Set([
+  'pele',
+  'skin',
+  'cabelo',
+  'hair',
+  'humano',
+  'humana',
+  'human',
+  'humanoid',
+  'pessoa',
+  'person',
+  'personagem',
+  'character',
+  'rosto',
+  'face',
+  'facial',
+  'mulher',
+  'homem',
+  'woman',
+  'women',
+  'male',
+  'female',
+  'menina',
+  'menino',
+  'crianca',
+  'child',
+  'bebe',
+  'baby',
+  'anatomia',
+  'anatomy',
+])
 
 const STOPWORDS = new Set([
   'de',
@@ -144,26 +207,79 @@ function tokenizeQuery(query) {
   return [...new Set(tokens)].slice(0, 8)
 }
 
+function humanTerms(tokens) {
+  return (tokens || []).filter((token) => HUMAN_TERMS.has(token))
+}
+
+function wordsOf(value) {
+  return normalizeText(
+    String(value || '')
+      // O catálogo mistura snake_case e CamelCase: "WoodenChair_01" são duas
+      // palavras, e sem cortar aqui a busca perderia metade dos ids.
+      .replace(/([a-z])([A-Z])/g, '$1 $2')
+      .replace(/([A-Za-z])(\d)/g, '$1 $2')
+      .replace(/_/g, ' ')
+  )
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean)
+}
+
+function stem(word) {
+  return word.length > 3 && word.endsWith('s') ? word.slice(0, -1) : word
+}
+
+// Casa por palavra, nunca por substring: "pele" não entra em "sapele" (madeira) e
+// "hair" não entra em "chair" (poltrona). 2 = mesma palavra, 1 = começo de palavra.
+function matchesToken(token, word) {
+  const t = stem(token)
+  const w = stem(word)
+  if (!t || !w) return 0
+  if (t === w) return 2
+  if (w.startsWith(t) && t.length >= 4) return 1
+  if (t.startsWith(w) && w.length >= 4) return 1
+  return 0
+}
+
+function bestLevel(token, words) {
+  let best = 0
+  for (const word of words) {
+    const level = matchesToken(token, word)
+    if (level > best) best = level
+    if (best === 2) break
+  }
+  return best
+}
+
+function scoreAsset(tokens, id, asset) {
+  const idWords = wordsOf(id)
+  const nameWords = wordsOf((asset && asset.name) || '')
+  const categoryWords = ((asset && asset.categories) || []).flatMap(wordsOf)
+  const tagWords = ((asset && asset.tags) || []).flatMap(wordsOf)
+  let score = 0
+  for (const token of tokens) {
+    const idLevel = bestLevel(token, idWords)
+    if (idLevel === 2) score += 4
+    else if (idLevel === 1) score += 2
+    const nameLevel = bestLevel(token, nameWords)
+    if (nameLevel === 2) score += 3
+    else if (nameLevel === 1) score += 1
+    if (bestLevel(token, categoryWords) === 2) score += 2
+    if (bestLevel(token, tagWords) >= 1) score += 1
+  }
+  return score
+}
+
 function rankTextures(assets, query, limit = 5) {
   const tokens = tokenizeQuery(query)
+  if (humanTerms(tokens).length) return []
   const scored = []
   for (const [id, asset] of Object.entries(assets || {})) {
     const name = String((asset && asset.name) || id)
-    const idText = normalizeText(id.replace(/_/g, ' '))
-    const nameText = normalizeText(name)
-    const categories = ((asset && asset.categories) || []).map(normalizeText)
-    const tags = ((asset && asset.tags) || []).map(normalizeText)
-    let score = 0
-    for (const token of tokens) {
-      if (idText.includes(token)) score += 4
-      if (nameText.includes(token)) score += 3
-      if (categories.some((category) => category.includes(token))) score += 2
-      if (tags.some((tag) => tag.includes(token))) score += 1
-    }
-    if (!tokens.length) score = 1
-    if (score <= 0) continue
+    const score = scoreAsset(tokens, id, asset)
+    const effective = tokens.length ? score : 1
+    if (effective <= 0) continue
     scored.push({
-      score,
+      score: effective,
       downloads: Number(asset.download_count) || 0,
       id,
       name,
@@ -409,6 +525,14 @@ async function runTextureTool(name, args, options = {}) {
           'Ex.: {"query": "madeira escura"}.'
         )
       }
+      const human = humanTerms(tokenizeQuery(query))
+      if (human.length) {
+        throw new TextureError(
+          'CATALOG_HAS_NO_HUMAN_ASSET',
+          `O catálogo (Poly Haven) não tem asset humano para "${query}" (termo: ${human.join(', ')}).`,
+          'Não baixe madeira, couro ou pedra para parecer pele: para pele use create_material {"preset":"skin","base_color":"#E0B8A8"}, para cabelo use add_hair (a casca já monta o material anisotrópico), e monte o corpo com as tools de malha. Nada de download_texture aqui.'
+        )
+      }
       const results = await searchTextures(query, {
         limit: params.limit,
         fetchImpl: options.fetchImpl,
@@ -469,6 +593,11 @@ async function runTextureTool(name, args, options = {}) {
 module.exports = {
   TextureError,
   tokenizeQuery,
+  humanTerms,
+  matchesToken,
+  scoreAsset,
+  wordsOf,
+  HUMAN_TERMS,
   rankTextures,
   pickDiffuse,
   isSupportedImage,

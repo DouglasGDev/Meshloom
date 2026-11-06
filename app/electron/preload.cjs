@@ -39,13 +39,16 @@ ipcRenderer.on('mirror-port', (event) => {
 
 contextBridge.exposeInMainWorld('meshloom', {
   init: () => ipcRenderer.invoke('app:init'),
-  send: (text) => ipcRenderer.invoke('agent:send', text),
+  send: (text, images) => ipcRenderer.invoke('agent:send', text, images),
   stop: () => ipcRenderer.invoke('agent:stop'),
   newSession: () => ipcRenderer.invoke('session:new'),
   readArtifact: (filePath) => ipcRenderer.invoke('artifact:read', filePath),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
   listModels: (draft) => ipcRenderer.invoke('models:list', draft),
+  meshStatus: (force) => ipcRenderer.invoke('mesh:status', force),
+  meshWeightsDownload: () => ipcRenderer.invoke('mesh:weights:download'),
+  meshWeightsCancel: () => ipcRenderer.invoke('mesh:weights:cancel'),
   retryBlender: () => ipcRenderer.invoke('blender:retry'),
   launchBlender: () => ipcRenderer.invoke('blender:launch'),
   sceneOrbit: (args) => ipcRenderer.invoke('scene:orbit', args),
@@ -53,6 +56,8 @@ contextBridge.exposeInMainWorld('meshloom', {
   sceneDragBegin: (args) => ipcRenderer.invoke('scene:drag-begin', args),
   sceneDragMove: (args) => ipcRenderer.invoke('scene:drag-move', args),
   sceneDragEnd: (args) => ipcRenderer.invoke('scene:drag-end', args),
+  playbackControl: (args) => ipcRenderer.invoke('playback:control', args),
+  playbackSeek: (frame) => ipcRenderer.invoke('playback:seek', frame),
   onEvent: (callback) => {
     const handler = (_event, payload) => callback(payload)
     ipcRenderer.on('runtime:event', handler)

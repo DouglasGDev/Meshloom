@@ -189,6 +189,7 @@ class Bridge extends EventEmitter {
       else if (message.event === 'plan.updated') this.emit('plan', message.data)
       else if (message.event === 'artifact.created') this.emit('artifact', message)
       else if (message.event === 'scene.diff') this.emit('sceneDiff', message.data)
+      else if (message.event === 'playback') this.emit('playback', message.data)
     }
   }
 

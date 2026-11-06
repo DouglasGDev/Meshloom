@@ -143,6 +143,52 @@ def object_state(obj):
     bounds = world_bounds(obj)
     if bounds is not None:
         state["bounds_m"] = bounds
+    if obj.type == "MESH":
+        armature = next(
+            (
+                modifier.object.name
+                for modifier in obj.modifiers
+                if modifier.type == "ARMATURE" and modifier.object is not None
+            ),
+            None,
+        )
+        if armature:
+            state["armature"] = armature
+        if obj.vertex_groups:
+            state["vertex_groups"] = len(obj.vertex_groups)
+        shape_keys = getattr(obj.data, "shape_keys", None)
+        if shape_keys is not None:
+            state["shape_keys"] = max(0, len(shape_keys.key_blocks) - 1)
+            key_action = (
+                shape_keys.animation_data.action
+                if shape_keys.animation_data is not None
+                else None
+            )
+            if key_action is not None:
+                key_range = key_action.frame_range
+                state["shape_key_action"] = key_action.name
+                state["shape_key_action_range"] = [
+                    round(key_range[0], 1),
+                    round(key_range[1], 1),
+                ]
+    if obj.type == "LIGHT" and obj.data is not None:
+        data = obj.data
+        kind = data.type.lower()
+        lamp = {
+            "kind": kind,
+            "energy": round(float(data.energy), 3),
+            "color": _hex_from_linear(tuple(data.color)),
+        }
+        if kind == "area":
+            lamp["size_m"] = round(float(data.size), 3)
+        elif kind in {"point", "spot"}:
+            lamp["size_m"] = round(float(data.shadow_soft_size), 3)
+        if kind == "sun":
+            lamp["angle_deg"] = round(math.degrees(float(data.angle)), 3)
+        elif kind == "spot":
+            lamp["angle_deg"] = round(math.degrees(float(data.spot_size)), 3)
+            lamp["spot_blend"] = round(float(data.spot_blend), 3)
+        state["light"] = lamp
     action = obj.animation_data.action if obj.animation_data is not None else None
     if action is not None:
         frame_range = action.frame_range
@@ -153,6 +199,58 @@ def object_state(obj):
         state["mass_kg"] = round(obj.rigid_body.mass, 3)
         state["collision_shape"] = obj.rigid_body.collision_shape
     return state
+
+
+def armature_state(obj):
+    data = obj.data
+    bones = []
+    for bone in data.bones:
+        head = obj.matrix_world @ bone.head_local
+        tail = obj.matrix_world @ bone.tail_local
+        bones.append(
+            {
+                "name": bone.name,
+                "parent": bone.parent.name if bone.parent else None,
+                "head_m": [round(head[i], 4) for i in range(3)],
+                "tail_m": [round(tail[i], 4) for i in range(3)],
+            }
+        )
+    pose = []
+    for pbone in obj.pose.bones:
+        if pbone.rotation_mode == "QUATERNION":
+            rotation = [
+                round(math.degrees(value), 2)
+                for value in pbone.rotation_quaternion.to_euler("XYZ")
+            ]
+        else:
+            rotation = [round(math.degrees(value), 2) for value in pbone.rotation_euler]
+        location = [round(value, 4) for value in pbone.location]
+        scale = [round(value, 4) for value in pbone.scale]
+        if (
+            any(abs(value) > 1e-3 for value in rotation)
+            or any(abs(value) > 1e-4 for value in location)
+            or any(abs(value - 1.0) > 1e-4 for value in scale)
+        ):
+            pose.append(
+                {
+                    "bone": pbone.name,
+                    "rotation_deg": rotation,
+                    "location_m": location,
+                    "scale": scale,
+                }
+            )
+    info = {
+        "name": obj.name,
+        "bone_count": len(bones),
+        "bones": bones,
+        "pose": pose,
+    }
+    action = obj.animation_data.action if obj.animation_data is not None else None
+    if action is not None:
+        frame_range = action.frame_range
+        info["action"] = action.name
+        info["action_range"] = [round(frame_range[0], 1), round(frame_range[1], 1)]
+    return info
 
 
 def material_state(mat):
@@ -168,6 +266,14 @@ def material_state(mat):
     image = mat.get("meshloom_image")
     if image:
         info["image"] = image
+    for key, label in (
+        ("meshloom_subsurface", "subsurface"),
+        ("meshloom_coat", "coat"),
+        ("meshloom_anisotropic", "anisotropic"),
+    ):
+        value = mat.get(key)
+        if value is not None and float(value) > 0.0:
+            info[label] = round(float(value), 3)
     return info
 
 
@@ -190,6 +296,16 @@ def render_state(sc=None):
         "samples": _render_samples(sc),
         "film_transparent": bool(sc.render.film_transparent),
     }
+
+
+def light_count(sc=None):
+    """Luzes que de fato iluminam o render, dentro e fora da coleção Meshloom."""
+    sc = sc or bpy.context.scene
+    return sum(
+        1
+        for obj in sc.objects
+        if obj.type == "LIGHT" and not obj.hide_render
+    )
 
 
 def _hex_from_linear(rgba):
@@ -269,16 +385,44 @@ def diff_state(before, after):
     return {"added": added, "modified": modified, "removed": removed}
 
 
+def is_playing():
+    screen = getattr(bpy.context, "screen", None)
+    return bool(getattr(screen, "is_animation_playing", False))
+
+
+def playback_state():
+    """Playhead as the editor sees it, so the app can drive and follow playback."""
+    sc = bpy.context.scene
+    return {
+        "playing": is_playing(),
+        "frame": int(sc.frame_current),
+        "frame_start": int(sc.frame_start),
+        "frame_end": int(sc.frame_end),
+        "fps": int(sc.render.fps),
+        "rev": _state["rev"],
+    }
+
+
 def digest(include=None, max_objects=300):
     include = include or ["objects", "materials", "actions", "hierarchy", "selection"]
     coll = bpy.data.collections.get(COLLECTION_NAME)
+    all_objects = sorted(coll.all_objects, key=lambda o: o.name) if coll is not None else []
     objects = []
-    if coll is not None and "objects" in include:
-        for obj in sorted(coll.all_objects, key=lambda o: o.name)[: max(1, max_objects)]:
+    # tris é da cena inteira, não do recorte do include: medido ao vivo em 2026-11-05,
+    # scene_digest {"include":["camera"]} devolveu "5 objeto(s), 0 tris" numa cena com
+    # 16 476 tris, porque o total somava só a lista detalhada — que o próprio include
+    # esvaziou. O objeto e a luz dessa frase já são contados fora do include; o triângulo
+    # não podia ser a exceção que ensina ao modelo que a cena está vazia.
+    total_tris = 0
+    for obj in all_objects:
+        if "objects" in include and len(objects) < max(1, max_objects):
             item = object_state(obj)
             if "hierarchy" not in include:
                 item.pop("parent", None)
             objects.append(item)
+            total_tris += item["tris"]
+        elif obj.type == "MESH":
+            total_tris += triangles(obj)
     materials = []
     material_details = []
     actions = []
@@ -304,8 +448,13 @@ def digest(include=None, max_objects=300):
     selection = []
     if "selection" in include:
         selection = [o.name for o in bpy.context.selected_objects if o.name.startswith(NAME_PREFIX)]
+    armatures = [
+        armature_state(obj)
+        for obj in all_objects
+        if obj.type == "ARMATURE" and obj.name.startswith(NAME_PREFIX)
+    ]
     scene = bpy.context.scene
-    total_tris = sum(o["tris"] for o in objects)
+    playback = playback_state()
     physics = None
     world = scene.rigidbody_world
     if world is not None:
@@ -320,21 +469,24 @@ def digest(include=None, max_objects=300):
             "frame_end": world.point_cache.frame_end,
         }
     return {
-        "rev": _state["rev"],
+        "rev": playback["rev"],
         "scene": scene.name,
         "units": "METERS",
-        "frame": scene.frame_current,
-        "frame_range": [scene.frame_start, scene.frame_end],
-        "fps": scene.render.fps,
-        "object_count": len(coll.all_objects) if coll else 0,
+        "frame": playback["frame"],
+        "frame_range": [playback["frame_start"], playback["frame_end"]],
+        "fps": playback["fps"],
+        "playing": playback["playing"],
+        "object_count": len(all_objects),
         "total_tris": total_tris,
         "objects": objects,
         "materials": materials,
         "material_details": material_details,
         "actions": actions,
         "action_details": action_details,
+        "armatures": armatures,
         "physics": physics,
         "selection": selection,
+        "lights": light_count(scene),
         "render": render_state(scene),
         "world": world_state(scene),
         "camera": camera_state(scene),

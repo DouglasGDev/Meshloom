@@ -70,6 +70,8 @@ check("canais animados", anim["data"]["channels"] == ["location", "rotation_eule
 check("faixa da ação", anim["data"]["action_range"] == [1.0, 15.0],
       anim["data"]["action_range"])
 check("6 curvas", anim["data"]["fcurves"] == 6, anim["data"]["fcurves"])
+check("keyframe reporta o objeto no diff",
+      anim["changed"]["modified"] == ["SN_BolaAnim"], anim["changed"])
 
 action = bpy.data.actions[anim["data"]["action"]]
 curves = tools._action_fcurves(action)
@@ -225,6 +227,8 @@ check(
     moves.get("SN_EsferaFisica", 0) > 0.3,
     moves,
 )
+check("bake reporta os corpos movidos no diff",
+      "SN_EsferaFisica" in bake["changed"]["modified"], bake["changed"])
 
 start_z = bpy.data.objects["SN_EsferaFisica"].matrix_world.translation.z
 tools.tool_set_frame({"frame": 24})
@@ -279,6 +283,61 @@ play = tools.tool_control_playback({"action": "play", "from_frame": 1})
 check("play inicia reprodução", play["data"]["playing"] is True, play["data"])
 pause = tools.tool_control_playback({"action": "pause"})
 check("pause interrompe reprodução", pause["data"]["playing"] is False, pause["data"])
+
+looped = tools.tool_control_playback({"action": "play", "loop": True})
+check(
+    "play com loop não arma o corte no fim",
+    tools._PLAYBACK["armed"] is False,
+    tools._PLAYBACK,
+)
+check("control_playback anuncia o loop no resultado", looped["data"]["loop"] is True, looped["data"])
+tools.tool_control_playback({"action": "play", "loop": False})
+check(
+    "play sem loop arma o corte mesmo com a linha do tempo já rodando",
+    tools._PLAYBACK["armed"] is True,
+    tools._PLAYBACK,
+)
+paused = tools.tool_control_playback({"action": "pause"})
+check("pause desarma o corte", tools._PLAYBACK["armed"] is False, tools._PLAYBACK)
+check("control_playback devolve a faixa", paused["data"]["frame_end"] == bpy.context.scene.frame_end, paused["data"])
+
+expect_error(
+    "loop não booleano é rejeitado",
+    "INVALID_PARAM",
+    lambda: tools.tool_control_playback({"action": "play", "loop": "sim"}),
+)
+
+state = scene.playback_state()
+check(
+    "playback_state espelha a linha do tempo",
+    state["frame"] == bpy.context.scene.frame_current
+    and state["frame_start"] == bpy.context.scene.frame_start
+    and state["frame_end"] == bpy.context.scene.frame_end
+    and state["fps"] == bpy.context.scene.render.fps
+    and state["playing"] is False,
+    state,
+)
+dig = scene.digest()
+check(
+    "digest traz playing, frame_range e fps",
+    dig["playing"] is False
+    and dig["frame_range"] == [state["frame_start"], state["frame_end"]]
+    and dig["fps"] == state["fps"],
+    {k: dig[k] for k in ("playing", "frame_range", "fps")},
+)
+check(
+    "digest parado não anuncia reprodução no resumo",
+    "reprodução em andamento" not in tools.tool_scene_digest({})["summary"],
+    tools.tool_scene_digest({})["summary"],
+)
+tools.tool_control_playback({"action": "play"})
+check(
+    "digest tocando anuncia reprodução no resumo",
+    "reprodução em andamento" in tools.tool_scene_digest({})["summary"]
+    and scene.digest()["playing"] is True,
+    tools.tool_scene_digest({})["summary"],
+)
+tools.tool_control_playback({"action": "pause"})
 
 expect_error(
     "frame inválido é rejeitado",

@@ -1,6 +1,6 @@
 # Vivacidade — o contrato central do Meshloom
 
-> Documento 2 de 7. Define o que "ao vivo" significa de forma operacional, como cada camada garante isso, como a UI se comporta, como o ritmo é ajustado e como o usuário interrompe, corrige e reverte.
+> Documento 2 de 8. Define o que "ao vivo" significa de forma operacional, como cada camada garante isso, como a UI se comporta, como o ritmo é ajustado e como o usuário interrompe, corrige e reverte.
 
 ## 1. Definição operacional
 
@@ -124,7 +124,7 @@ Isso é mais auditável do que CoT bruto e funciona com qualquer modelo, inclusi
 │ Assets     │  │ ✓ Preparar cena                        │  │                     │
 │            │  │ ● Blockout de volumes                  │  │ SN_Chair            │
 │ Blender    │  │ ○ Refinar formas                       │  │  ├ SN_Seat          │
-│ ● 4.5.3    │  └────────────────────────────────────────┘  │  ├ SN_Back          │
+│ ● 5.2.2    │  └────────────────────────────────────────┘  │  ├ SN_Back          │
 │ 3 ms RTT   │                                              │  ├ SN_Arm_L         │
 │ 12 fps     │  Você: [foto] "Modela… anima as gavetas"     │  └ SN_Drawer_Top    │
 │ rev 128    │                                              │                     │
@@ -267,6 +267,8 @@ O usuário pode clicar em qualquer beat do histórico e "voltar para aqui". Isso
 ## 9. Edições do usuário no Blender
 
 O usuário pode mover, apagar ou editar objetos enquanto o agente trabalha. O addon detecta via `depsgraph_update_post` (marcação barata) e emite `scene.diff` com `origin:"external"`, com resumo (nome, bbox, contagem de polígonos) em vez de um diff semântico completo.
+
+- Já implementado, e sem passar pelo modelo: orbitar (`scene:orbit`), clicar para selecionar (`scene:pick`), arrastar peça (`scene:drag-*`) e a linha do tempo no rodapé do espelho — play/pause, arrastar para um quadro e repetir, por `playback:control`/`playback:seek`. O quadro e o `playing` voltam pelo evento `playback` do addon, então a UI também acompanha um play iniciado dentro do próprio Blender.
 
 - O runtime pausa o agente no próximo limite de beat e injeta: "o usuário alterou SN_Seat (movido 3 cm em X)". O agente relê o digest e decide.
 - Se a alteração for destrutiva (objeto removido), o agente não recria automaticamente; ele pergunta ou segue o plano, conforme a instrução.

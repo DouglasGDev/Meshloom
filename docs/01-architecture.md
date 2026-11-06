@@ -1,6 +1,6 @@
 # Meshloom — Arquitetura
 
-> Documento 1 de 7. Define componentes, processos, transportes, modelo de eventos, runtime do agente, camada de LLM, MCP, segurança e recuperação. O contrato de experiência ao vivo está em [02-liveness.md](02-liveness.md); os números de latência em [07-latency.md](07-latency.md).
+> Documento 1 de 8. Define componentes, processos, transportes, modelo de eventos, runtime do agente, camada de LLM, MCP, segurança e recuperação. O contrato de experiência ao vivo está em [02-liveness.md](02-liveness.md); os números de latência em [07-latency.md](07-latency.md). Este é o documento de design-alvo; o mapa do que existe hoje está em [08-development.md](08-development.md).
 
 ## 1. Objetivo
 
@@ -10,7 +10,7 @@ Meshloom é um workspace desktop de agentes que modela e anima no Blender **aber
 2. **O LLM é o componente mais lento.** Nenhum design pode colocar o LLM no caminho crítico de um feedback visual que o Blender já sabe produzir.
 3. **`bpy` é single-thread e não transacional.** Toda execução precisa ser enfileirada, fatiada e reversível.
 
-Não-objetivos do MVP: sculpt de alta densidade, rigging de personagem, simulação de tecido, pintura de textura, colaboração multiusuário, render final em produção. O produto começa por móveis, props e hard-surface orgânico — onde "profundidade" e animação de partes móveis são demonstráveis em minutos.
+Não-objetivos do MVP: sculpt de alta densidade, rigging facial/avançado, simulação de tecido, pintura de textura, colaboração multiusuário, render final em produção. O produto começa por móveis, props e hard-surface orgânico — onde "profundidade" e animação de partes móveis são demonstráveis em minutos. Rigging humanóide básico já está implementado; o que fica fora é a camada facial e avançada.
 
 ## 2. Restrições que moldam o design
 
@@ -73,7 +73,7 @@ Não-objetivos do MVP: sculpt de alta densidade, rigging de personagem, simulaç
 
 - **Main process (Node):** runtime, bridge, gateway, SQLite. No MVP, tudo no main para reduzir hops. O runtime é escrito sem dependência de estado global para migrar para `utilityProcess` na fase P3, isolando falhas de provider/tool.
 - **Renderer:** UI. Eventos de controle chegam por IPC; frames chegam por `MessageChannelMain` com `ArrayBuffer` transferível (sem cópia e sem serialização de 600 KB por frame no IPC comum).
-- **Worker thread:** encode WebP dos frames (sharp/libvips) e, opcionalmente, projeção de bounding boxes para anotações. Se o worker atrasar, o frame é descartado — sempre o mais recente vence.
+- **Worker thread:** alvo para encode WebP dos frames (sharp/libvips) e, opcionalmente, projeção de bounding boxes para anotações. No build atual não há worker: o RGBA cru segue por `MessagePort` e é pintado no canvas do renderer. Quando existir, se o worker atrasar, o frame é descartado — sempre o mais recente vence.
 - **SQLite:** `better-sqlite3` com WAL e `synchronous=NORMAL`. Eventos em transações de lote a cada 50 ms; nunca uma transação por token.
 
 ### 4.2 Blender Addon
@@ -103,46 +103,50 @@ Regras duras:
 
 | Canal | Conteúdo | Prioridade | Backpressure |
 |---|---|---|---|
-| `control` | JSON: comandos, resultados, eventos de cena, progresso, heartbeat | Alta, ordenada | Fila limitada; comando rejeitado se a fila passar de 64 |
+| `control` | JSON: comandos, resultados, eventos de cena, progresso, heartbeat | Alta, ordenada | Fila limitada a 32; comando rejeitado se a fila encher |
 | `visual` | Binário: frames RGBA do viewport | Baixa, descartável | Sem fila: se o app não consumir, o addon descarta o frame |
 
-Separá-los evita *head-of-line blocking*: um frame de 600 KB nunca atrasa um `scene.diff` ou um cancelamento.
+Separá-los evita *head-of-line blocking*: um frame de ~900 KB nunca atrasa um `scene.diff` ou um cancelamento.
 
 ### 5.2 Handshake e autenticação
 
-O addon escreve um arquivo de descoberta com permissões do usuário:
+O addon publica `~/.meshloom/discovery.json` (ou `<MESHLOOM_STATE_DIR>/discovery.json`) de forma atômica:
 
 ```json
-// %APPDATA%/Meshloom/bridge.json  (macOS: ~/Library/Application Support/Meshloom/)
 {
-  "protocol": 1,
-  "controlPort": 43217,
-  "visualPort": 43218,
-  "token": "b64url:32bytes",
+  "schema": 1,
+  "addon": "meshloom",
   "pid": 18344,
-  "blender": "4.5.3",
+  "started_at": 1760000000.0,
+  "blender": "5.2.2 LTS",
+  "protocol": 1,
+  "control_port": 43217,
+  "visual_port": 43218,
+  "token": "<40 hex>",
   "scene": "chair.blend",
-  "caps": ["gpu_offscreen", "undo_push", "libraries_write", "smooth_by_angle"]
+  "rev": 1
 }
 ```
 
-O app observa o arquivo (chokidar), valida `pid`/versão e conecta. O primeiro frame de cada socket é o handshake com token; qualquer outro comando antes disso é rejeitado. Bind exclusivo em `127.0.0.1`, porta aleatória, token rotativo por sessão do Blender.
+O app tenta ler o arquivo a cada 750 ms, valida `pid` e conecta. O primeiro frame de cada socket é o handshake `{"type":"hello","token":"…","client":"controller"|"mirror"}`; qualquer outro comando antes disso é rejeitado. Bind exclusivo em `127.0.0.1`, porta efêmera, token gerado por processo do Blender. Não há `caps` no build atual.
 
 Duas formas de conectar:
 
-- **Blender já aberto:** o usuário instala/ativa o addon uma vez. O addon inicia o servidor ao carregar.
-- **Blender lançado pelo Meshloom:** o app executa `blender --python bootstrap.py`, que adiciona o addon ao `sys.path`, inicia o servidor e não altera preferências permanentemente. É o onboarding sem instalação.
+- **Blender já aberto:** o addon precisa ter sido carregado por um bootstrap; ele não é instalado nas preferências do Blender.
+- **Blender lançado pelo Meshloom:** o app executa `blender --factory-startup --python bootstrap.py`, que adiciona o addon ao `sys.path`, inicia o servidor e não altera preferências permanentemente. É o onboarding sem instalação.
 
 ### 5.3 Framing
 
 ```
-Control: [u32 length][JSON UTF-8]
-Visual:  [magic 0x4D4C4652][u32 rev][u16 w][u16 h][u32 stride][u64 ts_ns][RGBA...]
+Control: [JSON UTF-8]\n  (uma mensagem por linha)
+Visual:  [MSHR][u16 width][u16 height][u32 seq][u32 length][RGBA length]
 ```
 
-O frame visual não tem correlação com tool call; ele é um espelho contínuo do estado. A correlação vem do `rev`: a UI sabe qual diff já está refletido no frame.
+O header visual tem 16 bytes em little-endian (`<4sHHII`). O frame não tem correlação com tool call; ele é um espelho contínuo do estado. O `seq` ordena os frames e a UI correlaciona o estado pelo digest e pelos eventos de cena, não pelo frame.
 
 ### 5.4 Operações de controle
+
+> A tabela abaixo é o desenho-alvo. O protocolo atual usa apenas `hello`, `welcome`, `call`, `result`, `cancel`/`cancelled` e `ping`/`pong`; não há `tool.execute`, `checkpoint.create/restore` nem `frame.request`.
 
 | `op` | Direção | Descrição |
 |---|---|---|
@@ -331,6 +335,27 @@ const diff = await world.sync();
 - **Orientação em execução:** mensagens digitadas enquanto o agente trabalha entram numa fila. O runtime injeta no próximo limite de beat como mensagem de usuário com `interrupt:false`. Se o usuário acionar "interromper e orientar", o fluxo é hard stop + replan.
 - Após interrupção, o agente recebe digest atual + "o usuário interrompeu com: …" + o checkpoint atual. Ele deve reconhecer em uma frase e ajustar o plano, não recomeçar.
 
+### 8.5 Cortes de turno que já existem
+
+Os três mecanismos abaixo estão em [`agent.cjs`](../app/electron/agent.cjs) e são de runtime — não dependem da boa vontade do modelo. Os dois últimos nasceram de turnos ao vivo que morriam no meio, queimando contexto sem mudar a cena.
+
+**Orçamento de contexto, medido antes de chamar o provedor.** `estimateTokens` soma os caracteres do histórico (incluindo o JSON dos `toolCalls`), o JSON das schemas e 1 200 tokens por imagem, dividindo tudo por 3,2 caracteres por token (`CONTEXT_CHARS_PER_TOKEN`, `CONTEXT_IMAGE_TOKENS`). `contextBudget` é `num_ctx − 2 048` (`CONTEXT_OUTPUT_RESERVE`; os 2 048 são a reserva da **resposta**, que ocupa o mesmo vão), com piso de 1 024. Antes de cada iteração o `context.snapshot` publica `contextTokens`, `contextBudget` e, quando houve compactação, `contextCompacted` (`estimate`, `freed`, `shrunkResults`, `shrunkNarration`, `droppedNudges`, `summarized`).
+
+Quando a estimativa passa do orçamento, `compactMessages` executa quatro passos na ordem, parando assim que cabe:
+
+1. `tool.result` antigos viram `{ok, sceneRev, summary≤180}` — ou `{ok, sceneRev, error:{code, message≤160}}` — preservando os 6 mais recentes (`CONTEXT_KEEP_TOOLS`); JSON que não parseia é cortado em 240 caracteres. `toolCallId` e `name` ficam intactos, porque a estrutura `assistant(tool_calls) → tool` precisa continuar de pé para o template aceitar.
+2. Narração `assistant` com mais de 200 caracteres é cortada em 200.
+3. Mensagens `user` de nudge são removidas — elas já cumpriram o papel.
+4. Ainda não cabendo, a cauda de 12 mensagens fica e o meio vira **uma** mensagem de usuário (`contextSummary: true`) com a contagem do que já foi chamado (`add_face (erro)×2`) e a frase "o estado real da cena está no digest desta mensagem e ele é a verdade; não repita um passo que o resumo já lista como feito".
+
+O corte do passo 4 só acontece num índice aceito por `isSafeCutIndex`, que nunca separa um `assistant` com `tool_calls` das suas respostas — o template rejeita e o turno morreria na chamada seguinte. Tudo é feito **por cópia**: `this.history` fica intacto e o resumo do turno continua legível no log de eventos. No modo duro (`hard`, usado na segunda tentativa) os recentes caem para 2 e a cauda para 6.
+
+Se, mesmo compactado, o Ollama recusar (`isContextOverflow` reconhece "exceeds the available context size", "context length/window too long" e "maximum context length"), o turno **não** para: sai `agent.nudge` com `kind: context`, `contextRetries` sobe (até 2) e a mesma iteração é refeita já em modo duro, com o status "Compactando o contexto". Na terceira recusa o turno encerra com erro de escopo `llm` dizendo o teto real (`contextBudget`) e sugerindo `num_ctx` maior ou uma etapa menor.
+
+**Laço por falta de progresso, não por erro.** A sequência de erros consecutivos já cortava o turno (`FAILED_STREAK_LIMIT = 12`, `loopBreakerHit`, `reason: 'loop'`), e ela sozinha não salvava nada: o laço real do turno ao vivo foi **sucesso, erro, delete, sucesso, erro, delete** — o `delete_object` zerava a contagem de erros, o `OBJECT_EXISTS` seguinte realimentava o mesmo passo e o objeto era recriado três vezes. `createdNames` conta, por nome, as chamadas de criação que deram **ok** (`countsAsCreate` aceita só criadores — `add_primitive`, `add_body`, `add_face`, `add_hair`, `add_armature`, `add_camera`, `add_light`, `add_audio`, `import_model`, `create_material`; `delete_object` fica fora, senão o primeiro delete legítimo viraria "laço"). Com 2 criações do mesmo nome (`CREATE_STEPS`) sai `agent.nudge kind: churn`, que manda avançar com outra tool ou parar e dizer o que falta, em vez de apagar e recriar; com 3 (`CREATE_STOP`) o turno encerra `endReason: 'loop'` citando o objeto e quantas vezes foi criado. `repeatedNarration` com `NARRATION_STOP = 3` faz o mesmo com a frase idêntica repetida, que é o outro jeito de queimar contexto sem tocar na cena.
+
+**Testes.** [`app/tests/context.test.cjs`](../app/tests/context.test.cjs) (13 testes) cobre a estimativa com as schemas dentro, o orçamento com a reserva, suave contra duro, o corte que nunca separa `tool_calls` das respostas, o `tool.result` resumido sem perder a chamada, os resultados recentes íntegros, o reconhecimento do 400 do Ollama, a cópia que deixa o histórico original intacto, a detecção de narração, `countsAsCreate`, e três casos ponta a ponta: criar-apagar-criar cortado antes do estouro, 400 que compacta e refaz a chamada, e `num_ctx` pequeno onde o prompt já sai compactado com o resumo no lugar da cauda.
+
 ## 9. Camada de LLM
 
 ### 9.1 Interfaces
@@ -375,12 +400,12 @@ O perfil inclui `toolReliability: 'high' | 'medium' | 'low'` e `contextBudget`. 
 
 | Papel | Uso | Padrão |
 |---|---|---|
-| `executor` | Loop interno, uma tool por vez | Modelo multimodal **sem thinking**, rápido |
+| `executor` | Loop interno, uma tool por vez | Padrão `qwen3-vl:4b-instruct`: multimodal **sem thinking** |
 | `planner` | Plano inicial e replanejamento | Opcional; pode ser mais forte/lento |
-| `vision` | Validação contra referência | Opcional; multimodal |
+| `vision` | Revisão da captura e brief da referência | Padrão `qwen3-vl:8b-instruct`, com `num_ctx` 8192 e `keep_alive` 10 s |
 | `summarizer` | Compressão de histórico | Opcional; barato/local |
 
-Um modelo só é o padrão — menos configuração, menos falha. Papéis são overrides. **Nunca** um modelo de raciocínio no executor: o TTFT alto e os tokens de pensamento destroem o ritmo. Se o usuário quiser raciocínio, ele vai para o planner, com a UI mostrando "planejando" de forma explícita.
+Dois modelos são o padrão desde 2026-10-31: `executor` no loop e `vision` na revisão/brief. O critério era a própria cláusula "papéis entram quando há necessidade medida" — medida, ela entrou: na captura de ground truth o executor rápido (um modelo de visão pequeno) fez 2/5 e o revisor fez 5/5. `planner` e `summarizer` seguem opcionais e sem implementação. **Nunca** um modelo de raciocínio no executor: o TTFT alto e os tokens de pensamento destroem o ritmo. Se o usuário quiser raciocínio, ele vai para o planner, com a UI mostrando "planejando" de forma explícita. O preço do segundo modelo é real e medido, e não é a residência dele que paga a conta sozinha: com o revisor residente (`keep_alive` 30 m) o turno decodificou a 3,3–4,7 tok/s; re-medido em 2026-10-31 com ele **não** residente, as iterações 1–14 foram a 25,5–40,7 tok/s e as 15–50 caíram para 2,7–6,1 — a mesma queda. E o contra-exemplo que pesa contra a revisão como causa veio do turno seguinte, aberto com **32 263 tokens e nenhuma revisão ainda**: 2,7–4,8 tok/s já na primeira iteração. O que acompanha a queda é o tamanho do prompt, não a chamada de visão. A causa está aberta: o log do Ollama diz `offloaded 37/37 layers to GPU` e o `/api/ps` diz `size_cpu = 0`, enquanto o `nvidia-smi` mostra 496 MiB usados na placa inteira, e o pré-preenchimento alterna entre ~150 e ~21 000 tokens por iteração com `removing oldest entry` no meio. O que já está decidido é o desenho: o revisor roda com `keep_alive` de 10 s para não morar na placa e paga load frio em **cada** revisão (33 474 ms e 31 678 ms nas duas do mesmo turno, com teto de duas por turno).
 
 Toolsets por estágio (o plano carrega `stage`):
 
@@ -443,29 +468,25 @@ Meshloom roda um **MCP server interno** cujo registry é o mesmo do agente. Ele 
 ## 13. Estrutura do repositório
 
 ```
-apps/desktop/src/main/
-  runtime/       loop.ts beat.ts scheduler.ts cancel.ts budget.ts
-  llm/           gateway.ts providers/ capabilities.ts doctor.ts
-  bridge/        client.ts frames.ts protocol.ts discovery.ts
-  events/        store.ts schema.sql replay.ts
-  checkpoints/   snapshots.ts restore.ts
-  mcp/           server.ts auth.ts
-  ipc/           channels.ts frames-port.ts
-apps/desktop/src/renderer/
-  app/ components/ panels/ stores/ mirror/ inspector/
-packages/protocol/src/
-  events.ts messages.ts tools/*.ts (zod → JSON Schema)
-packages/core/src/
-  context/ world-model/ plan/ prompts/ validation/
-addon/meshloom_bridge/
-  __init__.py bridge.py queue.py ops.py diff.py capture.py snapshots.py guard.py compat.py
+app/
+  electron/        main.cjs preload.cjs config.cjs provider.cjs agent.cjs prompt.cjs
+                   toolschemas.cjs bridge.cjs mirror.cjs eventlog.cjs references.cjs
+                   textures.cjs models.cjs web.cjs voice.cjs edge.cjs
+  src/             renderer React (App, Thread, Mirror, Inspector, Settings…)
+  scripts/         start.js (build do Vite + spawn do Electron)
+  tests/           testes Node do agente, assets, web, voz, referências e rig
+  vite.config.cjs
+blender/
+  bootstrap.py     carrega o addon via sys.path
+  meshloom_addon/  __init__.py server.py scene.py tools.py capture.py
+  tests/           testes headless (--background --factory-startup)
 prompts/meshloom-agent.md
-docs/
-tests/
-  protocol/ addon/ golden-sessions/ perf/
+docs/              01–08
+prototype/         demonstração Three.js; não é o runtime
+vibe_images/       imagem de referência do protótipo (fora do runtime)
 ```
 
-`packages/protocol` é a única fonte de schemas: gera JSON Schema para o LLM, validação para o runtime e tipos para a UI. O addon tem um espelho mínimo em Python, validado por testes de contrato contra os schemas gerados.
+As fontes de verdade dos contratos são o addon e o app, não um pacote compartilhado: `SCHEMAS`/`HANDLERS`/`MUTATING` em [`tools.py`](../blender/meshloom_addon/tools.py) definem o que o Blender executa; `TOOLS` em [`toolschemas.cjs`](../app/electron/toolschemas.cjs) define o que o LLM vê; `server.py`, `bridge.cjs` e `mirror.cjs` definem o protocolo. Os testes de contrato conferem a exposição das tools, não uma geração de schemas. `packages/protocol`, `compat.py`, servidor MCP, checkpoints e snapshots por beat existem apenas como design.
 
 ## 14. Decisões (ADRs resumidos)
 
@@ -476,18 +497,18 @@ tests/
 | 3 | MCP na camada de tools, não no fio do Blender | MCP ponta a ponta | MCP não tem canal de vídeo nem revisão de cena; o agente interno não deve pagar JSON-RPC por passo. |
 | 4 | Dois sockets (controle e visual) | Um socket multiplexado | Evita que um frame atrase um cancelamento ou diff. |
 | 5 | Snapshot por beat + undo por tool | Snapshot por tool | Salvar a cena a cada micro-passo custa 100–300 ms e trava a UI; o beat é a unidade que o usuário percebe. |
-| 6 | Frames RGBA crus + encode no Node | JPEG no Python | Encode no Blender bloqueia a thread principal; o Node faz em worker com sharp. |
+| 6 | Frames RGBA crus + pintura no renderer | JPEG no Python | Encode no Blender bloqueia a thread principal; hoje o buffer cru segue por `MessagePort` e é pintado com `ImageData`. O encode em worker Node (sharp) é alvo, não implementado. |
 | 7 | Narração como texto nativo do assistente | Tool `say` obrigatória | Texto streama sem round-trip e é universal entre providers; a guarda sintética cobre modelos preguiçosos. |
-| 8 | Um modelo por padrão, papéis opcionais | Roteador multi-modelo desde o início | Complexidade e custo sem ganho no MVP; papéis entram quando há necessidade medida. |
-| 9 | Toolsets por estágio | Todas as tools sempre | Modelos locais degradam com 30 tools; 6–9 por estágio aumentam aderência e reduzem tokens. |
+| 8 | Executor + revisor de visão por padrão; planner/summarizer opcionais | Roteador multi-modelo desde o início | Começou com um modelo só ("papéis entram quando há necessidade medida"); a necessidade chegou medida em 2026-10-31, quando o revisor fez 5/5 na cena de ground truth contra 2/5 do executor. Continuar com um único modelo obrigaria o loop a ser o modelo grande, e o loop grande foi medido pior no tool calling (2/3 vs 6/6). |
+| 9 | Todas as tools sempre (hoje) | Toolsets por estágio | O catálogo completo é enviado a cada chamada, filtrado só por **disponibilidade** — a tool vem do `welcome` do addon ou é um grupo de app condicionado a ele (`generate_mesh` exige `import_model`, `lip_sync` exige Rhubarb) — e nunca por estágio: `getTools()` em [`app/electron/agent.cjs`](../app/electron/agent.cjs) não conhece estágio, e `stage` só existe como rótulo de passo de plano no prompt. Os toolsets de estágio seguem **alvo, não implementados**: a aposta de que 6–9 tools por estágio rendem mais aderência e menos tokens que as 43 atuais continua aberta (docs/04, seção 8). |
 | 10 | World model por digest + diff | Cena inteira no prompt | Custo, latência e confusão; o agente precisa do que muda e do que é relevante ao plano. |
 
 ## 15. Compatibilidade com Blender
 
-- Alvo: **4.2 LTS, 4.5 LTS e 5.x** (Python 3.11+). A camada `compat.py` isola diferenças e o handshake declara `caps`; o app desabilita recursos ausentes em vez de falhar.
-- Pontos conhecidos de adaptação: `use_auto_smooth` removido (usar "Smooth by Angle"/`shade_smooth_by_angle`), assinatura de `GPUOffScreen.draw_view3d` variável, opções do exportador glTF, mudanças em `bpy.ops.object.modifier_apply` e no contexto de operadores.
-- Captura tem fallback em cascata: `GPUOffScreen` → render de viewport (`render.opengl`) → captura de janela do SO (fase P3). O handshake informa qual caminho está ativo.
-- Um teste de fumaça roda headless (`blender -b --python tests/addon/smoke.py`) em cada versão suportada, em CI, com um mock de LLM.
+- Alvo declarado: **Blender 5.x** (`bl_info` = `(5, 0, 0)` no addon). A única versão validada é **5.2.2 LTS**; 4.2 LTS e 4.5 LTS não fazem parte do alvo deste build.
+- Não existe camada `compat.py` nem `caps` no handshake. O addon usa as APIs que o build 5.x expõe e devolve erro explícito quando uma tool não está disponível; o app filtra o toolset pelo que o `welcome` anuncia.
+- A captura usa exclusivamente `gpu.types.GPUOffScreen` em 640×360 ([`capture.py`](../blender/meshloom_addon/capture.py)); não há fallback para `render.opengl` nem captura de janela do SO.
+- Os testes headless são executados manualmente com `--background --factory-startup`; não há CI nem matriz de versões do Blender.
 
 ## 16. O que este documento não resolve
 
@@ -495,3 +516,4 @@ tests/
 - A experiência de acompanhar cada passo, pacing e interrupção: [02-liveness.md](02-liveness.md).
 - Contratos de tools: [04-tools.md](04-tools.md).
 - Cronograma e critérios de saída: [06-roadmap.md](06-roadmap.md).
+- Estrutura real, setup, variáveis, protocolo e testes: [08-development.md](08-development.md).

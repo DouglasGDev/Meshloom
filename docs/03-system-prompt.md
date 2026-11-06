@@ -1,6 +1,6 @@
 # System prompt do agente
 
-> Documento 3 de 7. O prompt utilizável está em [../prompts/meshloom-agent.md](../prompts/meshloom-agent.md). Este documento explica as decisões, o contrato de runtime que o sustenta e as variantes por capacidade de modelo.
+> Documento 3 de 8. O prompt utilizável está em [../prompts/meshloom-agent.md](../prompts/meshloom-agent.md). Este documento explica as decisões, o contrato de runtime que o sustenta e as variantes por capacidade de modelo.
 
 ## 1. Princípio
 
@@ -36,6 +36,8 @@ O prompt não tenta controlar o modelo com personalidade. Ele define **um contra
 
 O prompt é escrito em inglês por eficiência de tokens e aderência da maioria dos modelos; a **saída** segue `{{user_language}}` e os exemplos de narração estão em pt-BR para calibrar o registro.
 
+> **Desvio conhecido (2026-10-31):** o prompt que [`app/electron/prompt.cjs`](../app/electron/prompt.cjs) monta hoje é todo em português — corpo, regras e as seções condicionais de orientação (`FIXAR MODELOS`, `PERSONAGEM ARTICULADO (OSSOS)`, `ROSTO HUMANO E FALA`, `PERSONAGEM HUMANO`, `CABELO`, `ELENCO DE VOZES`…), com as ferramentas e os valores exatos que o addon aceita. Este documento descreve o contrato e a variante de [`../prompts/meshloom-agent.md`](../prompts/meshloom-agent.md), que continua em inglês; o que vale em runtime é o `buildSystemPrompt`, e as seções dele estão descritas em código em [04-tools.md](04-tools.md#14-implementado-corpo-humano-add_body), [04-tools.md 15](04-tools.md#15-implementado-cabelo-add_hair) e [08-development.md](08-development.md).
+
 ## 3. Variáveis
 
 | Placeholder | Origem | Observação |
@@ -46,10 +48,12 @@ O prompt é escrito em inglês por eficiência de tokens e aderência da maioria
 | `{{scene_name}}` | Addon | Contexto de arquivo |
 | `{{project_brief}}` | Brief + análise da referência | Estável na sessão; cacheável |
 | `{{plan}}` | Runtime | JSON compacto; nunca duplicar em prosa |
-| `{{scene_digest}}` | World model | Pode estar vazio no primeiro turno |
+| `{{scene_digest}}` | World model | Pode estar vazio no primeiro turno; inclui objetos, armaduras, áudio, câmera, render e mundo |
+| `{{voice_cast}}` | Elenco (`voice-cast.json`) | Voz fixada por personagem; evita regenerar ou trocar a voz entre turnos |
 | `{{pacing_mode}}` | UI | O modelo não controla o pacing, mas sabe o ritmo esperado |
 | `{{safe_mode}}` | Fora do P0 | O prompt em produção não usa safe mode: `python_exec` é habilitado por padrão e o desligamento é do addon (`MESHLOOM_DISABLE_PYTHON=1`), não do texto |
 | `{{max_stage_calls}}` | Orçamento | Padrão 50; modelos locais 30 |
+| `visionOn` | Capability `vision` do modelo (`/api/show`) ∧ `config.vision` | Troca três blocos: `capture_viewport` (olho vs. só card do usuário), a menção à "Revisão visual automática" e o brief de referência. Com a visão desligada o prompt diz "você NÃO recebe a imagem", proíbe afirmar que conferiu a captura e manda validar pelo digest — o modelo não pode fingir que vê. Coberto em [`app/tests/vision-model.test.cjs`](../app/tests/vision-model.test.cjs) |
 
 Nada volátil (hora, seq, "há 3 s") entra no prompt. O runtime injeta mudanças de estado como mensagens de sistema curtas, não reescrevendo o prefixo.
 

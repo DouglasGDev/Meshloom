@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import Timeline from './Timeline.jsx'
 import { activeTool, sceneView } from '../state.js'
 import { describeCall, fmtInt, fmtMs } from '../lib/format.js'
 
-export default function Mirror({ state, onRetry, onLaunch, onOpenSettings }) {
+export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onError }) {
   const canvasRef = useRef(null)
   const hasFrameRef = useRef(false)
   const orbit = useRef({ az: 0, el: 0, zoom: 1, panX: 0, panY: 0, timer: 0 })
@@ -338,13 +339,14 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings }) {
         </div>
       )}
 
+      <Timeline state={state} onError={onError} />
+
       <div className="vp-foot">
         <div className="vp-foot-left">
           <span className="vp-chip">
             Blender {blender?.blender || '—'}
           </span>
           {scene && <span className="vp-chip">{scene.units ? scene.units.toLowerCase() : 'metros'} · z-up</span>}
-          {scene && <span className="vp-chip">frame {scene.frame ?? '—'}</span>}
         </div>
         <div className="vp-foot-right">
           {scene && <span className="vp-chip">rev {fmtInt(scene.rev)}</span>}

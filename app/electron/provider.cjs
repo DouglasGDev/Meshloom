@@ -41,7 +41,7 @@ function toOllamaMessages(messages) {
   })
 }
 
-async function streamOllama({ config, messages, tools, signal, onDelta, onActivity, maxTokens }) {
+async function streamOllama({ config, messages, tools, signal, onDelta, onActivity, maxTokens, keepAlive }) {
   const started = Date.now()
   let firstDeltaMs = null
   const body = {
@@ -49,10 +49,10 @@ async function streamOllama({ config, messages, tools, signal, onDelta, onActivi
     messages: toOllamaMessages(messages),
     tools,
     stream: true,
-    keep_alive: '30m',
+    keep_alive: keepAlive || '30m',
     options: {
       temperature: config.temperature,
-      num_ctx: 12288,
+      num_ctx: config.numCtx || 32768,
       num_predict: maxTokens || 3072,
     },
   }
@@ -104,6 +104,7 @@ async function streamOllama({ config, messages, tools, signal, onDelta, onActivi
       if (chunk.done) {
         metrics = {
           promptEvalCount: chunk.prompt_eval_count,
+          promptEvalMs: Math.round((chunk.prompt_eval_duration || 0) / 1e6),
           evalCount: chunk.eval_count,
           evalMs: Math.round((chunk.eval_duration || 0) / 1e6),
           loadMs: Math.round((chunk.load_duration || 0) / 1e6),
@@ -276,4 +277,24 @@ async function streamChat(options) {
   return streamOllama(options)
 }
 
-module.exports = { streamChat }
+// Carrega o modelo na placa antes do primeiro turno. O load frio do qwen3-vl:8b
+// mede 22 s e o do 4b 12-32 s; sem isto o primeiro pedido do usuário paga tudo.
+async function warmOllamaModel({ baseUrl, model, numCtx, signal }) {
+  const res = await fetch(baseUrl.replace(/\/+$/, '') + '/api/generate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      model,
+      prompt: '',
+      stream: false,
+      think: false,
+      keep_alive: '30m',
+      options: { num_ctx: numCtx, num_predict: 1 },
+    }),
+    signal,
+  })
+  if (!res.ok) throw new Error(`Ollama HTTP ${res.status}`)
+  return res.json()
+}
+
+module.exports = { streamChat, warmOllamaModel }

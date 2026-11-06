@@ -1,0 +1,414 @@
+# Desenvolvimento
+
+> Documento 8 de 8. Mapa do código que existe hoje: requisitos, estrutura, configuração, protocolo, tools implementadas, fluxo para adicionar uma tool, testes e depuração. Os documentos 1–7 descrevem o contrato de design; quando um deles divergir do código, a fonte de verdade é o código e este documento registra a diferença.
+
+## 1. Fontes de verdade
+
+| Assunto | Onde ler |
+|---|---|
+| Tools executadas no Blender | [`blender/meshloom_addon/tools.py`](../blender/meshloom_addon/tools.py): `SCHEMAS`, `HANDLERS`, `MUTATING` |
+| Tools anunciadas ao LLM | [`app/electron/toolschemas.cjs`](../app/electron/toolschemas.cjs): `TOOLS` |
+| Protocolo e ciclo de vida | [`server.py`](../blender/meshloom_addon/server.py), [`bridge.cjs`](../app/electron/bridge.cjs), [`mirror.cjs`](../app/electron/mirror.cjs) |
+| Configuração | [`config.cjs`](../app/electron/config.cjs) |
+| Agente, gates e despacho | [`agent.cjs`](../app/electron/agent.cjs), [`prompt.cjs`](../app/electron/prompt.cjs) |
+| Estado em disco | `~/.meshloom/` e `<userData>/meshloom.db` |
+| Design-alvo | documentos [1](01-architecture.md)–[7](07-latency.md) |
+
+Contagens atuais (2026-10-31), verificadas no código:
+
+| Camada | Quantidade | Observação |
+|---|---|---|
+| Schemas no app | 41 | enviados ao LLM |
+| Handlers no addon | 37 | `HANDLERS` |
+| Schemas no addon | 34 | `SCHEMAS`; o `welcome` anuncia estes |
+| Tools compartilhadas | 32 | app e addon |
+| Tools só no app | 9 | textura, modelo, web, voz e `lip_sync` rodam em Node |
+| Handlers só no addon | 5 | `orbit_view`, `pick_object` e os três `drag_*`; os dois primeiros têm schema, o arrasto não |
+
+O app monta o toolset a partir do `welcome`: começa nas 31 compartilhadas, acrescenta as 9 de app quando a capacidade existe e descarta `orbit_view`/`pick_object`, que são chamadas pela UI e não pelo modelo. `find_texture`, `download_texture`, `generate_voice` e `list_voices` só aparecem quando o addon anuncia `create_material`/`add_audio`; `lip_sync` só aparece quando o addon anuncia `lip_sync_face` e o Rhubarb embutido existe; `find_model`, `download_model`, `web_search` e `web_fetch` aparecem sempre ([`agent.cjs`](../app/electron/agent.cjs), `getTools`).
+
+## 2. Requisitos
+
+| Requisito | Versão / observação |
+|---|---|
+| Sistema | Windows 10/11 para o fluxo validado: auto-detecção do Blender, SAPI e caminhos `Program Files`. O núcleo Electron/Node é portável, mas não foi validado em macOS/Linux |
+| Node.js | `^20.19.0 || >=22.12.0` (exigência do Vite 8); validado com Node 24. O event log usa o `node:sqlite` do Node embutido no Electron 39 (22.22.1), não o Node do sistema |
+| npm | vem com o Node |
+| Blender | 5.2.2 LTS validado. O `bl_info` do addon declara `(5, 0, 0)`; 4.2/4.5 não fazem parte do alvo deste build |
+| Modelo | Ollama local em `http://127.0.0.1:11434` (0.40.13) com `qwen3-vl:4b-instruct` no loop e `qwen3-vl:8b-instruct` na revisão; OpenAI é o outro provedor implementado. Sem a capability `vision` no `/api/show`, o app desliga a visão e avisa |
+| Internet | opcional: Poly Haven (texturas/modelos), DuckDuckGo (busca), Edge Read Aloud (voz neural). Sem rede, o app continua com tools locais e SAPI |
+| Dependências no Python do Blender | nenhuma. O addon usa a stdlib e o `bpy`/`gpu` que o Blender já traz |
+
+## 3. Estrutura real do repositório
+
+```
+app/
+  electron/
+    main.cjs          janela, IPC, sessão, launch do Blender, captura de artifacts
+    preload.cjs       superfície window.meshloom para o renderer
+    config.cjs        config.json, defaults, safeStorage, auto-detecção do Blender
+    provider.cjs      Ollama nativo e OpenAI (chat + tool calling)
+    agent.cjs         loop do turno, gates, nudges, despacho de tools, revisão visual
+    prompt.cjs        system prompt, brief de referência, elenco de vozes
+    toolschemas.cjs   schemas das 43 tools enviadas ao LLM
+    bridge.cjs        cliente TCP de controle (JSON lines)
+    mirror.cjs        cliente TCP visual (frames RGBA)
+    eventlog.cjs      SQLite (node:sqlite), tabelas sessions/events
+    references.cjs    anexos de referência (PNG/JPEG/WebP, 4 × 6 MB)
+    textures.cjs      catálogo/download de texturas Poly Haven
+    models.cjs        catálogo/download de modelos glTF Poly Haven
+    web.cjs           web_search/web_fetch com guarda SSRF
+    voice.cjs         SAPI, orquestração e elenco de vozes
+    edge.cjs          Edge Read Aloud neural (token v2 + WebSocket)
+    rhubarb.cjs       análise de fala (MP3→WAV, Rhubarb, cues)
+    lip.cjs           tool lip_sync: cues → lip_sync_face no addon
+    meshgen.cjs       motor foto→malha: ComfyUI local, workflow Hunyuan3D, peso, progresso
+    bin/rhubarb/      Rhubarb Lip Sync 1.14.0 (MIT) + res/sphinx
+  src/                renderer React 19 (App, Thread, Mirror, Inspector, Settings…)
+  scripts/start.js    build do Vite + spawn do Electron (npm start / npm run dev)
+  tests/              testes Node (agent, texturas, modelos, web, voz, referências, rig, lip, motor 3D)
+  vite.config.cjs     renderer em 5180 no modo dev
+blender/
+  bootstrap.py        carrega o addon via sys.path e chama register()
+  meshloom_addon/
+    __init__.py       bl_info, register/unregister
+    server.py         sockets, handshake, fila main-thread, espelho, discovery
+    scene.py          coleção Meshloom, rev, snapshot/diff, viewport inicial
+    tools.py          handlers, schemas, guards e implementação das tools
+    capture.py        GPUOffScreen 640×360, PNG, estatísticas
+    assets/face/      busto CC0 (Human Base Meshes) usado por add_face
+  tests/              testes headless (--background --factory-startup)
+docs/                 01–08
+prompts/meshloom-agent.md
+prototype/            demonstração Three.js da experiência; não é o runtime
+vibe_images/          imagem de referência do protótipo (fora do runtime)
+```
+
+O repositório **não** tem `packages/protocol`, `compat.py`, servidor MCP, snapshots por beat, restore de cena, CI nem empacotamento. O protótipo em `prototype/` é replay de UI, não executa Blender nem LLM. Tudo isso é design em [01](01-architecture.md)–[07](07-latency.md), não código atual.
+
+## 4. Setup e execução
+
+```bash
+cd app
+npm install
+npm start
+```
+
+`npm start` roda o build do Vite e abre o Electron. `npm run dev` sobe o Vite em `http://127.0.0.1:5180` e abre o Electron apontando para ele; não há hot reload do processo main nem do addon.
+
+O app localiza o Blender em `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` (depois 5.1 e 5.0) ou no caminho salvo em Configurações; `MESHLOOM_BLENDER` tem precedência. O botão **Abrir Blender** executa:
+
+```
+"<blender.exe>" --factory-startup --python "<repo>\blender\bootstrap.py"
+```
+
+com `MESHLOOM_FRESH=1` no ambiente ([`main.cjs`](../app/electron/main.cjs), `blender:launch`). `MESHLOOM_FRESH=1` remove todos os objetos e as coleções fora de `Meshloom`, zera a rev, ajusta fps para 30 e frames 1–96 ([`scene.py`](../blender/meshloom_addon/scene.py), `start_fresh_session`).
+
+Para carregar manualmente:
+
+```bash
+MESHLOOM_FRESH=1 "/c/Program Files/Blender Foundation/Blender 5.2/blender.exe" \
+  --factory-startup --python blender/bootstrap.py
+```
+
+O bootstrap insere `blender/` no `sys.path`, importa `meshloom_addon`, chama `register()` e o addon publica `discovery.json`. Se o import falhar, o traceback vai para `%USERPROFILE%\.meshloom\bootstrap_error.log` (caminho fixo, mesmo com `MESHLOOM_STATE_DIR`).
+
+O addon não tem hot reload. Alterou `tools.py`, `server.py` ou `scene.py`: salve a cena e reinicie o Blender. Reiniciar só o app preserva a cena e o plano; o bridge reconecta sozinho (retry de 750 ms, ping de 5 s).
+
+## 5. Configuração e estado
+
+`config.json` fica sempre em `~/.meshloom/config.json`; `MESHLOOM_STATE_DIR` **não** move esse arquivo ([`config.cjs`](../app/electron/config.cjs)).
+
+| Campo | Padrão | Efeito |
+|---|---|---|
+| `provider` | `ollama` | `ollama` ou `openai` |
+| `baseUrl` | `http://127.0.0.1:11434` | endpoint do provedor |
+| `model` | `qwen3-vl:4b-instruct` | modelo do loop (turno, tools, narração) |
+| `visionModel` | `qwen3-vl:8b-instruct` | modelo da revisão visual e do brief de referência; vazio herda o `model`. Sempre chamado com `VISION_NUM_CTX` (8192) e `VISION_KEEP_ALIVE` (`10s`) |
+| `numCtx` | `32768` | contexto das chamadas do loop; fixo entre chamadas porque mudar `num_ctx` invalida o cache de KV e força re-prefill |
+| `vision` | `true` | envia capturas/imagens ao modelo |
+| `visionReview` | `true` | revisão visual automática ao fim do turno |
+| `think` | `false` | raciocínio explícito quando o provedor suporta |
+| `temperature` | `0.1` | amostragem |
+| `blenderPath` | auto-detectado | executável usado pelo botão Abrir Blender |
+| `comfyUrl` | `http://127.0.0.1:8000` | endereço preferido do ComfyUI para `generate_mesh`; validado como URL `http`/`https` ao salvar, vazio volta ao default. `MESHLOOM_COMFY_URL` tem precedência e a descoberta ainda tenta `8001`/`8188` depois dele |
+| `apiKey` | vazio | chave OpenAI; gravada cifrada com `safeStorage` (`apiKeyEnc`) |
+
+Estado em `~/.meshloom/` (ou `MESHLOOM_STATE_DIR`):
+
+```
+config.json          configuração (sempre no home)
+discovery.json       porta, token, pid, cena e rev publicados pelo addon
+addon.log            log do addon; rotaciona em addon.log.old ao passar de 2 MB
+bootstrap_error.log  falha ao carregar o addon (sempre no home)
+captures/            captures do viewport e renders
+references/          imagens anexadas pelo usuário
+textures/            texturas baixadas do Poly Haven
+models/              pacotes glTF baixados
+audio/               falas geradas (MP3/WAV)
+generated/           GLBs do generate_mesh baixados do ComfyUI
+voice-cast.json      voz fixada por personagem
+```
+
+O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` por padrão), em WAL, com as tabelas `sessions` e `events`. Ele roda no processo main do Electron, cujo Node 22.22.1 embutido já tem `node:sqlite`. `MESHLOOM_USERDATA` troca o `userData` antes do Electron subir. Se `node:sqlite` não estiver disponível, `EventLog.available` fica `false` e o app roda sem persistência, sem derrubar a sessão.
+
+## 6. Variáveis de ambiente
+
+| Variável | Consumida por | Efeito |
+|---|---|---|
+| `MESHLOOM_BLENDER` | app | caminho do `blender.exe`; vence a auto-detecção e o valor salvo |
+| `MESHLOOM_PROVIDER` | app | sobrescreve `provider` |
+| `MESHLOOM_BASE_URL` | app | sobrescreve `baseUrl` |
+| `MESHLOOM_MODEL` | app | sobrescreve `model` |
+| `MESHLOOM_API_KEY` | app | sobrescreve a chave salva |
+| `MESHLOOM_COMFY_URL` | app | endereço do ComfyUI para `generate_mesh`, na frente do `comfyUrl` salvo e das portas 8000/8001/8188 |
+| `MESHLOOM_VISION_REVIEW` | app | `0`/`false`/`off`/`no` desliga a revisão visual |
+| `MESHLOOM_NUM_CTX` | app | `num_ctx` do Ollama; padrão 32768, faixa 2048–131072 |
+| `MESHLOOM_STATE_DIR` | app e addon | diretório de capturas, referências, texturas, modelos, áudio, GLBs do `generate_mesh`, elenco, discovery e logs do addon |
+| `MESHLOOM_DISCOVERY` | app (bridge e espelho) | caminho do `discovery.json`; use quando o addon publica fora do home |
+| `MESHLOOM_USERDATA` | app | `app.setPath('userData', …)` antes do `whenReady`; move o `meshloom.db` |
+| `MESHLOOM_FRESH` | addon | `1` limpa objetos/coleções e reinicia a rev ao registrar |
+| `MESHLOOM_MIRROR_FPS` | addon | fps do espelho; padrão 24, faixa 1–60 |
+| `MESHLOOM_DISABLE_PYTHON` | addon | `1` desabilita `python_exec` e devolve `POLICY_DENIED` |
+| `MESHLOOM_DEBUG_PORT` | app | habilita o DevTools remoto do Electron na porta |
+| `MESHLOOM_DEV_URL` | app | interno do `scripts/start.js`; aponta o Electron para o Vite. Não defina à mão |
+| `MESHLOOM_EDGE_LIVE` | testes | `1` habilita o teste de síntese Edge real em `app/tests/voice.test.cjs` |
+| `MESHLOOM_RHUBARB_DIR` | app | diretório do `rhubarb.exe`; padrão `electron/bin/rhubarb` |
+| `MESHLOOM_LIP_LIVE` | testes | `1` habilita a análise Rhubarb real em `app/tests/lip.test.cjs` |
+| `MESHLOOM_LIP_AUDIO` | testes | WAV/MP3 usado pelo teste real de `lip.test.cjs` |
+
+## 7. Topologia e protocolo
+
+```
+Electron main
+  ├─ TCP controle (JSON lines) ── addon: fila + bpy.app.timers na main thread
+  └─ TCP visual (RGBA cru)     ── addon: GPUOffScreen 640×360
+```
+
+O addon sobe dois `ThreadingTCPServer` em `127.0.0.1:0` (portas efêmeras) e grava o `discovery.json` de forma atômica:
+
+```json
+{
+  "schema": 1,
+  "addon": "meshloom",
+  "pid": 12345,
+  "started_at": 1760000000.0,
+  "blender": "5.2.2 LTS",
+  "protocol": 1,
+  "control_port": 51234,
+  "visual_port": 51235,
+  "token": "<40 hex>",
+  "scene": "Scene",
+  "rev": 1
+}
+```
+
+O token é gerado por processo; não há porta fixa. O app valida `pid` antes de conectar.
+
+**Controle** — cada mensagem é uma linha JSON:
+
+| Direção | Mensagem |
+|---|---|
+| app → addon | `{"type":"hello","token":"…","client":"controller","protocol":1}` |
+| addon → app | `{"type":"welcome","protocol":1,"scene":"Scene","rev":1,"blender":"5.2.2 LTS","units":"METERS","pid":12345,"tools":[…33 nomes…]}` |
+| app → addon | `{"type":"call","id":"tc_1","tool":"add_primitive","args":{…},"timeoutMs":15000}` |
+| addon → app | `{"type":"result","id":"tc_1","tool":"add_primitive","ok":true,"sceneRev":2,"ms":3.1,"summary":"…","changed":{…},"warnings":[],"data":{…}}` |
+| app → addon | `{"type":"cancel","id":"tc_1"}` → `{"type":"cancelled","id":"tc_1"}` |
+| app → addon | `{"type":"ping"}` → `{"type":"pong","t":1760000000.0}` |
+
+O addon também emite eventos assíncronos para os controllers: `plan.updated`, `artifact.created`, `scene.diff`, `stats` (a cada 2 s, com `mirror_fps`, `capture_ms`, `mirror`, `rev`, `objects`) e `playback` (`scene.playback_state()`: `playing`, `frame`, `frame_start`, `frame_end`, `fps`, `rev`; enviado só quando algum desses valores muda — 15 Hz durante o play, poll de 0,25 s parado, e nada na linha enquanto o estado está quieto. O poll é o que faz a UI acompanhar um play iniciado dentro do próprio Blender). O `welcome` anuncia `tools.tool_names()` (os 35 schemas, `orbit_view` e `pick_object` incluídos — esses dois não estão na lista `TOOLS` de [`toolschemas.cjs`](../app/electron/toolschemas.cjs), que é a fonte do catálogo do modelo, e sim no IPC de UI); `drag_begin/move/end` existem no handler do addon mas não no schema, porque são chamados pela UI via IPC, não pelo modelo.
+
+**Visual** — handshake próprio:
+
+| Direção | Mensagem |
+|---|---|
+| app → addon | `{"type":"hello","token":"…","client":"mirror"}` |
+| addon → app | `{"type":"mirror.ready","width":640,"height":360,"fps":24.0,"format":"rgba"}` |
+| addon → app | header `MSHR` + `<HHII` (`width`, `height`, `seq`, `length`) + `length` bytes RGBA |
+
+O canal visual descarta frames antigos em vez de enfileirar (latest-wins); um write lento nunca trava a main thread. O frame RGBA cru segue por `MessagePort` até o renderer e é pintado com `ImageData`/`putImageData` ([`Mirror.jsx`](../app/src/components/Mirror.jsx)); não há encode no Blender nem worker WebP no build atual.
+
+**Main thread** — o socket só enfileira. `bpy.app.timers.register(self._drain, first_interval=0.01, persistent=True)` drena a fila; `_mirror_tick` captura no intervalo do `MESHLOOM_MIRROR_FPS`; `_stats_tick` publica estatísticas. O guard em `server.py` aborta o drain se o timer cair fora da main thread, e nenhuma chamada `bpy` é feita na thread do socket.
+
+## 8. Tools implementadas
+
+Schemas enviados ao LLM (43), agrupados por uso:
+
+| Grupo | Tools |
+|---|---|
+| Cena e geometria | `scene_digest`, `add_primitive`, `set_transform`, `delete_object`, `group_objects`, `import_model`, `add_modifier`, `uv_unwrap`, `set_shading` |
+| Material | `create_material`, `assign_material` |
+| Foto → malha | `generate_mesh` |
+| Corpo e cabelo de gente | `add_body`, `add_hair` |
+| Câmera, luz e render | `add_camera`, `add_light`, `configure_scene`, `render_camera` |
+| Áudio e voz | `add_audio`, `generate_voice`, `list_voices` |
+| Rosto e fala | `add_face`, `set_face_pose`, `lip_sync_face`, `inspect_face`, `lip_sync` |
+| Animação, rig e física | `set_frame`, `keyframe_object`, `add_armature`, `bind_armature`, `pose_bone`, `add_rigid_body`, `bake_physics`, `control_playback` |
+| Plano e execução | `update_plan`, `python_exec`, `capture_viewport` |
+| Internet e assets | `find_texture`, `download_texture`, `find_model`, `download_model`, `web_search`, `web_fetch` |
+
+As 10 de app (`find_texture`, `download_texture`, `find_model`, `download_model`, `web_search`, `web_fetch`, `generate_voice`, `list_voices`, `lip_sync`, `generate_mesh`) rodam em Node, fora da fila do Blender. `generate_mesh` é a única que fala com um segundo serviço local: ela submete o grafo ao ComfyUI, baixa o GLB em `<state>/generated/` e chama `import_model` no addon — por isso só é anunciada quando o addon anuncia `import_model`, e o resultado herda `changed` e `sceneRev` como qualquer tool de Blender ([04-tools.md §16](04-tools.md)). As 5 de UI (`orbit_view`, `pick_object`, `drag_begin`, `drag_move`, `drag_end`) ficam no addon e são chamadas pelo `main.cjs` nos handlers `scene:orbit`, `scene:pick` e `scene:drag-*`. A linha do tempo do espelho (`Timeline.jsx`) usa o mesmo caminho sem passar pelo modelo: `playback:control` chama `control_playback` e `playback:seek` chama `set_frame` por `bridge.call`, ambos no `main.cjs`; `set_frame` passa por uma fila que mantém só o quadro mais recente ([`playback.cjs`](../app/electron/playback.cjs)). `loop` é argumento dessas chamadas de UI e não está no schema do modelo. `lip_sync` não entra em `APP_TOOLS`/`runWebTool`: o app analisa a fala, aplica os cues com `lip_sync_face` e devolve o envelope do addon.
+
+As demais tools citadas em [04-tools.md](04-tools.md) — por exemplo `build_blockout`, `keyframe_channel`, `play_animation`, `export_asset`, `boolean_op`, `restore_checkpoint`, `ask_user`, `set_origin`, `frame_view` — são contrato-alvo, não existem no código. Se a tool não está em `TOOLS` nem em `HANDLERS`, ela não é executável.
+
+## 9. Adicionar uma tool
+
+### 9.1 No addon (quando a operação toca `bpy`)
+
+1. Implemente `tool_<nome>(args)` em [`tools.py`](../blender/meshloom_addon/tools.py), validando tipos/faixas com os helpers existentes e devolvendo `{"summary": str, "data": dict}`; use `changed`/`warnings` quando fizer sentido.
+2. Registre em `HANDLERS` e, se a tool mutar a cena, em `MUTATING`. O servidor já faz `undo_push` antes e monta `sceneRev`, `ms` e `changed` no envelope ([`server.py`](../blender/meshloom_addon/server.py), `_execute`).
+3. Siga o padrão de diff: `before = scene.snapshot_state()`, mutação, `changed = scene.diff_state(before, after)`, `scene.bump()`. O `diff` é o que o app usa para decidir que a cena mudou — `sceneMutation` em [`agent.cjs`](../app/electron/agent.cjs) arma o gate de captura, o registro de `latency.first_pixel` e, em [`main.cjs`](../app/electron/main.cjs), o `scheduleSceneSync`. `snapshot_state` só guarda transform, malha, material, modifier, UV e parent, então mudança de shape key, de canal de animação, de UV dentro do mesmo mapa e de corpo que só se move por física fica invisível: declare o objeto tocado com `_mark_modified(changed, nome)` (em `pose_bone`, `_pose_moved` compara as `matrix_basis` para não marcar um clear que não moveu nada). `set_shading` é a única exceção nomeada no app: troca apenas o modo do viewport, sem tocar objeto.
+4. Adicione o schema em `SCHEMAS` com `additionalProperties: false`, `required` explícito, descrição com unidades (`_m`, `_deg`, `_px`) e nomes de parâmetros estáveis. Se a tool aceitar um conjunto fechado de chaves, use `_reject_unknown` para citar a chave errada em vez de ignorar.
+5. Cubra o caminho feliz e os erros em `blender/tests/test_<assunto>.py`, rodando com `--background --factory-startup`; confira também que o nome aparece em `tools.HANDLERS`/`tools.tool_names()`.
+6. Reinicie o Blender. Não existe reload de addon.
+
+### 9.2 No app (schema, agente e UI)
+
+1. Adicione o schema correspondente à lista `TOOLS` em [`toolschemas.cjs`](../app/electron/toolschemas.cjs).
+2. Se a tool roda no Blender, `getTools` a anuncia sozinha quando o `welcome` a lista. Se roda no app, crie o módulo/executor, acrescente o nome ao conjunto correto (`TEXTURE_TOOLS`, `MODEL_TOOLS`, `WEB_TOOLS`, `VOICE_TOOLS`), ajuste `appToolKind` e o despacho `run*Tool` em [`agent.cjs`](../app/electron/agent.cjs), e decida a condição de anúncio em `getTools`.
+3. Defina o timeout em `TIMEOUTS` ([`agent.cjs`](../app/electron/agent.cjs)); o addon limita qualquer chamada a 120 s.
+4. Se o modelo precisa de instrução de comportamento, acrescente a regra em [`prompt.cjs`](../app/electron/prompt.cjs); o schema sozinho não ensina quando usar a tool.
+5. Dê suporte visual ao card: ícone/grupo em [`app/src/state.js`](../app/src/state.js) e descrição em [`app/src/lib/format.js`](../app/src/lib/format.js).
+6. Teste no app sem Blender quando possível (`app/tests/*.test.cjs`); para o addon, teste headless. Ao final, valide em um par isolado, não no par aberto do usuário.
+7. Atualize o catálogo em [04-tools.md](04-tools.md) e nesta seção; se a tool muda o uso do produto, atualize o README.
+
+## 10. Testes
+
+App (sem Blender):
+
+```bash
+cd app
+npm test                  # tests/*.test.cjs
+node --test tests/voice.test.cjs
+node --test tests/lip.test.cjs
+node --test tests/meshgen.test.cjs
+node --test tests/mesh-ui.test.cjs
+```
+
+Medido em 2026-11-05 com este build: **297 testes, 295 passando, 0 falhas, 2 pulados** (os 2 pulados são as flags de provedor real de voz/lip). `tests/meshgen.test.cjs` (31) e `tests/mesh-ui.test.cjs` (15) **não** precisam de ComfyUI nem de Blender: todo o contrato HTTP e o `/ws` rodam contra `fetchImpl`/`wsImpl` falsos, e o download do peso é exercitado trocando `CHECKPOINT.bytes` por 10 MiB dentro de `try/finally` — o arquivo real de 4,59 GB nunca é baixado por teste. O `MESHLOOM_STATE_DIR` do teste aponta para um `mkdtemp`, então `generated/` do usuário não é tocado.
+
+O teste de síntese Edge real é opt-in:
+
+```bash
+# Git Bash
+MESHLOOM_EDGE_LIVE=1 node --test tests/voice.test.cjs
+# PowerShell
+$env:MESHLOOM_EDGE_LIVE="1"; node --test tests/voice.test.cjs
+```
+
+A análise Rhubarb real também é opt-in (o modo padrão só cobre a conversão de cues e os erros):
+
+```bash
+# Git Bash
+MESHLOOM_LIP_LIVE=1 MESHLOOM_LIP_AUDIO="$PWD/../.probe/face/speech.mp3" node --test tests/lip.test.cjs
+```
+
+Blender (headless, sem abrir a interface):
+
+```bash
+cd <repo>
+for t in blender/tests/test_*.py; do
+  blender --background --factory-startup --python "$t" || break
+done
+```
+
+**Estado re-medido em 2026-11-05**, rodando os 13 arquivos de `blender/tests/` numa série com o `blender.exe` 5.2.2 do `C:\Program Files`: **732 checks, 0 falhas** — `test_scene` 167, `test_face` 145, `test_hair` 70, `test_rig` 68, `test_advanced` 63, `test_body` 61, `test_materials` 51, `test_import_model` 32, `test_group` 27, `test_rest_on` 19, `test_drag` 12, `test_plan` 9, `test_mirror_link` 8. O salto de 681 para 707 são os 22 checks de `set_light` e da lâmpada no digest (`test_scene`) e os 4 do `add_body` pronto que o `HEAD_EXISTS` devolve no hint (`test_face`); os 22 seguintes, de 707 a 729, são os 12 do `scene_digest` com `include` estreito e do `set_transform` que não move nada (`test_scene`) e os 10 da corrente do cabelo no `HEAD_EXISTS` e no `delete_object` do corpo (`test_face`); os 3 finais, de 729 a 732, são a régua tipográfica que lê os dois hints e o resumo do `delete_object` como texto que o agente copia — nenhum espaço duplo e nenhuma sentença colada (`…à mão.Se o crânio…` foi o que o hint impresso de verdade devolveu, e o espaço duplo apareceu na emenda, no ramo com cabelo) (`test_face`). Leu-se o log de cada processo, não só o código de saída: `test_import_model.py` não imprime o marcador `RESULT PASS` (termina com `OK import_model` e `sys.exit(1)` só com falha), enquanto `test_face.py`/`test_mirror_link.py`/`test_plan.py` sinalizam **pelo marcador** e não saem com erro — nesses, o exit 0 sozinho não é prova; a linha `RESULT PASS []` é. `test_import_model.py` é a porta por onde o GLB do `generate_mesh` entra na cena, tetos de 64 MB / 300 000 tris e rollback incluídos.
+
+Ou um arquivo por vez, como no [README](../README.md). `test_scene.py` aponta `MESHLOOM_STATE_DIR` para um diretório temporário e cobre também as recusas de `add_camera`/`add_light` que não podem deixar objeto órfão, as travas de faixa do `set_frame` e a régua de exposição do `render_camera`: render sem luz (mundo a força 0, luzes com `hide_render`) tem de devolver `lights: 0`, `dark: true` e um `add_light` pronto no resumo — o teste decodifica esse JSON, reemite como chamada real, confere que a key cai a ~45° na frente da câmera e que recuar a câmera 4 m pede mais energia — enquanto o mesmo quadro iluminado tem de sair mais claro, `dark: false` e sem aviso. O veredito é o `highlight` do **assunto**, não a média nem o quadro inteiro: medido no par isolado, um retrato aceso sobre fundo cinza escuro dá média 0,243 e realce 0,804, e um mundo forte sem luz dá média 0,342 e realce 0,369 — a média inverte os dois. E um fundo lavado pelo mundo aprova um rosto no escuro — caso que só o PNG sintético consegue medir, porque num retrato apertado os dois escopos concordam: na 4ª execução ao vivo o primeiro render do retrato sem luz deu média 0,211 e realce 0,231 nos dois escopos (re-medido o PNG em disco sem região, dá 0,231), e a key de 270 W que o resumo sugeriu levou o assunto a 0,858 contra um realce de quadro 0,783, enquanto a média do quadro só foi de 0,211 a 0,245 — a média continua sendo o pior número para decidir. Por isso `render_camera` projeta a `bound_box` do mesh da coleção `SN_*` mais alinhado ao eixo da câmera (`_frame_subject` + `_subject_region`, com `world_to_camera_view`) e mide o realce dos 10% pixels mais claros **dentro dessa caixa**, guardando o realce do quadro inteiro em `frame_highlight` só como diagnóstico. Como o `--background` do Blender 5.2 não ilumina (no headless, `add_light` de 300 W a 3000 W deixou o PNG em 0,145 e só o mundo mexeu no quadro), a suíte testa a estatística com PNG sintético: 2 pixels brancos entre 8 separam média derrubada de realce aceso, e um quadro todo cinza tem realce igual à média, que é o que define quadro lavado; uma metade branca e outra preta, com a região pedida caindo no lado escuro, dá realce do quadro acima de 0,45 e realce do assunto `≤ 0.05` — o falso positivo que a caixa fecha — e uma região sem pixel amostrado devolve `None` em vez de um veredito. O brilho continua medido com o alfa pesado, porque com filme transparente o fundo é RGB preto com alfa 0 e contá-lo como tinta dilui a média (metade clara, metade transparente: 0,916 ponderado contra 0,5 sem ponderar; quadro todo transparente mede 0,0); a mesma suíte confere a régua de nomes com acento (`SN_Voz_Narração` aceito no `add_audio` e no material, sem prefixo/com espaço/com `/`/longo demais recusados), porque um `add_audio` recusado por nome num turno ao vivo de 2026-10-31 ficou `gaps: []` com a fala fora da timeline. `test_mirror_link.py` usa `socketpair` e `test_drag.py` exercita os handlers de arrasto sem abrir a interface. `test_face.py` carrega o busto CC0 embutido, confere o corte da boca, os materiais de pele (subsurface) e de olho (coat), as poses, a semântica de hold/pausa, o `suggested_frame` e as piscadas automáticas do `lip_sync_face`, o retrato `portrait_of`, o enquadramento que o `inspect_face` mede e o encaixe do busto no pescoço MEDIDO do corpo (base/escala batendo com `face_base_m`/`face_scale`, `HEAD_EXISTS` com o `add_body` pronto no hint, `NECK_NOT_FOUND`, `FACE_NOT_FITTED` e nada órfão nas recusas) (145 checks). Nesses 145 entram os 10 da corrente do cabelo: o `add_hair` grava a receita nos custom properties do próprio objeto, o `HEAD_EXISTS` num corpo cabeludo devolve o `add_hair` pronto com os números medidos (comprimento, cobertura, volume, curl, mechas, risca e cor), apontando para o busto novo que a própria recusa sugere — e com o `delete_object` do cabelo antes, para o nome estar livre — e o `delete_object` no corpo, ao soltar os filhos, diz que `SN_Cabelo…` é cabelo do `add_hair`, está sem cabeça, e repete a receita; nada disso apaga o cabelo por conta própria. `test_body.py` (61 checks) roda o `add_body` de verdade: altura anatômica preservada, sola no ponto informado, pescoço aberto em 0,860·altura com `face_base_m`/`face_scale` que fecham o busto de `add_face` na altura pedida, sola apoiada em calcanhar e ponta, braço girado por `rotation_deg`, material `SN_Mat_Pele` no digest e as sete recusas — cada uma verificando que não sobrou objeto órfão. Em `test_scene.py` (167 checks) o `add_light` também é medido sem `location_m`: as três luzes ocupam os slots `SN_Key`/`SN_Fill`/`SN_Rim` em torno do assunto, ficam a mais de 0,5 m uma das outras (4,383 / 5,275 / 6,437 m na cena do teste), a key é a mais alta e a mais fechada, a fill a mais baixa e a mais aberta, a rim fica atrás, `data.auto_rig` diz o slot e uma `location_m` explícita desliga o rig — e os três rótulos do rig são nomes aceitos pela régua, porque o agente copiava o papel nu (`key`) para `name` e levava `INVALID_PARAM`. A mesma suíte roda o `set_light` na lâmpada de uma luz que já existe (energy com `changes` de antes e depois, cor lida de volta em sRGB, sol em W/m², holofote com `angle_deg` + `spot_blend`, e as sete recusas — `NOT_A_LIGHT`, `OBJECT_NOT_FOUND` e cinco `INVALID_PARAM` — sem deixar a lâmpada diferente), e confere que o ajuste aparece em `changed.modified` e que o `scene_digest` devolve o bloco `light` da luz: é esse `diff` que o app lê como mutação de cena, e era esse número que faltava no estado vivo. A mesma suíte fecha os dois outros enganos daquele turno: o `scene_digest` com `include` estreito — `["camera"]` numa cena de 5 objetos e 16 476 tris devolvia "5 objeto(s), 0 tris" e o modelo lia cena vazia — tem de somar os tris da coleção inteira (o mesmo `total_tris` do digest cheio, com `max_objects: 1` cortando a lista e não a geometria), não escrever "0 tris" na frase e dizer que foram 0 objetos listados **por causa do include**, apontando `include ["objects"]`; e o `set_transform` que reemite a posição onde o objeto já está tem de dizer `Nada mudou: <nome> já estava exatamente aí`, deixar `changed` vazio, não subir a `rev` da cena — e, sendo uma luz, emendar que brilho e cor são do `set_light`, que é a chamada que faltava quando o modelo jogava `energy` no `set_transform`, levava `INVALID_PARAM` e reemitia a posição igual 14 vezes em 17. `test_hair.py` (70 checks) roda o `add_hair` sobre corpo de `add_body` e sobre busto de `add_face`: o crânio sai medido na malha (topo 1,750 e nuca 1,531 no corpo de 1,75 m), o comprimento é arco do topo até a ponta (0,30 pede 0,287 de queda, 0,9 pede 0,995, e `length_m: 0` fica em 0,176 de calota), a mecha da frente termina acima do meio da testa e nenhum vértice invade a zona da cara, o topo passa do crânio em 0,021 m (sem champignon), `coverage`, `volume`, `strands` e `part` mudam a malha cada um do seu lado, `SN_Mat_Cabelo` é único e retintido em vez de duplicado, o cabelo com rig acompanha o osso `head` (0,0528 m por vértice a 45°, 0,0 depois do `clear`) e as 16 recusas — inclusive os dois `HEAD_NOT_FOUND` de caixa e de pescoço sem cabeça — não deixam objeto nem material órfãos. Do lado do app, [`app/tests/character.test.cjs`](../app/tests/character.test.cjs) (21 testes) fixa o schema de `add_body`, o de `add_hair`, o texto de `add_face`, os gates de gente e de cabelo, o roteamento das tools inventadas de rosto/gente/cabelo e as seções `PERSONAGEM HUMANO` e `CABELO` do prompt; [`app/tests/context.test.cjs`](../app/tests/context.test.cjs) (13 testes) mede o orçamento de contexto do loop, a compactação em quatro passos e o corte do laço criar-apagar-criar; [`app/tests/textures.test.cjs`](../app/tests/textures.test.cjs) e [`app/tests/models.test.cjs`](../app/tests/models.test.cjs) provam que um termo humano barra `find_texture`/`find_model` com `CATALOG_HAS_NO_HUMAN_ASSET` sem nenhuma URL ser chamada.
+
+Par isolado (recomendado para qualquer validação ao vivo):
+
+```bash
+cd <repo>
+export PAIR="$PWD/.probe/pair"
+cd app
+MESHLOOM_STATE_DIR="$PAIR/state" \
+MESHLOOM_DISCOVERY="$PAIR/state/discovery.json" \
+MESHLOOM_USERDATA="$PAIR/userdata" \
+npm start
+```
+
+Com essas variáveis, o Blender aberto pelo botão herda o mesmo estado e publica o discovery no diretório isolado; o app lê esse discovery pelo `MESHLOOM_DISCOVERY`. O `config.json` continua sendo `~/.meshloom/config.json`, compartilhado com o par real — não salve configurações no app isolado se quiser preservar o par do usuário. `MESHLOOM_FRESH=1` é injetado pelo próprio botão.
+
+Validação ao vivo do `generate_mesh` (ainda **não** executada — precisa do ComfyUI aberto e do peso de 4,59 GB instalado, e nenhum dos dois foi iniciado sem pedido): abrir o ComfyUI Desktop, conferir o chip `foto→3D` e as linhas de Ajustes → *motor 3D* (placa, VRAM, octree máximo), baixar o peso pelo botão (o Meshloom lê a pasta `models` do `argv` do servidor, não de configuração), e então pedir, com uma foto anexada, `a partir dessa foto, faça o modelo 3D`. O que a medição tem de responder, na ordem: quantos segundos o job leva em RDNA4 por `quality`, se `octree` 384/512 cabem nos 16 304 MB, se o GLB em `high` passa do teto de 300 000 tris do addon, e se a forma confere com a referência no `capture_viewport`. Um `draft` primeiro é a régua barata; o `MODEL_TOO_HEAVY` já tem hint apontando para ele. Para isolar o motor sem mexer no par real, `MESHLOOM_COMFY_URL` aponta o Meshloom para outro servidor.
+
+Regras de validação: nada de teclado/mouse sintéticos contra a sessão aberta, nada de captura de tela do desktop; use testes headless, logs, render offscreen ou o DevTools remoto. Se houver outra aplicação em tela cheia usando a máquina, não rode probes no par real; espere ou use o par isolado.
+
+## 11. Depuração
+
+| Sintoma | Onde olhar |
+|---|---|
+| Addon não carregou | `%USERPROFILE%\.meshloom\bootstrap_error.log`; stdout do Blender |
+| App diz “Blender não publicado” | existe `discovery.json` no caminho esperado? O `pid` ainda está vivo? `MESHLOOM_DISCOVERY` aponta para o arquivo certo? |
+| `UNAUTHORIZED` / `WRONG_CLIENT` | discovery velho ou token de outro processo; reinicie o Blender e confirme `client: "controller"` ou `"mirror"` |
+| Tool desconhecida (`UNSUPPORTED`) | addon antigo; confira `HANDLERS` e reinicie o Blender |
+| `POLICY_DENIED` em `python_exec` | `MESHLOOM_DISABLE_PYTHON=1` no ambiente do Blender |
+| Espelho preto/parado | `stats` em `addon.log`, câmera do viewport e `capture_ms`; reinicie o app para reconectar |
+| Tools somem | `getTools` depende do `welcome`; addon sem `create_material`/`add_audio` esconde textura/voz |
+| Sem histórico | `node:sqlite` indisponível ou `MESHLOOM_USERDATA` sem permissão; veja `eventLog.error` |
+
+O banco pode ser aberto com `node:sqlite` (`DatabaseSync`) ou qualquer cliente SQLite; as tabelas são `sessions` e `events` (payload JSON por linha). Para inspecionar o renderer, suba com `MESHLOOM_DEBUG_PORT=9222` e conecte o DevTools remoto do Electron.
+
+## 12. Limites e segurança
+
+- **Escopo de cena:** tools só operam na coleção `Meshloom` e em datablocks `SN_*`; o startup padrão do Blender fica fora, exceto render/câmera.
+- **`python_exec`:** AST bloqueia `eval`, `exec`, `compile`, `open`, `__import__`, dunder e imports fora de `math`, `mathutils`, `bpy`, `bmesh`; timeout e stdout truncado; desligável por `MESHLOOM_DISABLE_PYTHON=1`.
+- **Web:** `web_fetch` só http/https, portas 80/443, sem credenciais na URL, DNS revalidado contra faixas privadas/loopback/link-local/metadata, redirects manuais hop a hop, limite de 2 MB e recusa de binário.
+- **Assets:** Poly Haven com allowlist de host, md5 por arquivo, teto de 80 MB para modelos e 20 MB para texturas, rejeição de `../` e verificação de que todas as referências do glTF vieram no pacote.
+- **Segredos:** a chave OpenAI é cifrada com `safeStorage`; não grave chave em teste, fixture ou log.
+- **Voz:** o protocolo Edge Read Aloud foi reimplementado sem código GPL do `edge-tts`; o `ws` é MIT; o SAPI usa arquivo UTF-8 e argv, nunca interpolação de shell.
+- **Sem automação de input:** testes não enviam teclas/cliques para a sessão do usuário nem capturam o desktop. Use CDP/DevTools, logs e render offscreen.
+
+## 13. Referências oficiais do Blender
+
+Todas as URLs foram verificadas em 2026-10-30.
+
+| Tema | URL |
+|---|---|
+| Índice da documentação para desenvolvedores | https://developer.blender.org/docs/ |
+| Setup de desenvolvimento de add-on | https://developer.blender.org/docs/handbook/extensions/addon_dev_setup/ |
+| Diretrizes de add-on | https://developer.blender.org/docs/handbook/extensions/addon_guidelines/ |
+| VS Code para add-on | https://developer.blender.org/docs/handbook/extensions/addon_dev_vscode/ |
+| Python API (referência) | https://docs.blender.org/api/current/ |
+| Quickstart da Python API | https://docs.blender.org/api/current/info_quickstart.html |
+| Boas práticas | https://docs.blender.org/api/current/info_best_practice.html |
+| `bpy.app.timers` (fila main-thread) | https://docs.blender.org/api/current/bpy.app.timers.html |
+| `gpu.types.GPUOffScreen` (captura) | https://docs.blender.org/api/current/gpu.types.html |
+| `bpy.types.Armature` (rig) | https://docs.blender.org/api/current/bpy.types.Armature.html |
+| `bpy.types.SequenceEditor` (áudio) | https://docs.blender.org/api/current/bpy.types.SequenceEditor.html |
+| `bpy.types.Action` (chaves) | https://docs.blender.org/api/current/bpy.types.Action.html |
+| Release notes 5.2 — Python API | https://developer.blender.org/docs/release_notes/5.2/python_api/ |
+| Tutorial de add-on (manual) | https://docs.blender.org/manual/en/latest/advanced/scripting/addon_tutorial.html |
+
+O addon do Meshloom não é instalado como extensão: o `bootstrap.py` adiciona `blender/` ao `sys.path` e chama `register()`. Por isso o fluxo de symlink/extension repository do handbook não se aplica; o restante (Python do Blender, `fake-bpy-module`, reload de scripts) vale como referência.
+
+## 14. Serviços externos e licenças
+
+| Serviço | Uso | Licença/observação |
+|---|---|---|
+| Ollama | LLM local padrão (`qwen3-vl:4b-instruct` no loop, `qwen3-vl:8b-instruct` na revisão) | serviço local; o modelo tem a licença do autor |
+| OpenAI | provedor opcional | chave do usuário, cifrada localmente |
+| Poly Haven | catálogo e download de texturas/modelos CC0 | assets mantêm a licença da fonte |
+| DuckDuckGo | `web_search` via endpoints lite/html | sem chave; HTML pode mudar |
+| Edge Read Aloud | voz neural `generate_voice` | endpoint não oficial; fallback SAPI |
+| Rhubarb Lip Sync 1.14.0 | análise de fala do `lip_sync` | MIT; binário embutido em `electron/bin/rhubarb/` com a licença completa |
+| ComfyUI (Desktop) | backend de GPU do `generate_mesh`; servidor local do usuário, portas 8000/8001/8188 | software do usuário; o Meshloom só fala HTTP com ele, nada é embutido nem instalado pelo app |
+| `Comfy-Org/Hunyuan-3D-2.0` (antes `hunyuan3D_2.0_repackaged`) | `hunyuan3d-dit-v2_fp16.safetensors`, 4 928 151 562 bytes, baixado pelo usuário nos Ajustes para `models/checkpoints` do ComfyUI | `license_name: tencent-hunyuan-community` (**lido na API do Hugging Face em 2026-11-04**); Meshloom **não** redistribui o peso — quem baixa é o usuário, no servidor dele. O id antigo responde 302 para o novo e o download continua pelo mesmo caminho |
+| CMU Sphinx en-US | modelo acústico e dicionário do Rhubarb | variação da BSD 2-cláusula; incluído em `res/sphinx` |
+| `mpg123-decoder` | decodificação MP3 → WAV da fala | MIT |
+| Human Base Meshes (Blender Studio) | busto do `add_face` | CC0; asset embutido em `assets/face/head_realistic.blend` |
+| `ws` | WebSocket do Edge | MIT |
+| Meshloom | código do app/addon | MIT ([LICENSE](../LICENSE)) |
+
+## 15. Lacunas atuais de desenvolvimento
+
+- MCP externo, checkpoints por beat, restore de cena e branching não existem no código.
+- `export_asset`, `boolean_op`, edição de malha dedicada, animação de câmera em tool própria e `build_blockout` são alvo.
+- Não há CI nem matriz de versões do Blender; os testes são manuais.
+- O addon é carregado por `bootstrap.py`, não empacotado como extensão.
+- O fluxo validado é Windows; SAPI e auto-detecção do Blender são específicos da plataforma.
+- O primeiro pixel com `gemma4` local continua acima da meta em turnos de modelagem; o gargalo é o modelo, não o protocolo ([07-latency.md](07-latency.md)). Com o par atual (qwen3-vl 4b no loop) o arranque aquece o modelo do loop com o prompt real e o re-medido ao vivo em 2026-10-31 dá as iterações 1–14 a 25,5–40,7 tok/s com `loadMs` de 9–22 ms; o `first_pixel` de 80 920 ms daquele turno **não** é régua limpa do loop, porque o pedido trazia uma imagem de referência e o revisor foi carregado antes da primeira iteração (log do Ollama: carga do blob do revisor às 19:47:07). Falta um turno de referência: mesmo prompt, sem anexo.
+- Numa placa de 8 GB os dois GGUFs não cabem residentes, e o `/api/ps` ajuda a ler isso errado: o `size` dele é peso **+ KV**, então os 8,00 GB atribuídos ao `qwen3-vl:4b-instruct` são sobretudo o cache de 32 768 tokens (em disco, pelo `ollama list`, ele é 3,3 GB e o 8b é 6,2 GB). O revisor é carregado por captura e devolve a VRAM com `keep_alive` de 10 s. O preço, re-medido ao vivo, é maior do que o registrado antes: **toda** revisão paga load frio — `loadMs` de 33 474 ms e 31 678 ms nas duas revisões do mesmo turno, não ~22 s uma vez por sessão.
+- O custo de cada revisão agora aparece onde o veredito aparece: `reviewCapture` devolve `{ text, ms, loadMs }` ([`app/electron/agent.cjs`](../app/electron/agent.cjs)) e a row do timeline e do thread trazem `47,17 s · carga 33,47 s` — os números medidos de uma revisão real, que até hoje só existiam no event log. O brief de referência ganhou a mesma etiqueta a partir do `ms` e do `metrics.loadMs` que o evento `reference.brief` já carregava.
+- A conferência que falta é de **colocação, não de rótulo**: a decodificação do loop cai de 25,5–40,7 tok/s (iterações 1–14) para 2,7–6,1 (15–50) tanto com o revisor residente em 30 m quanto com ele fora da placa em 10 s, e os instrumentos discordam sobre onde o modelo está — o log do Ollama registra `offloaded 37/37 layers to GPU`, o `/api/ps` devolve `size_cpu = 0`, o `nvidia-smi` mostra 496 MiB usados na placa inteira. O principal suspeito é o `numCtx` de 32 768 do loop, que sozinho preenche a placa — e o contra-exemplo que tirou a revisão do primeiro plano veio do turno seguinte do medidor, aberto com 32 263 tokens e **nenhuma revisão ainda**: 2,7–4,8 tok/s já na primeira iteração. Depois vem o cache de prompt (`making room for prompt cache entry, removing oldest entry`, com iterações alternando entre ~150 e ~21 000 tokens recalculados). Dois passos para decidir: o primeiro está feito — `promptEvalMs` entrou no mapeamento ao lado de `eval_duration` ([`app/electron/provider.cjs`](../app/electron/provider.cjs):107-109), o Inspector separa `prompt` de `geração` em ms e o timeline traz a taxa de decodificação ([`app/src/components/Inspector.jsx`](../app/src/components/Inspector.jsx), [`app/src/state.js`](../app/src/state.js)); antes o app só pegava `eval_duration`, e foi essa lacuna que me fez trocar as etiquetas das duas metades do custo. Nenhum número novo saiu dessa ficha ainda: ela só aparece num turno rodado com este build. O passo que decide é o segundo: medir o mesmo prompt com `num_ctx` menor no loop, e depois com `MESHLOOM_VISION_REVIEW=0` e `=1` na mesma cena (`config.cjs`:75 → `config.visionReview` → gate em `agent.cjs`:2189).
+- **`generate_mesh` nunca rodou contra um ComfyUI real.** O contrato está coberto por 31 testes com `fetchImpl`/`wsImpl` falsos, mas tempo de GPU em RDNA4, caimento do `octree` nos 16 304 MB, o teto de 300 000 tris num GLB em `high` e a qualidade da malha contra a foto são **alegação**, não medição. Medido hoje (2026-11-04): 8000/8001/8188 recusando, `models/checkpoints` sem o arquivo, `models/background_removal` vazia (⇒ `remove_background` devolve `MESH_CUTOUT_UNAVAILABLE` até existir BiRefNet) e `content-length` do peso batendo com `CHECKPOINT.bytes`. Faltam também os termos da `tencent-hunyuan-community` lidos com calma antes de qualquer redistribuição — o app não redistribui, mas a decisão de embutir um botão de download no produto publicado merece a conferência.

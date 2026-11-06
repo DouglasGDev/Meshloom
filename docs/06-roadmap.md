@@ -1,6 +1,6 @@
 # Roadmap de implementação
 
-> Documento 6 de 7. Fases, escopo, demos, critérios de saída, riscos e estratégia de testes. Premissa: 1 engenheiro full-stack + 1 engenheiro Blender/Python; ~11 semanas até o fim da P3. Solo, ~16–20 semanas.
+> Documento 6 de 8. Fases, escopo, demos, critérios de saída, riscos e estratégia de testes. Premissa: 1 engenheiro full-stack + 1 engenheiro Blender/Python; ~11 semanas até o fim da P3. Solo, ~16–20 semanas.
 
 ## 1. Princípio de sequenciamento
 
@@ -98,6 +98,7 @@ Foto de uma cadeira ou mesa → blockout em menos de 2 min, com o usuário inter
 - `export_asset` GLB/FBX + `verify_reimport`; `save_blend`.
 - Thumbnails automáticas por beat; storyboard no thread; inspector completo; replay de eventos (sem vídeo).
 - Prompt v1.0 + variante local; sessões golden de qualidade.
+- Já entregues no build atual, antes do prazo: referências visuais (até 4 imagens + brief), rigging (`add_armature`, `bind_armature`, `pose_bone`), vozes neurais Edge com fallback SAPI e elenco por personagem (`list_voices`, `generate_voice`) e rosto humano com fala (`add_face`, `set_face_pose`, `lip_sync_face`, `inspect_face`, `lip_sync` com Rhubarb).
 
 ### Demo
 
@@ -156,7 +157,7 @@ Só depois de P3, guiado por uso real:
 | Risco | Prob. | Impacto | Mitigação | Sinal precoce |
 |---|---|---|---|---|
 | `bpy` fora da main thread derruba o Blender | Média | Alto | Fila + timer + assert; teste de estresse | Crash intermitente em P0 |
-| Assinatura de `GPUOffScreen` muda entre versões | Alta | Médio | Adaptador `compat.py` + fallback; matriz de testes | Captura falha em 4.2/5.x |
+| Assinatura de `GPUOffScreen` muda entre versões | Alta | Médio | Sem `compat.py`: alvo fixo em Blender 5.x; matriz de testes manual | Captura falha fora de 5.x |
 | Modelos locais erram schemas | Alta | Médio | Toolsets, gramática, model doctor, reparo | Erro de tool > 15% |
 | Snapshot por beat custa caro | Média | Médio | Snapshot da coleção, poda, a cada 2 beats se > 300 ms | Hitch visível |
 | Contexto infla e TTFT sobe | Média | Alto | Digest/diff, resumo, limites, telemetria por bloco | TTFT > 1,5 s |

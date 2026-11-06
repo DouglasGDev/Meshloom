@@ -2,7 +2,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const crypto = require('node:crypto')
-const { tokenizeQuery } = require('./textures.cjs')
+const { tokenizeQuery, humanTerms, scoreAsset } = require('./textures.cjs')
 
 const CATALOG_URL = 'https://api.polyhaven.com/assets?t=models'
 const FILES_URL = 'https://api.polyhaven.com/files/'
@@ -36,21 +36,11 @@ function dimensionsMeters(dimensions) {
 
 function rankModels(assets, query, limit = 5) {
   const tokens = tokenizeQuery(query)
+  if (humanTerms(tokens).length) return []
   const scored = []
   for (const [id, asset] of Object.entries(assets || {})) {
     const name = String((asset && asset.name) || id)
-    const idText = normalizeText(id.replace(/_/g, ' '))
-    const nameText = normalizeText(name)
-    const categories = ((asset && asset.categories) || []).map(normalizeText)
-    const tags = ((asset && asset.tags) || []).map(normalizeText)
-    let score = 0
-    for (const token of tokens) {
-      if (idText.includes(token)) score += 4
-      if (nameText.includes(token)) score += 3
-      if (categories.some((category) => category.includes(token))) score += 2
-      if (tags.some((tag) => tag.includes(token))) score += 1
-    }
-    if (!tokens.length) score = 1
+    const score = tokens.length ? scoreAsset(tokens, id, asset) : 1
     if (score <= 0) continue
     scored.push({
       score,
@@ -384,6 +374,14 @@ async function runModelTool(name, args, options = {}) {
           'INVALID_PARAM',
           'query precisa ter de 1 a 80 caracteres.',
           'Ex.: {"query": "cadeira de madeira"}.'
+        )
+      }
+      const human = humanTerms(tokenizeQuery(query))
+      if (human.length) {
+        throw new ModelError(
+          'CATALOG_HAS_NO_HUMAN_ASSET',
+          `Nenhum asset humano no catálogo (Poly Haven) para "${query}" (termo: ${human.join(', ')}).`,
+          'Não importe animal, pedra ou móvel no lugar de gente: corpo com add_body, rosto com add_face, cabelo com add_hair e pele com create_material preset "skin". Não monte pessoa com primitivas soltas.'
         )
       }
       const results = await searchModels(query, {

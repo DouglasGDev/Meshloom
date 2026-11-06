@@ -121,6 +121,7 @@ uv = tools.tool_uv_unwrap({"object": "SN_MatTest_Base", "mode": "smart", "margin
 print("uv:", uv["summary"])
 check("uv layer", len(cube.data.uv_layers) == 1, len(cube.data.uv_layers))
 check("uv data", uv["data"]["uv_layers"] == [cube.data.uv_layers[0].name], uv["data"]["uv_layers"])
+check("uv reporta o mesh no diff", uv["changed"]["modified"] == [cube.name], uv["changed"])
 
 image_path = os.path.join(tempfile.gettempdir(), "meshloom_test_texture.png")
 image = bpy.data.images.new("MeshloomTestTexture", 8, 8)
@@ -235,6 +236,122 @@ expect_error(
     "INVALID_PARAM",
     tools.tool_set_shading,
     {"mode": "clay"},
+)
+
+def bsdf_socket(material, names):
+    bsdf = next(
+        node for node in material.node_tree.nodes if node.type == "BSDF_PRINCIPLED"
+    )
+    for name in names:
+        socket = bsdf.inputs.get(name)
+        if socket is not None:
+            return socket
+    return None
+
+
+skin = tools.tool_create_material(
+    {"name": "SN_Mat_Pele_Teste", "base_color": "#E0B8A8", "preset": "skin"}
+)
+print("skin:", skin["summary"])
+skin_mat = bpy.data.materials["SN_Mat_Pele_Teste"]
+check("skin preset", skin["data"]["preset"] == "skin", skin["data"]["preset"])
+check("skin subsurface reportado", skin["data"].get("subsurface") == 0.28, skin["data"])
+check(
+    "skin subsurface no bsdf",
+    bsdf_socket(skin_mat, ("Subsurface Weight", "Subsurface")).default_value > 0.2,
+)
+check(
+    "skin radius em metros",
+    tuple(round(v, 4) for v in bsdf_socket(
+        skin_mat, ("Subsurface Radius",)
+    ).default_value) == (0.014, 0.005, 0.003),
+    list(bsdf_socket(skin_mat, ("Subsurface Radius",)).default_value),
+)
+check(
+    "skin escala de subsurface 1",
+    bsdf_socket(skin_mat, ("Subsurface Scale",)).default_value == 1.0,
+)
+check(
+    "skin liga cor por um mix procedural",
+    any(node.type in {"MIX_RGB", "MIX"} for node in skin_mat.node_tree.nodes)
+    and bsdf_socket(skin_mat, ("Base Color",)).is_linked,
+    [node.type for node in skin_mat.node_tree.nodes],
+)
+check(
+    "skin tem dois noises (mancha larga + poros)",
+    sum(1 for node in skin_mat.node_tree.nodes if node.type == "TEX_NOISE") == 2,
+    [node.type for node in skin_mat.node_tree.nodes],
+)
+check(
+    "skin liga roughness em vez de deixar fixa",
+    bsdf_socket(skin_mat, ("Roughness",)).is_linked,
+)
+pore_bump = next(
+    node for node in skin_mat.node_tree.nodes if node.type == "BUMP"
+)
+check(
+    "skin bump em milímetro",
+    abs(pore_bump.inputs["Distance"].default_value - 0.0012) < 1e-6,
+    pore_bump.inputs["Distance"].default_value,
+)
+check("skin summary diz pele procedural", "pele procedural" in skin["summary"], skin["summary"])
+
+hair = tools.tool_create_material(
+    {"name": "SN_Mat_Cabelo_Teste", "base_color": "#1A1210", "preset": "hair"}
+)
+print("hair:", hair["summary"])
+hair_mat = bpy.data.materials["SN_Mat_Cabelo_Teste"]
+check("hair preset", hair["data"]["preset"] == "hair", hair["data"]["preset"])
+check(
+    "hair anisotropic no bsdf",
+    bsdf_socket(hair_mat, ("Anisotropic",)).default_value > 0.5,
+)
+check(
+    "hair coat no bsdf",
+    bsdf_socket(hair_mat, ("Coat Weight",)).default_value > 0.3,
+)
+check(
+    "hair tem wave de fios",
+    any(node.type == "TEX_WAVE" for node in hair_mat.node_tree.nodes),
+    [node.type for node in hair_mat.node_tree.nodes],
+)
+check("hair summary diz cabelo procedural", "cabelo procedural" in hair["summary"], hair["summary"])
+
+# O preset não é a única porta: um custom ainda pode pedir subsurface explicitamente
+# e uma imagem continua mandando na cor (o detalhe procedural não a atropela).
+tuned = tools.tool_create_material(
+    {"name": "SN_Mat_Pele_Tuning", "base_color": "#F5DEB4", "preset": "custom", "subsurface": 0.18}
+)
+check(
+    "custom aceita subsurface explícito",
+    tuned["data"].get("subsurface") == 0.18,
+    tuned["data"],
+)
+skin_on_image = tools.tool_create_material(
+    {
+        "name": "SN_Mat_Pele_Imagem",
+        "base_color": "#E0B8A8",
+        "preset": "skin",
+        "texture": "image",
+        "image_path": image_path,
+    }
+)
+image_bsdf = next(
+    node for node in bpy.data.materials["SN_Mat_Pele_Imagem"].node_tree.nodes
+    if node.type == "BSDF_PRINCIPLED"
+)
+check(
+    "skin com imagem não desliga a imagem",
+    image_bsdf.inputs["Base Color"].is_linked
+    and sum(1 for node in bpy.data.materials["SN_Mat_Pele_Imagem"].node_tree.nodes if node.type == "TEX_IMAGE") == 1,
+    skin_on_image["summary"],
+)
+
+expect_error(
+    "preset invalido segue INVALID_PARAM",
+    "INVALID_PARAM",
+    tools.tool_create_material,
+    {"name": "SN_Mat_Preset_Burrado", "base_color": "#FFFFFF", "preset": "pele"},
 )
 
 print("RESULT", "FAIL" if failures else "PASS", failures)

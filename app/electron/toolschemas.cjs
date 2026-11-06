@@ -1,3 +1,8 @@
+// Mesma régua do addon: o que importa é o prefixo SN_ e não haver espaço;
+// acentos do pt-BR (SN_Voz_Narração) são nomes válidos no Blender.
+const NAME_PATTERN = '^SN_[A-Za-z]\\w{1,63}$'
+const MAT_NAME_PATTERN = '^SN_Mat_\\w{2,48}$'
+
 const TOOLS = [
   {
     type: 'function',
@@ -47,7 +52,7 @@ const TOOLS = [
           },
           name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
             description: 'Padrão: SN_<Tipo> único.',
           },
           dimensions_m: {
@@ -173,7 +178,7 @@ const TOOLS = [
             type: 'array',
             minItems: 2,
             maxItems: 64,
-            items: { type: 'string', pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$' },
+            items: { type: 'string', pattern: NAME_PATTERN },
             description: 'Nomes SN_* exatos das peças, como no digest.',
           },
           mode: {
@@ -183,7 +188,7 @@ const TOOLS = [
           },
           name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
             description: 'Nome do objeto final no join, ex.: SN_Cadeira. Padrão: nome da peça principal.',
           },
           root: {
@@ -199,24 +204,55 @@ const TOOLS = [
     function: {
       name: 'create_material',
       description:
-        'Cria um material PBR SN_Mat_* com Principled BSDF, presets e textura procedural (noise/wave/voronoi) ou imagem. Não atribui; use assign_material depois. Para imagem, image_path precisa ser um arquivo local fornecido pelo usuário e o objeto precisa de UV.',
+        'Cria um material PBR SN_Mat_* com Principled BSDF, presets e textura procedural (noise/wave/voronoi) ou imagem. Não atribui; use assign_material depois. Para imagem, image_path precisa ser um arquivo local fornecido pelo usuário e o objeto precisa de UV. Pele humana é preset "skin" (subsurface + poros procedurais) e cabelo é "hair" — o catálogo CC0 não tem textura de pele nem de cabelo, e madeira/couro/pedra nunca viram pele.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['name', 'base_color'],
         properties: {
-          name: { type: 'string', pattern: '^SN_Mat_[A-Za-z0-9_]{2,48}$' },
+          name: { type: 'string', pattern: MAT_NAME_PATTERN },
           base_color: {
             type: 'string',
             pattern: '^#[0-9A-Fa-f]{6}$',
             description: 'Cor base sRGB em hex, ex.: #8B5A2B.',
           },
           preset: {
-            enum: ['fabric', 'wood', 'leather', 'metal', 'glass', 'plastic', 'custom'],
+            enum: [
+              'fabric',
+              'wood',
+              'leather',
+              'metal',
+              'glass',
+              'plastic',
+              'skin',
+              'hair',
+              'custom',
+            ],
+            description:
+              'skin = pele (subsurface 0,28, manchas e poros procedurais, rugosidade variável); hair = cabelo (mechas em wave, anisotropia, coat).',
           },
           roughness: { type: 'number', minimum: 0, maximum: 1 },
           metallic: { type: 'number', minimum: 0, maximum: 1 },
           sheen: { type: 'number', minimum: 0, maximum: 1 },
+          subsurface: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Peso de subsurface. Pele: 0,2 a 0,35.',
+          },
+          specular: { type: 'number', minimum: 0, maximum: 1 },
+          coat: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Verniz. Cabelo brilhante: 0,3 a 0,5.',
+          },
+          anisotropic: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Alongamento do reflexo no fio de cabelo.',
+          },
           transmission: { type: 'number', minimum: 0, maximum: 1 },
           emission_strength: { type: 'number', minimum: 0, maximum: 20 },
           texture: {
@@ -245,7 +281,7 @@ const TOOLS = [
         required: ['object', 'material'],
         properties: {
           object: { type: 'string' },
-          material: { type: 'string', pattern: '^SN_Mat_[A-Za-z0-9_]{2,48}$' },
+          material: { type: 'string', pattern: MAT_NAME_PATTERN },
           faces: {
             type: 'object',
             additionalProperties: false,
@@ -334,7 +370,7 @@ const TOOLS = [
     function: {
       name: 'set_frame',
       description:
-        'Move a linha do tempo para um frame e, opcionalmente, define frame_start, frame_end e fps. Use depois de animar ou simular para inspecionar um instante, e para encurtar a faixa antes de control_playback.',
+        'Move a linha do tempo para frame e, opcionalmente, define fps e a faixa de reprodução. Para conferir um instante (boca aberta, pose, assentamento) use só frame; frame_start/frame_end ajustam a timeline e não podem colapsar a faixa nem deixar a animação inteira fora dela.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -394,8 +430,288 @@ const TOOLS = [
           interpolation: { enum: ['CONSTANT', 'LINEAR', 'BEZIER'] },
           action_name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
           },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_body',
+      description:
+        'Cria um corpo humano bípede CONTÍNUO numa única malha proporcional (tronco, bacia, braços, mãos, pernas, pés e pescoço), já com material de pele de subsurface. É a tool de gente: nunca empilhe cubos e esferas para formar um personagem. height_m é a altura total, do chão ao topo da cabeça, e a sola dos pés fica em location_m. head true (padrão) traz um crânio liso, para personagem estilizado; head false deixa o pescoço aberto para receber add_face, que é o caminho do rosto realista — nunca deixe duas cabeças na cena. Devolve landmarks_m (hips, chest, neck_top, top, face_base_m, punhos) e face_scale: com head false, chame add_face {"target":"<este corpo>"} — a base, a escala e a rotação do busto são medidas no pescoço desta malha e é assim que o topo da cabeça fecha em height_m — e dê o mesmo height_m ao add_armature. Depois rigue com add_armature (object) e bind_armature.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+            description: 'Padrão: SN_Corpo único.',
+          },
+          height_m: {
+            type: 'number',
+            minimum: 0.3,
+            maximum: 2.6,
+            description:
+              'Altura total do personagem em metros, do chão ao topo da cabeça. Padrão: 1,75.',
+          },
+          location_m: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description:
+              'Ponto no chão onde o corpo fica em pé (a sola dos pés). Padrão: (0, 0, 0).',
+          },
+          rotation_deg: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description:
+              'Rotação em graus. O corpo nasce olhando para -Y; gire com isto, não com set_transform.',
+          },
+          head: {
+            type: 'boolean',
+            description:
+              'true (padrão) inclui crânio liso; false para completar o rosto com add_face.',
+          },
+          skin_color: {
+            type: 'string',
+            pattern: '^#[0-9A-Fa-f]{6}$',
+            description:
+              'Hex sRGB da pele, ex.: #E0B8A8 ou #8D5B3B. Ignorado se SN_Mat_Pele já existir.',
+          },
+          subdivision: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 2,
+            description: 'Níveis de subdivisão aplicados ao corpo. Padrão: 1.',
+          },
+          parent: { type: ['string', 'null'] },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_hair',
+      description:
+        'Única tool de cabelo. Cria SN_Cabelo como uma casca contínua sobre o crânio MEDIDO na malha do target (topo da cabeça, nuca e orelhas saem da geometria real, não de uma altura chutada), já com o material anisotrópico de mecha a mecha. É o que usar para cabelo: add_face e add_body não criam fio nenhum, e esfera achatada ou caixa na cabeça não é cabelo. length_m é contado do topo da cabeça até a ponta da mecha (0,45 = no ombro, 1,2 = cintura); coverage é a linha do cabelo (1 = cabeça cheia, 0,35 = entrada capilar/reduzida) e nunca cobre a testa abaixo da sobrancelha; volume é o quanto o cabelo sai do crânio (0 liso, 1 afro); curl é a onda da mecha; strands são as mechas ao redor da cabeça; part é a risca da partição. A mecha não cai na frente da orelha: o rosto fica livre e o comprimento passa ao lado da cara e por trás do ombro. O cabelo fica filiada ao target — e ao osso da cabeça, se a malha já estiver ligada a uma armadura — então girar a cabeça leva o cabelo junto. Se já existir SN_Mat_Cabelo, a cor pedida é aplicada nele em vez de criar material duplicado. Para mudar o estilo, delete_object no cabelo e chame de novo; não repita a criação com o mesmo name.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['target'],
+        properties: {
+          name: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+            description: 'Padrão: SN_Cabelo único.',
+          },
+          target: {
+            type: 'string',
+            description:
+              'Objeto que tem a cabeça: o corpo do add_body (head:true) ou o busto do add_face.',
+          },
+          length_m: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1.6,
+            description:
+              'Distância do topo da cabeça até a ponta da mecha, em metros: 0,25 = curto, 0,45 = no ombro, 0,8 = nas costas, 1,2 = cintura. Padrão: 0,30 (na altura do queixo).',
+          },
+          coverage: {
+            type: 'number',
+            minimum: 0.35,
+            maximum: 1,
+            description:
+              'Quanto do couro cabeludo a casca cobre. 1 = cabeça cheia, 0,35 = cabelo ralo/recedido. Padrão: 0,85.',
+          },
+          volume: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Distância do cabelo ao crânio. 0 = rente/liso, 0,5 = cacheado, 1 = afro. Padrão: 0,15.',
+          },
+          curl: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Onda da mecha (largura das madeixas onduladas). 0 = liso. Padrão: 0,25.',
+          },
+          strands: {
+            type: 'integer',
+            minimum: 6,
+            maximum: 60,
+            description: 'Mechas ao redor da cabeça. Padrão: 26.',
+          },
+          part: {
+            enum: ['center', 'left', 'right'],
+            description: 'Risca da partição no topo. Padrão: center.',
+          },
+          color: {
+            type: 'string',
+            pattern: '^#[0-9A-Fa-f]{6}$',
+            description:
+              'Hex sRGB do cabelo, ex.: #1A1A1A preto, #2A2118 castanho, #B87A3A ruivo. Padrão: #2A2118.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_armature',
+      description:
+        'Cria uma armadura (esqueleto) SN_* para animar personagem articulado. type humanoid (padrão) monta 20 ossos bípedes — root, hips, spine, chest, neck, head, shoulder/upper_arm/forearm/hand L/R e thigh/shin/foot L/R — ajustados ao bounding box de object ou a height_m; fixe o personagem com group_objects antes. type custom usa bones explícitos em metros do mundo. Depois use bind_armature e pose_bone; não chame keyframe_object no personagem ligado, a animação vem dos ossos.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          type: { enum: ['humanoid', 'custom'] },
+          object: { type: 'string' },
+          name: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+          },
+          height_m: { type: 'number', minimum: 0.2, maximum: 10 },
+          bones: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 64,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['name', 'head_m', 'tail_m'],
+              properties: {
+                name: { type: 'string', minLength: 1, maxLength: 64 },
+                head_m: {
+                  type: 'array',
+                  minItems: 3,
+                  maxItems: 3,
+                  items: { type: 'number' },
+                },
+                tail_m: {
+                  type: 'array',
+                  minItems: 3,
+                  maxItems: 3,
+                  items: { type: 'number' },
+                },
+                parent: { type: ['string', 'null'] },
+                connect: { type: 'boolean' },
+              },
+            },
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'bind_armature',
+      description:
+        'Liga malhas SN_* a uma armadura criada com add_armature: cria o modifier, o parent e os pesos. mode auto (padrão) usa pesos automáticos e cai para envelope quando o cálculo falha; envelope usa envelopes; empty deixa sem pesos para pintar com python_exec. Ligue depois de fixar as peças com group_objects; chamar de novo substitui o vínculo anterior.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['armature', 'objects'],
+        properties: {
+          armature: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+          },
+          objects: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 64,
+            items: { type: 'string' },
+          },
+          mode: { enum: ['auto', 'envelope', 'empty'] },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'pose_bone',
+      description:
+        'Posa e anima ossos da armadura. rotation_deg é a rotação local do osso em graus XYZ; location_m desloca em metros locais; com frame + keyframe (padrão true) grava chaves. poses aceita várias entradas numa chamada. Use um action_name por movimento: chamadas seguintes com o mesmo action_name somam chaves. clear zera a pose. Gire o osso pai (upper_arm, thigh) para levantar o membro inteiro.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['armature'],
+        properties: {
+          armature: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+          },
+          bone: { type: 'string' },
+          poses: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 120,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['bone'],
+              properties: {
+                bone: { type: 'string' },
+                frame: { type: 'integer', minimum: 1, maximum: 100000 },
+                rotation_deg: {
+                  type: 'array',
+                  minItems: 3,
+                  maxItems: 3,
+                  items: { type: 'number' },
+                },
+                location_m: {
+                  type: 'array',
+                  minItems: 3,
+                  maxItems: 3,
+                  items: { type: 'number' },
+                },
+                scale: {
+                  type: 'array',
+                  minItems: 3,
+                  maxItems: 3,
+                  items: { type: 'number', exclusiveMinimum: 0 },
+                },
+                keyframe: { type: 'boolean' },
+              },
+            },
+          },
+          rotation_deg: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+          },
+          location_m: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+          },
+          scale: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number', exclusiveMinimum: 0 },
+          },
+          frame: { type: 'integer', minimum: 1, maximum: 100000 },
+          keyframe: { type: 'boolean' },
+          interpolation: { enum: ['CONSTANT', 'LINEAR', 'BEZIER'] },
+          action_name: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+          },
+          clear: { type: 'boolean' },
         },
       },
     },
@@ -708,7 +1024,7 @@ const TOOLS = [
           },
           name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
             description: 'Nome final do objeto, ex.: SN_Cadeira.',
           },
           location_m: {
@@ -737,16 +1053,70 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'generate_mesh',
+      description:
+        'Gera um modelo 3D real a partir de uma foto anexada (motor Hunyuan3D rodando no ComfyUI local, na GPU) e importa o resultado na cena como um único SN_* já na escala pedida, devolvendo caminho, dimensões medidas no GLB, triângulos e tempo. É A resposta para "a partir dessa foto", "transforme esta imagem em 3D", "crie o modelo dessa referência": nenhuma outra tool lê uma foto e produz malha. Demora dezenas de segundos a minutos e emite progresso. Não existe peso instalado ou o ComfyUI está fechado → erro com hint; aí monte com add_body/add_face/add_hair e diga em uma frase que a foto não pôde ser convertida.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['name'],
+        properties: {
+          name: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+            description: 'Nome do objeto gerado, ex.: SN_Cadeira.',
+          },
+          image: {
+            type: 'string',
+            description:
+              'Caminho da foto anexada (o mesmo que o Meshloom lista em REFERÊNCIA VISUAL). Omita para usar a última foto anexada.',
+          },
+          size_m: {
+            type: 'number',
+            exclusiveMinimum: 0,
+            maximum: 50,
+            description: 'Maior lado do objeto em metros depois de importar. Padrão: 1.',
+          },
+          quality: {
+            enum: ['draft', 'standard', 'high'],
+            description:
+              'draft = malha mais lisa e bem mais rápida; standard = padrão; high = octree maior (só se a GPU tiver VRAM).',
+          },
+          remove_background: {
+            type: 'boolean',
+            description:
+              'Recorta o assunto da foto antes de gerar (BiRefNet). Use quando a foto tem fundo; sem o modelo instalado a tool devolve MESH_CUTOUT_UNAVAILABLE.',
+          },
+          location_m: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description: 'Centro do objeto no mundo. Padrão: [0, 0, 0].',
+          },
+          seed: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 2147483647,
+            description: 'Variação determinística da geração. Omita para sortear.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'add_camera',
       description:
-        'Cria uma câmera SN_* na coleção Meshloom e a torna a câmera ativa da cena. look_at aceita o nome SN_* de um objeto (mira no centro dele) ou um ponto [x,y,z]; omitir mira no centro da coleção. lens_mm 8–300 para perspectiva; type ortho usa ortho_scale_m. Use para escolher o ângulo da cena antes de render_camera.',
+        'Cria uma câmera SN_* na coleção Meshloom e a torna a câmera ativa da cena. Para rosto em primeiro plano use portrait_of com o SN_* do busto (ex. SN_Face): a câmera se posiciona e mira sozinha, lens_mm padrão 100 — não combine com location_m, look_at nem rotation_deg. Sem portrait_of: look_at aceita nome SN_* (mira o centro dele) ou ponto [x,y,z]; omitir mira no centro da coleção. lens_mm 8–300; type ortho usa ortho_scale_m. Use antes de render_camera.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
             description: 'Padrão: SN_Camera único.',
           },
           location_m: {
@@ -767,7 +1137,18 @@ const TOOLS = [
             items: { type: 'number' },
             description: 'Rotação XYZ em graus; alternativa a look_at.',
           },
-          lens_mm: { type: 'number', minimum: 8, maximum: 300 },
+          portrait_of: {
+            type: 'string',
+            pattern: NAME_PATTERN,
+            description:
+              'Nome SN_* do rosto/busto a enquadrar em retrato. Enquadra sozinho: sem location_m, look_at ou rotation_deg.',
+          },
+          lens_mm: {
+            type: 'number',
+            minimum: 8,
+            maximum: 300,
+            description: 'Distância focal. Padrão: 50 (100 com portrait_of).',
+          },
           type: { enum: ['persp', 'ortho'] },
           ortho_scale_m: { type: 'number', minimum: 0.1, maximum: 500 },
           activate: { type: 'boolean', description: 'Define como scene.camera. Padrão: true.' },
@@ -781,14 +1162,14 @@ const TOOLS = [
     function: {
       name: 'add_light',
       description:
-        'Cria uma luz SN_*: sun (sol direcional), area (softbox), point (lâmpada) ou spot (holofote). energy em watts (sun em W/m²), color hex sRGB, look_at mira no objeto/ponto. Use 2–3 luzes (key, fill, rim) para iluminar cena ou personagem.',
+        'Cria uma luz SN_*: sun (sol direcional), area (softbox), point (lâmpada) ou spot (holofote). energy em watts (sun em W/m²), color hex sRGB, look_at mira no objeto/ponto (nunca junto com rotation_deg). Sem location_m cada luz ocupa o próximo slot de 3-pontos (SN_Key, SN_Fill, SN_Rim) em torno do assunto, então criar SN_Key, SN_Fill e SN_Rim sem posição já distribui as três; passar o mesmo location_m para as três empilha tudo no mesmo ponto. Luz com nome repetido é OBJECT_EXISTS: para mudar energy ou color de uma luz que já existe use set_light.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         properties: {
           name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
           },
           type: { enum: ['sun', 'area', 'point', 'spot'] },
           location_m: {
@@ -804,6 +1185,27 @@ const TOOLS = [
             maxItems: 3,
             items: { type: 'number' },
           },
+          energy: { type: 'number', minimum: 0.001, maximum: 100000 },
+          color: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' },
+          size_m: { type: 'number', minimum: 0, maximum: 50 },
+          angle_deg: { type: 'number', minimum: 0.01, maximum: 180 },
+          spot_blend: { type: 'number', minimum: 0, maximum: 1 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_light',
+      description:
+        'Ajusta uma luz SN_* que já existe, sem criar outra: energy em watts (W/m² no sun), color hex sRGB, size_m (mancha de area/point/spot), angle_deg (sun e spot) e spot_blend (spot). É o caminho do "suba a energy" do aviso de quadro escuro: recriar a luz dá OBJECT_EXISTS e set_transform não mexe na lâmpada. Só o que for enviado muda; posição e mira continuam sendo set_transform.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object'],
+        properties: {
+          object: { type: 'string', pattern: NAME_PATTERN },
           energy: { type: 'number', minimum: 0.001, maximum: 100000 },
           color: { type: 'string', pattern: '^#[0-9A-Fa-f]{6}$' },
           size_m: { type: 'number', minimum: 0, maximum: 50 },
@@ -846,7 +1248,7 @@ const TOOLS = [
     function: {
       name: 'render_camera',
       description:
-        'Renderiza um quadro pela câmera ativa (ou pela câmera SN_* indicada), grava PNG em disco e devolve path + artifact para revisão visual. Respeita engine, mundo e samples de configure_scene. É mais lento que capture_viewport; use para o resultado final da cena.',
+        'Renderiza um quadro pela câmera ativa (ou pela câmera SN_* indicada), grava PNG em disco e devolve path + artifact para revisão visual. Mede o PNG: brilho médio do quadro e realce — a média dos 10% pixels mais claros dentro da caixa do assunto em cena (ou do quadro inteiro, se não há assunto). Realce abaixo de 0,45 é quadro escuro: o resumo traz o add_light pronto e você precisa iluminar e renderizar de novo. Fundo lavado por world_strength sobe o realce do quadro sem subir o do assunto. Respeita engine, mundo e samples de configure_scene. É mais lento que capture_viewport; use para o resultado final da cena.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -877,7 +1279,7 @@ const TOOLS = [
           },
           name: {
             type: 'string',
-            pattern: '^SN_[A-Za-z][A-Za-z0-9_]{1,63}$',
+            pattern: NAME_PATTERN,
             description: 'Padrão: SN_Voz.',
           },
           frame_start: { type: 'integer', minimum: 1, maximum: 100000 },
@@ -890,9 +1292,34 @@ const TOOLS = [
   {
     type: 'function',
     function: {
+      name: 'list_voices',
+      description:
+        'Lista as vozes neurais Edge (Read Aloud) e as vozes SAPI instaladas no Windows, além do elenco fixo por personagem. Use antes de escolher vozes para diálogos ou narração.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          locale: {
+            type: 'string',
+            maxLength: 10,
+            description: 'Filtro de idioma, ex.: pt-BR ou en-US. Padrão: pt-BR. Use "*" para todos.',
+          },
+          gender: {
+            type: 'string',
+            enum: ['female', 'male'],
+            description: 'Filtra por gênero da voz.',
+          },
+          limit: { type: 'integer', minimum: 1, maximum: 80 },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'generate_voice',
       description:
-        'Gera a voz falada de um personagem ou narração com o SAPI do Windows e grava um WAV em disco. Escolhe a voz pt-BR instalada por padrão; rate -10..10 muda a velocidade. Depois adicione o path devolvido em add_audio. Não altera a cena.',
+        'Gera a fala de um personagem ou narração com voz neural Edge (fallback SAPI) e grava um MP3/WAV. Informe character para fixar a mesma voz em todas as falas do personagem e gender quando o gênero do personagem for definido; voice escolhe um nome exato de list_voices; provider auto usa Edge e cai para SAPI. rate e pitch (-10..10) diferenciam personagens. Depois adicione o path devolvido em add_audio. Não altera a cena.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -904,16 +1331,290 @@ const TOOLS = [
             maxLength: 600,
             description: 'Fala do personagem, em português, até 600 caracteres.',
           },
+          character: {
+            type: 'string',
+            maxLength: 40,
+            description:
+              'Nome do personagem. A mesma character mantém a mesma voz entre chamadas; omita para narração.',
+          },
+          voice: {
+            type: 'string',
+            maxLength: 80,
+            description:
+              'Nome exato de uma voz devolvida por list_voices. Omita para o elenco escolher.',
+          },
+          provider: {
+            type: 'string',
+            enum: ['auto', 'edge', 'sapi'],
+            description: 'Padrão: auto (Edge neural, com fallback para o SAPI do Windows).',
+          },
+          gender: {
+            type: 'string',
+            enum: ['female', 'male'],
+            description: 'Gênero desejado para a voz do personagem.',
+          },
+          locale: {
+            type: 'string',
+            maxLength: 10,
+            description: 'Idioma da voz. Padrão: pt-BR.',
+          },
           rate: {
             type: 'integer',
             minimum: -10,
             maximum: 10,
             description: 'Velocidade da fala. Padrão: 0.',
           },
-          voice: {
+          pitch: {
+            type: 'integer',
+            minimum: -10,
+            maximum: 10,
+            description: 'Tom da voz (só no Edge). Padrão: 0.',
+          },
+          volume: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 100,
+            description: 'Volume da fala. Padrão: 100.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'add_face',
+      description:
+        'Adiciona um busto humano realista CC0 com olhos, pupilas, sobrancelhas, boca escura e shape keys de visemes A–H, X e blink. O rosto nasce olhando para -Y; é cabeça com pescoço, não um rosto flutuando. Sobre um corpo passe target com o nome do add_body feito com head:false: a tool mede o pescoço na malha dele e calcula a base, a escala e a rotação do busto, com a gola dos ombros pousando na linha dos ombros e o topo do crânio fechando na altura pedida. Sem target, e havendo exatamente um corpo sem cabeça na cena, o busto encaixa nesse corpo; target "none" deixa o busto solto em location_m. Não chute altura: encaixar sobre um corpo que já tem crânio é recusado (HEAD_EXISTS), porque duas cabeças no mesmo pescoço é o pior resultado possível; a recusa devolve a corrente de redo pronta, corpo e busto e, se o corpo tinha cabelo, o add_hair na cabeça nova. Na escala 1 o busto mede 0,37 m, com a gola dos ombros em 20% dessa altura. Use antes de animar fala; depois aplique poses com set_face_pose ou sincronize cues com lip_sync_face.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          name: {
             type: 'string',
-            maxLength: 80,
-            description: 'Nome exato de uma voz do Windows. Omita para a pt-BR padrão.',
+            pattern: NAME_PATTERN,
+            description: 'Padrão: SN_Face único.',
+          },
+          target: {
+            type: 'string',
+            description:
+              'Corpo sem cabeça (add_body head:false) cujo pescoço é medido para calcular base e escala do busto. Use "none" para o busto solto em location_m.',
+          },
+          location_m: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description:
+              'Base do busto no mundo, em metros. Só vale sem encaixe (target "none" ou cena sem corpo sem cabeça). Padrão: (0,0,0).',
+          },
+          rotation_deg: {
+            type: 'array',
+            minItems: 3,
+            maxItems: 3,
+            items: { type: 'number' },
+            description: 'Rotação do busto. Sem target, herda a rotação do corpo em que encaixou.',
+          },
+          scale: {
+            type: 'number',
+            minimum: 0.2,
+            maximum: 5,
+            description:
+              'Escala uniforme do busto. Só vale sem encaixe; encaixado, a escala sai da medida do pescoço. Padrão: 1.',
+          },
+          skin_color: {
+            type: 'string',
+            pattern: '^#[0-9A-Fa-f]{6}$',
+            description: 'Cor sRGB da pele. Padrão: #C08A6E.',
+          },
+          lip_color: {
+            type: 'string',
+            pattern: '^#[0-9A-Fa-f]{6}$',
+            description: 'Cor sRGB dos lábios. Padrão: #A9574F.',
+          },
+          eye_color: {
+            enum: ['brown', 'hazel', 'green', 'blue', 'gray'],
+            description: 'Cor da íris. Padrão: brown.',
+          },
+          brows: {
+            type: 'boolean',
+            description: 'Cria sobrancelhas. Padrão: true.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_face_pose',
+      description:
+        'Posiciona os shape keys faciais de um rosto criado por add_face: visemes A–H/X com peso 0–1, blink e reset. Com frame, grava a pose como chaves de animação (action_name e interpolation opcionais). Use para expressões e bocas isoladas; para fala, prefira lip_sync_face.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object'],
+        properties: {
+          object: { type: 'string' },
+          visemes: {
+            type: 'object',
+            additionalProperties: {
+              type: 'number',
+              minimum: 0,
+              maximum: 1,
+            },
+            description: 'Mapa {letra: peso}, ex.: {"D": 1.0} ou {"X": 1.0}. Letras A–H e X.',
+          },
+          blink: {
+            type: 'number',
+            minimum: 0,
+            maximum: 1,
+            description: 'Peso do piscar (0 aberto, 1 fechado).',
+          },
+          reset: {
+            type: 'boolean',
+            description: 'Zera todos os visemes e o blink antes de aplicar a pose.',
+          },
+          frame: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100000,
+            description: 'Grava a pose como chave neste frame.',
+          },
+          interpolation: { enum: ['CONSTANT', 'LINEAR', 'BEZIER'] },
+          action_name: {
+            type: 'string',
+            description: 'Nome SN_* da ação ao gravar chaves.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lip_sync_face',
+      description:
+        'Converte cues de sincronia labial (Rhubarb: start_s/end_s/viseme A–H/X) em keyframes dos visemes do rosto. Cada cue abre a boca no início e fecha no fim; a ação é LINEAR por padrão. Use depois de add_face com a fala já gerada e forneça um fps coerente com o da cena. Devolve suggested_frame e piscadas automáticas (blink=false desliga).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object', 'cues'],
+        properties: {
+          object: { type: 'string' },
+          cues: {
+            type: 'array',
+            minItems: 1,
+            maxItems: 2000,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['start_s', 'end_s', 'viseme'],
+              properties: {
+                start_s: { type: 'number', minimum: 0, maximum: 3600 },
+                end_s: { type: 'number', minimum: 0, maximum: 3600 },
+                viseme: {
+                  enum: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'X'],
+                },
+                weight: {
+                  type: 'number',
+                  minimum: 0,
+                  maximum: 1,
+                },
+              },
+            },
+          },
+          frame_start: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100000,
+            description: 'Frame correspondente ao tempo 0. Padrão: 1.',
+          },
+          fps: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 120,
+            description: 'FPS usado para converter segundos em frames. Padrão: fps da cena.',
+          },
+          interpolation: { enum: ['CONSTANT', 'LINEAR', 'BEZIER'] },
+          action_name: { type: 'string' },
+          blink: {
+            type: 'boolean',
+            description: 'Piscar automático durante a fala. Padrão: true.',
+          },
+          blink_every_s: {
+            type: 'number',
+            minimum: 1,
+            maximum: 10,
+            description: 'Intervalo entre piscadas em segundos. Padrão: 3.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'inspect_face',
+      description:
+        'Inspeciona um rosto: shape keys e valores atuais, visemes presentes, blink, vértices, tris, peças filhas, ação de fala com faixa de frames e o enquadramento da câmera ativa (boca dentro do quadro, se a câmera vê o rosto de frente, uv, distância e fração da altura do rosto no quadro). Use antes de ajustar poses, depois de lip_sync para conferir a animação e antes de render_camera para confirmar que a câmera mostra a boca.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object'],
+        properties: { object: { type: 'string' } },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'lip_sync',
+      description:
+        'Analisa um áudio de fala (WAV ou MP3, ex.: o path devolvido por generate_voice) com o Rhubarb Lip Sync e grava os visemes no rosto automaticamente. Faz a análise e aplica os keyframes numa chamada; use depois de add_face. Respeite o fps da cena ou informe fps. Devolve suggested_frame, o frame em que a boca abre mais: vá a ele com set_frame {"frame":N} e renderize. Grava piscadas automáticas durante a fala (blink=false desliga; nunca no suggested_frame).',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object', 'audio'],
+        properties: {
+          object: {
+            type: 'string',
+            maxLength: 64,
+            description: 'Nome SN_* do rosto criado por add_face.',
+          },
+          audio: {
+            type: 'string',
+            maxLength: 500,
+            description:
+              'Caminho absoluto do áudio de fala devolvido por generate_voice (nunca invente).',
+          },
+          frame_start: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100000,
+            description: 'Frame em que a fala começa. Padrão: 1.',
+          },
+          fps: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 120,
+            description: 'FPS da cena para converter os tempos em frames. Padrão: 24.',
+          },
+          action_name: {
+            type: 'string',
+            maxLength: 64,
+            description: 'Nome SN_* da ação de fala. Padrão: gerado pelo addon.',
+          },
+          blink: {
+            type: 'boolean',
+            description:
+              'Gravar piscadas automáticas durante a fala. Padrão: true (nunca no suggested_frame).',
+          },
+          blink_every_s: {
+            type: 'number',
+            minimum: 1,
+            maximum: 10,
+            description: 'Intervalo aproximado entre piscadas, em segundos. Padrão: 3.',
           },
         },
       },
@@ -921,4 +1622,4 @@ const TOOLS = [
   },
 ]
 
-module.exports = { TOOLS }
+module.exports = { TOOLS, NAME_PATTERN, MAT_NAME_PATTERN }
