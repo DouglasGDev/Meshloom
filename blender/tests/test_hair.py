@@ -1,3 +1,4 @@
+import atexit
 import os
 import sys
 
@@ -9,6 +10,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meshloom_addon import tools
 
 failures = []
+finished = False
+
+
+def _crash_gate():
+    """Um teste que explode no meio imprimia só os PASS de antes e o Blender devolvia 0: a
+    suíte parecia verde com metade das verificações rodadas. Sem o RESULT do fim, é FAIL."""
+    if not finished:
+        print("RESULT FAIL ['abortou antes de fechar as verificações']")
+        # os._exit não flusha: sem isto o RESULT ficava no buffer e o log do crash não tinha
+        # veredito nenhum — só o código de saída 1.
+        sys.stdout.flush()
+        os._exit(1)
+
+
+atexit.register(_crash_gate)
 
 
 def check(label, condition, detail=""):
@@ -284,6 +300,7 @@ check("schema cobre todos os argumentos", set(schema["function"]["parameters"]["
     "name", "target", "length_m", "coverage", "volume", "curl", "strands", "part", "color",
 }, sorted(schema["function"]["parameters"]["properties"]))
 
+finished = True
 print("RESULT", "FAIL" if failures else "PASS", failures)
 bpy.ops.wm.quit_blender()
 sys.exit(1 if failures else 0)

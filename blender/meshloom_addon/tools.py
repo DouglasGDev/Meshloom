@@ -12,6 +12,11 @@ import bpy
 import mathutils
 from mathutils import Euler, Matrix, Vector
 
+try:  # o Blender 5.2 oficial traz numpy 2.3.4 (keysig_perf.log); um build customizado pode não
+    import numpy as _np
+except ImportError:  # pragma: no cover - caminho lento, mesma grandeza
+    _np = None
+
 from . import capture, scene
 
 # O que a trava protege é o prefixo SN_ e a ausência de espaço/slash, não o ASCII:
@@ -1975,37 +1980,75 @@ def _vec_round(vector):
     return [round(float(value), 5) for value in vector]
 
 
-def _portrait_pose(subject, lens):
+def _json_point(vector):
+    """Ponto no formato que o agente cola dentro do JSON: ponto decimal, sem espaços
+    sobrando. `_fmt` é prosa brasileira (0,05) e um hint é texto de chamada."""
+    return "[" + ", ".join(f"{float(value):.3f}" for value in vector) + "]"
+
+
+def _world_box(obj):
+    """AABB mundial da malha, dos cantos de bound_box transformados."""
     bpy.context.view_layer.update()
-    corners = [subject.matrix_world @ Vector(corner) for corner in subject.bound_box]
-    mins = Vector(
+    corners = [obj.matrix_world @ Vector(corner) for corner in obj.bound_box]
+    lo = Vector(
         (
             min(point.x for point in corners),
             min(point.y for point in corners),
             min(point.z for point in corners),
         )
     )
-    maxs = Vector(
+    hi = Vector(
         (
             max(point.x for point in corners),
             max(point.y for point in corners),
             max(point.z for point in corners),
         )
     )
-    height = max(1e-3, maxs.z - mins.z)
-    center = (mins + maxs) / 2.0
-    target = Vector((center.x, center.y, mins.z + height * 0.56))
-    front = subject.matrix_world.to_quaternion() @ Vector((0.0, -1.0, 0.0))
-    if front.length < 1e-6:
-        front = Vector((0.0, -1.0, 0.0))
-    front.normalize()
+    return lo, hi
+
+
+def _box_contains(point, lo, hi):
+    return all(lo[index] <= point[index] <= hi[index] for index in range(3))
+
+
+def _framing_distance(height, lens):
+    """Distância que fecha `height` no quadro com a lente pedida: sensor de 36 mm, com o
+    vão vertical quando o render é mais largo que alto (é o enquadramento que vale)."""
     render = bpy.context.scene.render
     aspect = render.resolution_x / max(1, render.resolution_y)
     sensor = 36.0
     vertical = sensor / aspect if aspect >= 1 else sensor
     fov = 2.0 * math.atan(vertical / (2.0 * max(1.0, lens)))
-    distance = max(0.4, (height * 1.3) / max(1e-4, 2.0 * math.tan(fov / 2.0)))
-    location = target + front * distance + Vector((0.0, 0.0, height * 0.04))
+    return max(0.4, (height * 1.3) / max(1e-4, 2.0 * math.tan(fov / 2.0)))
+
+
+def _front_dir(obj):
+    """Frente da malha no mundo: -Y local, a convenção do Blender para rosto e personagem."""
+    front = obj.matrix_world.to_quaternion() @ Vector((0.0, -1.0, 0.0))
+    if front.length < 1e-6:
+        front = Vector((0.0, -1.0, 0.0))
+    front.normalize()
+    return front
+
+
+def _fit_shot(obj, lens):
+    """(posição, distância) que enquadra a caixa inteira de `obj` pela frente com a lente
+    pedida. É o número que devolve uma câmera selada dentro do objeto para fora dele,
+    medido na caixa — não um conselho genérico."""
+    lo, hi = _world_box(obj)
+    center = (lo + hi) / 2.0
+    height = max(1e-3, hi.z - lo.z)
+    distance = _framing_distance(height, lens)
+    return center + _front_dir(obj) * distance + Vector((0.0, 0.0, height * 0.04)), distance
+
+
+def _portrait_pose(subject, lens):
+    lo, hi = _world_box(subject)
+    height = max(1e-3, hi.z - lo.z)
+    center = (lo + hi) / 2.0
+    target = Vector((center.x, center.y, lo.z + height * 0.56))
+    distance = _framing_distance(height, lens)
+    location = target + _front_dir(subject) * distance + Vector((0.0, 0.0, height * 0.04))
     return location, target
 
 
@@ -2064,6 +2107,7 @@ def tool_add_camera(args):
         else None
     )
     center, size = _collection_center()
+    selada = None
     if portrait_name is not None:
         if (
             "location_m" in args
@@ -2132,6 +2176,12 @@ def tool_add_camera(args):
                     "look_at coincide com location_m.",
                     "Afaste a câmera do alvo ou omita look_at.",
                 )
+            if isinstance(look_at, str):
+                alvo = bpy.data.objects.get(look_at)
+                if alvo is not None and alvo.type == "MESH":
+                    caixa_lo, caixa_hi = _world_box(alvo)
+                    if _box_contains(Vector(location), caixa_lo, caixa_hi):
+                        selada = (alvo, _fit_shot(alvo, lens))
     activate = args.get("activate", True)
     if not isinstance(activate, bool):
         raise ToolError("INVALID_PARAM", "activate precisa ser booleano.")
@@ -2179,6 +2229,17 @@ def tool_add_camera(args):
     if activate:
         summary += "; câmera ativa da cena"
     summary += "."
+    if selada is not None:
+        alvo, (shot, fit) = selada
+        summary += (
+            f" Cuidado: {name} está DENTRO da caixa de {alvo.name} e o render vai ver o "
+            f"avesso da malha, que nenhuma luz de fora alcança — o quadro sai escuro sem "
+            f"ser problema de luz, e mexer em energy não muda nada. Enquadre de fora com "
+            f"location_m {_json_point(shot)} "
+            f"({_fmt(fit)} m é a distância que fecha {alvo.name} inteiro na lente de "
+            f"{_fmt(lens)} mm), ou omita location_m e look_at e use "
+            f'portrait_of "{alvo.name}".'
+        )
     if look_through:
         summary += " Viewport em visão da câmera."
     return {
@@ -2189,6 +2250,7 @@ def tool_add_camera(args):
             "lens_mm": round(lens, 1),
             "ortho_scale_m": round(float(obj.data.ortho_scale), 3),
             "portrait_of": subject.name if portrait_name is not None else None,
+            "inside_subject": selada[0].name if selada is not None else None,
             "location_m": _vec_round(obj.matrix_world.translation),
             "rotation_deg": degrees,
             "look_at": _vec_round(target) if target is not None else None,
@@ -2908,11 +2970,33 @@ def tool_render_camera(args):
     highlight = area_highlight if area_highlight is not None else frame_highlight
     dark = highlight is not None and highlight < DARK_RENDER_HIGHLIGHT
     escopo = f"do assunto {subject.name}" if area_highlight is not None else "do quadro"
+    # Antes de culpar a luz: uma câmera dentro da caixa do assunto vê o avesso da
+    # malha, e essa face não recebe luz de fora. Medido no turno de 2026-11-05: energia
+    # 400 → 600 → 800 W moveu o realce de 0,0410 para 0,0412; recuar a câmera moveu o
+    # quadro inteiro (0,041 → 0,119) e aí 400 W e 5 000 W deram o mesmo número.
+    selada = None
+    if dark and subject is not None:
+        camera_lo, camera_hi = _world_box(subject)
+        if _box_contains(cam_obj.matrix_world.translation, camera_lo, camera_hi):
+            selada = _fit_shot(subject, cam_obj.data.lens)
+    dark_cause = None if not dark else ("camera" if selada is not None else "lights")
     summary = (
         f"Render {width}×{height} pela câmera {cam_obj.name} no frame {sc.frame_current} "
         f"em {elapsed} ms ({size} bytes)."
     )
-    if dark and lights == 0:
+    if selada is not None:
+        shot, fit = selada
+        summary += (
+            f" O quadro está escuro (realce {highlight} {escopo}, brilho médio "
+            f"{brightness}) e o motivo não é a luz: a câmera está DENTRO da caixa de "
+            f"{subject.name} e vê só o avesso da malha, que nenhuma luz de fora alcança "
+            f"— por isso energy maior não mudou nada. Recue para set_transform "
+            f'{{"object":"{cam_obj.name}","location_m":{_json_point(shot)}}} '
+            f"({_fmt(fit)} m fecham {subject.name} inteiro na lente de "
+            f"{_fmt(cam_obj.data.lens)} mm) e renderize de novo; para o rosto emoldurado, "
+            f'add_camera {{"portrait_of":"{subject.name}"}} resolve o enquadramento.'
+        )
+    elif dark and lights == 0:
         summary += (
             f" O quadro está escuro (realce {highlight} {escopo}, brilho médio "
             f"{brightness}) e a cena não tem luz nenhuma, só o mundo: ilumine com "
@@ -2956,6 +3040,7 @@ def tool_render_camera(args):
             "highlight_scope": "subject" if area_highlight is not None else "frame",
             "subject": subject.name if subject is not None else None,
             "dark": dark,
+            "dark_cause": dark_cause,
             "label": label,
         },
         "changed": {"added": [], "modified": [], "removed": []},
@@ -5174,6 +5259,11 @@ BODY_MAX_HEIGHT = 2.60
 BODY_DEFAULT_HEIGHT = 1.75
 BODY_DEFAULT_SKIN = "#E0B8A8"
 BODY_SKIN_MATERIAL = "SN_Mat_Pele"
+# subdivision 1 deixava o corpo com face de 45 mm e diedro mediano de 27,5° ao lado de um
+# rosto de 2,3 mm e 2,9° medidos em .probe/mesh-quality/join.txt: o corpo parecia boneco de
+# baixa polígonos colado numa cabeça fotográfica. 2 traz o lado para 21 mm e o diedro para 14,5°.
+BODY_DEFAULT_SUBDIVISION = 2
+BODY_MAX_SUBDIVISION = 3
 # Frações anatômicas do corpo. O busto de add_face mede 0,370 m na escala 1, nasce apoiado
 # pela base em location_m e tem o ponto mais largo — a gola dos ombros, 0,272 m de lado a
 # lado — em 20% da própria altura; o pescoço, o mais estreito (0,114 m), em 40%. 0,7725 é
@@ -5184,6 +5274,17 @@ BODY_FACE_FRACTION = 0.7725
 BODY_FACE_HEIGHT = 0.37
 BODY_FACE_FLARE_FRACTION = 0.20
 BODY_FACE_SCALE = (1.0 - BODY_FACE_FRACTION) / BODY_FACE_HEIGHT
+# Altura relativa do corpo onde a gola do busto (seu ponto mais largo) vai pousar: a base em
+# 0,7725 mais 0,20·0,37 da própria altura do busto, na escala que add_face usa.
+BODY_FACE_COLLAR_FRACTION = (
+    BODY_FACE_FRACTION + BODY_FACE_FLARE_FRACTION * BODY_FACE_HEIGHT * BODY_FACE_SCALE
+)
+# Eixo da garganta do busto, no frame local do próprio busto, medido em
+# .probe/mesh-quality/face_rim.py: na altura da gola o sólido do busto está centrado 48 mm
+# ATRÁS da origem dele, porque o corte desce nas costas e sobe na garganta. O encaixe desconta
+# isso; sem descontar, o corpo recua o busto pelo centro do pescoço e a gola inteira atravessa
+# as costas — foi o funil do render de 2026-11-05.
+BODY_FACE_CUT_Y = 0.048
 # Tolerância com que um location_m/scale explícito ainda conta como "o encaixe deste corpo".
 FACE_FIT_TOLERANCE_M = 0.02
 FACE_FIT_TOLERANCE_SCALE = 0.03
@@ -5286,7 +5387,35 @@ def _measure_neck(obj):
         "neck_width": neck_width,
         "shoulder_width": widest,
         "center": [cx, cy],
+        "axis": [
+            [
+                z_floor + span * (index + 0.5) / bands,
+                (lo_x[index] + hi_x[index]) / 2.0,
+                (lo_y[index] + hi_y[index]) / 2.0,
+            ]
+            for index in live
+        ],
     }
+
+
+def _neck_axis_at(neck, z):
+    """Centro da secção do corpo na altura pedida, interpolado entre as bandas medidas por
+    _measure_neck. É o eixo do tronco onde a gola do busto pousa — não o centro do toco de
+    pescoço, que fica 40 mm mais atrás e empurraria o busto para fora das costas."""
+    axis = neck["axis"]
+    if not axis:
+        return [0.0, 0.0]
+    if z <= axis[0][0]:
+        return [axis[0][1], axis[0][2]]
+    if z >= axis[-1][0]:
+        return [axis[-1][1], axis[-1][2]]
+    for index in range(1, len(axis)):
+        if axis[index][0] >= z:
+            z0, x0, y0 = axis[index - 1]
+            z1, x1, y1 = axis[index]
+            weight = (z - z0) / (z1 - z0) if z1 > z0 else 0.0
+            return [x0 + (x1 - x0) * weight, y0 + (y1 - y0) * weight]
+    return [axis[-1][1], axis[-1][2]]
 
 
 def _hair_recipe(obj):
@@ -5419,11 +5548,13 @@ def _fit_face_to_body(obj):
     scale_z = float(world_scale[2]) if abs(world_scale[2]) > 1e-6 else 1.0
     height = (neck["z_open"] - neck["z_floor"]) / BODY_NECK_FRACTION
     base_z = neck["z_floor"] + BODY_FACE_FRACTION * height
-    center = Vector((neck["center"][0], neck["center"][1], base_z))
+    collar = _neck_axis_at(neck, neck["z_floor"] + BODY_FACE_COLLAR_FRACTION * height)
+    face_scale = height * scale_z * BODY_FACE_SCALE
+    center = Vector((collar[0], collar[1] - BODY_FACE_CUT_Y * face_scale, base_z))
     return {
         "target": obj.name,
         "location_m": [round(value, 4) for value in (obj.matrix_world @ center)],
-        "scale": round(height * scale_z * BODY_FACE_SCALE, 3),
+        "scale": round(face_scale, 3),
         "height_m": round(height * scale_z, 4),
         "crown_m": round(
             (obj.matrix_world @ Vector((center.x, center.y, neck["z_floor"] + height)))[2], 4
@@ -5471,14 +5602,14 @@ def _body_joint_specs(with_head):
         {"key": "hips", "pos": (0.0, 0.0, 0.500), "radius": (0.092, 0.062), "parent": None},
         {"key": "spine", "pos": (0.0, 0.0, 0.620), "radius": (0.072, 0.058), "parent": "hips"},
         {"key": "chest", "pos": (0.0, 0.0, 0.760), "radius": (0.082, 0.068), "parent": "spine"},
-        {"key": "neck", "pos": (0.0, 0.0, 0.820), "radius": (0.026, 0.028), "parent": "chest"},
-        {"key": "neck_top", "pos": (0.0, 0.0, 0.860), "radius": (0.024, 0.026), "parent": "neck"},
+        {"key": "neck", "pos": (0.0, 0.011, 0.845), "radius": (0.030, 0.030), "parent": "chest"},
+        {"key": "neck_top", "pos": (0.0, 0.006, 0.860), "radius": (0.030, 0.026), "parent": "neck"},
     ]
     if with_head:
         joints.extend(
             [
-                {"key": "skull", "pos": (0.0, -0.012, 0.925), "radius": (0.048, 0.058), "parent": "neck_top"},
-                {"key": "crown", "pos": (0.0, -0.006, 0.972), "radius": (0.030, 0.036), "parent": "skull"},
+                {"key": "skull", "pos": (0.0, 0.012, 0.925), "radius": (0.048, 0.058), "parent": "neck_top"},
+                {"key": "crown", "pos": (0.0, 0.014, 0.972), "radius": (0.030, 0.036), "parent": "skull"},
             ]
         )
     for side, sign in (("L", 1.0), ("R", -1.0)):
@@ -5497,6 +5628,161 @@ def _body_joint_specs(with_head):
             ]
         )
     return joints
+
+
+# Estações de perfil ao longo de cada osso: (t, (semi-eixo X, semi-eixo Y), (deslocamento X,
+# Y)) em fração da altura. Sem elas duas juntas ligam por uma caixa lisa e a silhueta sai em
+# degrau. Para um osso quase deitado (chest→shoulder) o SKIN aplica o raio no plano
+# perpendicular ao osso: o primeiro número é PROFUNDIDADE e o segundo é ALTURA.
+# As estações de chest→neck são o trapézio e valem pelo busto CC0 que precisam esconder: o
+# busto é um sólido fechado (a única borda aberta dele é a boca) cuja gola — o ponto mais
+# largo, 0,272 m de lado a lado — pousa em 1,442 m, a linha que test_body cobra. Medido faixa
+# a faixa em .probe/mesh-quality/fit_profile.txt, o corte do busto chega a 146 mm de lado e
+# 166 mm de costas em 1,40–1,43 m, onde o corpo parava em 104/122: a gola ficava de fora e
+# saía no render como um funil em volta do pescoço. Acima da gola o corpo estreita para ficar
+# DENTRO do pescoço do busto, que é a superfície visível do pescoço até o queixo. O eixo recua
+# 10–12 mm porque a gola do busto é assimétrica: o corte desce nas costas e sobe na garganta.
+# Abaixo da gola, porém, a estação NÃO é a elipse do busto + margem — é o busto MENOS a laje.
+# Medido em .probe/mesh-quality/seam_t7b.log: com ry 0,062/0,066 no t0,12/t0,32 a casca da frente
+# ficava a 95,7/81,9 mm do eixo com o corte do busto a 59,6 — o corpo por CIMA do peito esculpido
+# (+22,3 mm em 1,362, +35,4 em 1,407) e no render o busto sumia. O osso do peito é uma junção de
+# 4 conexões (spine entra; neck e os dois ombros saem) e o SKIN não lhe dá anel próprio: o
+# tamanho da junção vem dos anéis dos filhos. A prova é o raio da junta do peito — 0,068 → 0,0575
+# → 0,0300 não muda UMA coordenada do corpo assado (t6_fingerprint.log: hash 1b5f33c3b27a nos
+# três, 4328 vértices nas três) enquanto qualquer mexida em pos muda hash e contagem. Então as
+# alavancas são os filhos: ry 0,0300/0,0230 no t0,12/t0,32 (52,5/40,2 mm) E profundidade do ombro
+# 0,056/0,044 → 0,026/0,020. Medido nesta revisão (seam_t7finalb.log + poke_t7finalb_map.log,
+# CONTRÔLE "t7 adotado == BODY_PROFILE_STATIONS da produção: ok", corpo 4464 faces · 1007 vértices
+# · Y 0,246): o passo na borda do corte em x=0 cai de +21,8 mm (a0) e +14,0 (t4, o antes das duas
+# alavancas) para −2,2 mm em 1,355, com o corte do busto medido a 63,5; a folga da costura por
+# coluna de +53/+49/+44/+33/—/+5 mm para —/—/+5/+8/—/+5; e o corpo deixa de cobrir o busto na gola
+# (frente, 274 amostras: 63% · pior tampo 35,2 mm → 4% · 13,9 mm). Só o pescoço sem o ombro não
+# fecha (t7n = o ombro de volta à junta funda): sobra +8,4/+8,0/+8,5/+9,3 mm de corpo por fora do
+# busto em x=+75 de 1,365 a 1,380, a folga volta para +27/+24/+18 mm e as duas métricas do veredito
+# pioram — costas 20/51 · pior 90,1 mm e topo 10/111 · pior 14,1 mm contra 10/55 · 76,6 e 0/188 ·
+# 0,0 do adotado. As duas alavancas são precisas, não redundantes. O rx fica onde estava —
+# estreitá-lo LEVANTOU a frente (+4,8 mm, ablação em seam_profile.log).
+# O ry do t0,74 (0,0314 = 55 mm) é o número que o gate do crânio quase deitou abaixo, e a correção
+# ficou na REGRA do gate, não aqui. _measure_skull desce a silhueta (half_x + half_y) da calota
+# para achar o vale do pescoço e exigia afinar 3,5% POR BANDA para continuar descendo: nesta
+# altura são 3,78 mm, e o pescoço fino afina 1,3 mm (104,5 mm contra 103,2 mm do pescoço grosso na
+# MESMA faixa — .probe/mesh-quality/skull_profile.log, com o crânio idêntico de 1,559 para cima nas
+# três cadeias). O passeio parava em 1,586, a "primeira faixa acima do vale" virava a bochecha
+# (0,125 m) e a razão caía de 1,39 para 1,1992, embaixo do limiar de 1,2×: "tubo, não calota",
+# test_hair abortava e test_face perdia o HEAD_EXISTS. Cheguei a pagar o gate com geometria — o ry
+# de volta a 0,050 no t0,74 — e a conta mediu o preço (poke_t7finalb_map.log, gola na frente, 274
+# amostras): busto escondido pelo corpo 29% das amostras · pior tampo 15,6 mm, contra os 4% ·
+# 13,9 mm desta cadeia (o a0 está em 63% · 35,2 mm). Com a descida monotônica a malha fica aqui e
+# o crânio mede o mesmo das duas formas (skull_walk.log: vale 1,559 · base 108,2 · larga 150,4 ·
+# razão 1,39 · rz 0,096) — e o que a guarda precisa recusar continua recusando pelos mesmos
+# números nas duas regras: corpo sem cabeça 316,9/328,5 mm (a0) e 282,5/301,3 (afinado) pelo gate
+# de 0,85, busto CC0 encaixado aceita 1,48 nas duas, caixa de 8 vértices nem entra no passeio.
+# A ablação do lado da malha está em .probe/mesh-quality/skull_gate.log: devolver o rx das duas
+# linhas altas (0,080/0,060) continua recusando; o que passava era só o ry do t0,74.
+# O platô tinha rx 0,106·H = 185 mm, mais largo que a junta do ombro (0,092·H = 161 mm): a laje
+# saía por fora do deltoide e o topo do torso era uma tampa chata com borda viva, com vão escuro
+# entre a borda e o braço (.probe/mesh-quality/shoulder_slope.log: casca de 1,42–1,46 mede 339 mm
+# de lado a lado). Com rx 0,088·H = 154 mm a casca na mesma faixa cai para 269 mm e a gola continua
+# coberta — o trapézio para dentro do ombro e o busto ainda some embaixo dele.
+# A barra no esterno vinha do declive 0,68→0,97, não dos raios: dentro de um taper curto a
+# casca REAL não segue o raio pedido. Medido em .probe/mesh-quality/collar_step.log, a frente
+# recuava 14,80 mm por mm de altura (em 1,404) e as costas 13,04 (em 1,452) — o Catmull-Clark
+# só suaviza a borda de um degrau, não o apaga. Espalhando as mesmas estações por t 0,62→0,98
+# os dois caem para 3,91 e 1,81, o corte do busto por baixo melhora (cobre 6,2 → 7,8, folga do
+# pescoço 7,8 → 11,9 mm) e a gola continua coberta (cruza 1,45/1,435/1,45). O lado fica em
+# 15,07 de propósito: esse é o declive do trapézio sobre o ombro, que a cadeia abaixo desenha.
+BODY_PROFILE_STATIONS = {
+    ("hips", "spine"): ((0.60, (0.072, 0.058)),),
+    ("spine", "chest"): ((0.35, (0.078, 0.063)), (0.70, (0.086, 0.062))),
+    (
+        "chest",
+        "neck",
+    ): (
+        (0.12, (0.086, 0.0300), (0.0, 0.0032)),
+        (0.32, (0.0857, 0.0230), (0.0, 0.0103)),
+        (0.42, (0.0880, 0.0414), (0.0, 0.0120)),
+        (0.50, (0.0940, 0.0368), (0.0, 0.0137)),
+        (0.56, (0.0900, 0.0348), (0.0, 0.0140)),
+        (0.62, (0.0900, 0.0385), (0.0, 0.0137)),
+        (0.74, (0.0657, 0.0314), (0.0, 0.0120)),
+        (0.84, (0.0560, 0.0360), (0.0, 0.0070)),
+        (0.92, (0.048, 0.030), (0.0, 0.005)),
+        (0.98, (0.040, 0.027), (0.0, 0.004)),
+    ),
+    # O ombro é um osso deitado, então o que desenha o declive é o SEGUNDO número (altura), e
+    # ele tem de cair mais rápido do que o osso sobe: sem esta cadeia o tubo do braço nasce em
+    # 1,330+0,119 = 1,449 e mal desce até a junta (1,376+0,070 = 1,446) — prateleira. Com ela o
+    # topo do torso desce 1,449 → 1,428 → 1,404 por faixa de |x| (19°, o declive do trapézio) e
+    # o braço sai do peito em filete contínuo. Duas estações bastam: quatro (t 0,20–0,88) e três
+    # deixam no esterno um talude de ~33° que o Catmull-Clark não esconde, e o perfil mede o
+    # mesmo nas três (.probe/mesh-quality/escada_tune.log, vista_e1/e2/e3_*.png).
+    # O PRIMEIRO número (profundidade) caiu 0,056/0,044 → 0,026/0,020 junto com o ry do
+    # pescoço: é um dos dois anéis que dimensionam a junção de 4 conexões do peito, e sem ele
+    # sobra em x=±75 uma parede de +23/+22/+20 mm sobre o peito esculpido (t7n, seam_t7b.log).
+    # O segundo (altura, o declive do trapézio) não foi tocado.
+    ("chest", "shoulder"): ((0.40, (0.026, 0.048)), (0.75, (0.020, 0.032))),
+    ("neck", "neck_top"): ((0.50, (0.032, 0.028), (0.0, 0.004)),),
+    ("shoulder", "elbow"): ((0.18, (0.036, 0.038)), (0.60, (0.029, 0.030))),
+    ("elbow", "wrist"): ((0.22, (0.027, 0.027)), (0.60, (0.023, 0.022))),
+    ("wrist", "hand"): ((0.35, (0.020, 0.026)),),
+    ("hip", "knee"): ((0.30, (0.043, 0.046)), (0.65, (0.038, 0.041))),
+    # 0,42 do joelho ao tornozelo é 0,187·H: a panturrilha, que a caixa reta não tem.
+    (
+        "knee",
+        "ankle",
+    ): (
+        (0.15, (0.034, 0.036)),
+        (0.42, (0.033, 0.038)),
+        (0.75, (0.026, 0.028)),
+    ),
+}
+
+
+def _body_cage(with_head):
+    """Juntas + estações de perfil na ordem que o modificador SKIN pede: pai antes do filho.
+    Só a geometria usa esta lista; os landmarks e a armadura continuam nas juntas."""
+    joints = {joint["key"]: joint for joint in _body_joint_specs(with_head)}
+    children = {}
+    for joint in joints.values():
+        if joint["parent"] is not None:
+            children.setdefault(joint["parent"], []).append(joint["key"])
+    cage = []
+
+    def side_of(key):
+        return key.split(".", 1)[0]
+
+    def emit(key, parent_index):
+        joint = joints[key]
+        index = len(cage)
+        cage.append(
+            {"key": key, "pos": joint["pos"], "radius": joint["radius"], "parent": parent_index}
+        )
+        for child in children.get(key, ()):
+            previous = index
+            start = joint["pos"]
+            end = joints[child]["pos"]
+            for station_spec in BODY_PROFILE_STATIONS.get((side_of(key), side_of(child)), ()):
+                fraction, radius = station_spec[0], station_spec[1]
+                offset = station_spec[2] if len(station_spec) > 2 else (0.0, 0.0)
+                station = len(cage)
+                cage.append(
+                    {
+                        "key": f"{key}>{child}@{fraction}",
+                        "pos": tuple(
+                            start[axis]
+                            + fraction * (end[axis] - start[axis])
+                            + (offset[axis] if axis < 2 else 0.0)
+                            for axis in range(3)
+                        ),
+                        "radius": radius,
+                        "parent": previous,
+                    }
+                )
+                previous = station
+            emit(child, previous)
+
+    emit("hips", None)
+    return cage
 
 
 def _bake_modifier_stack(obj):
@@ -5547,7 +5833,13 @@ def tool_add_body(args):
         raise ToolError("INVALID_PARAM", "head precisa ser true ou false.")
     location = _vec(args.get("location_m", [0.0, 0.0, 0.0]), "location_m")
     rotation = _vec(args.get("rotation_deg", [0.0, 0.0, 0.0]), "rotation_deg")
-    subdivision = _int(args.get("subdivision"), "subdivision", 0, 2, 1)
+    subdivision = _int(
+        args.get("subdivision"),
+        "subdivision",
+        0,
+        BODY_MAX_SUBDIVISION,
+        BODY_DEFAULT_SUBDIVISION,
+    )
     skin_hex = str(args.get("skin_color") or BODY_DEFAULT_SKIN).strip()
     if not HEX_RE.match(skin_hex):
         raise ToolError(
@@ -5562,7 +5854,8 @@ def tool_add_body(args):
     coll = scene.ensure_collection()
     before = scene.snapshot_state()
     joints = _body_joint_specs(with_head)
-    order = {joint["key"]: index for index, joint in enumerate(joints)}
+    cage = _body_cage(with_head)
+    order = {entry["key"]: index for index, entry in enumerate(cage)}
     obj = None
     created_material = None
     try:
@@ -5570,16 +5863,16 @@ def tool_add_body(args):
         mesh.from_pydata(
             [
                 (
-                    joint["pos"][0] * height,
-                    joint["pos"][1] * height,
-                    joint["pos"][2] * height,
+                    entry["pos"][0] * height,
+                    entry["pos"][1] * height,
+                    entry["pos"][2] * height,
                 )
-                for joint in joints
+                for entry in cage
             ],
             [
-                (order[joint["parent"]], index)
-                for index, joint in enumerate(joints)
-                if joint["parent"] is not None
+                (entry["parent"], index)
+                for index, entry in enumerate(cage)
+                if entry["parent"] is not None
             ],
             [],
         )
@@ -5591,10 +5884,10 @@ def tool_add_body(args):
         skin = obj.modifiers.new("MLBodySkin", "SKIN")
         skin.use_smooth_shade = True
         layer = mesh.skin_vertices[0].data
-        for index, joint in enumerate(joints):
+        for index, entry in enumerate(cage):
             layer[index].radius = (
-                max(0.001, joint["radius"][0] * height),
-                max(0.001, joint["radius"][1] * height),
+                max(0.001, entry["radius"][0] * height),
+                max(0.001, entry["radius"][1] * height),
             )
         layer[order["hips"]].use_root = True
         if subdivision > 0:
@@ -5707,7 +6000,8 @@ def tool_add_body(args):
     tris = scene.triangles(obj)
     summary = (
         f"Corpo {name} criado: {_fmt(obj.dimensions[2])} m de altura, {len(baked.polygons)} faces, "
-        f"{tris} tris, pele {material.name} (subsurface) e {len(joints)} juntas."
+        f"{tris} tris, pele {material.name} (subsurface), {len(joints)} juntas e "
+        f"{len(cage) - len(joints)} estações de perfil (trapézio, pescoço, panturrilha)."
     )
     if with_head:
         summary += (
@@ -5806,6 +6100,21 @@ def _measure_skull(obj):
     # no pescoço e volta a alargar no ombro. O vale desse percurso é a base da cabeça. O ponto
     # mais estreito do busto inteiro seria a cintura, e o mínimo acima do ombro seria a calota,
     # que é mais fina que o pescoço.
+    # Descendo do vale a regra é "ainda está afinando", não "afina 3,5% por banda": o vale é o
+    # MÍNIMO da descida e uma faixa 1 mm mais estreita já é o pescoço continuando. Exigir o passo
+    # proporcional prendia o passeio onde a silhueta ainda descia — medido em
+    # .probe/mesh-quality/skull_profile.log, o pescoço do corpo afinado (ry 0,0314 no t0,74) tem
+    # 104,5 mm contra 103,2 mm do corpo grosso na MESMA faixa, 1,3 mm, e o passo pedido ali é
+    # max(0,004; 0,035·0,108) = 3,78 mm: o passeio parava em 1,586, a "primeira faixa acima do
+    # vale" virava a bochecha (125,4 mm) e a razão caía de 1,39 para 1,1992, embaixo do limiar de
+    # 1,2 da guarda seguinte — o corpo passava a ser "tubo, não calota" (test_hair abortava e
+    # test_face perdia o HEAD_EXISTS). O limiar de 1,2× continua intacto; o que mudou é só o
+    # passo da descida. Medido em .probe/mesh-quality/skull_walk.py, com o pescoço afinado o
+    # passeio monotônico acha o mesmo crânio do pescoço grosso, célula por célula (vale 1,559 ·
+    # base 108,2 · larga 150,4 · razão 1,39 · rz 0,096), e nada do que a guarda precisa recusar
+    # muda de veredito: o corpo sem cabeça recusa idêntico nas duas regras ("não há pescoço
+    # estreito", 316,9/328,5 mm no a0 e 282,5/301,3 no afinado), o busto CC0 encaixado aceita 1,48
+    # nas duas e a caixa de 8 vértices nem chega ao passeio.
     def jump(value):
         return max(0.004, 0.035 * value)
 
@@ -5819,7 +6128,7 @@ def _measure_skull(obj):
                 neck, floor = index, value
             else:
                 head_widest = max(head_widest, value)
-        elif value < floor - jump(floor):
+        elif value < floor - 0.0005:
             neck, floor = index, value
         elif value > floor + jump(floor):
             break
@@ -5831,6 +6140,23 @@ def _measure_skull(obj):
     head_bands = [i for i in range(neck + 1, bands) if counts[i] > 0]
     if not head_bands:
         raise _head_not_found("não sobra cabeça acima do pescoço", obj.name)
+    # Calota é cúpula, corte de pescoço é tubo: subindo do vale a cabeça ainda alarga antes de
+    # fechar, e um toco de pescoço já nasce no máximo. Medido em .probe/mesh-quality/
+    # skull_shape.log, a faixa mais larga sobre a primeira acima do vale: 1,39 no corpo
+    # head:true (0,108 → 0,150) e 1,48 no busto CC0, encaixado ou sozinho (0,127 → 0,188); no
+    # corpo sem cabeça o vale escapa para a cintura (0,266) e a "cabeça" vira o torso inteiro,
+    # 0,320 → 0,332 = razão 1,04. A prova de proporção abaixo não barra esse caso porque o torso
+    # é alto o bastante para parecer cabeça. A prova antiga — banda do topo < 0,5 da mais larga
+    # — foi calibrada só no corpo e barrava o busto CC0: numa malha de 0,37 m a banda do topo tem
+    # 5,8 mm, a calota ali é lasca (0,064 contra 0,188 = 0,34) e o número é o mesmo do corte.
+    head_base = width[min(head_bands)]
+    head_widest = max(width[i] for i in head_bands)
+    if head_widest < 1.2 * head_base:
+        raise _head_not_found(
+            f"a região acima do pescoço não alarga: {_fmt(head_base)} m na primeira faixa "
+            f"contra {_fmt(head_widest)} m na mais larga é tubo, não calota",
+            obj.name,
+        )
     z_bottom = edges[neck]
     rz = (zmax - z_bottom) / 2.0
     rx = max(half_x[i] for i in head_bands)
@@ -7428,6 +7754,607 @@ def tool_python_exec(args):
     }
 
 
+# ---------------------------------------------------------------- higiene de malha
+#
+# analyze_mesh e refine_mesh existem porque o personagem era declarado pronto com a malha
+# suja. Medido em .probe/mesh-quality/defect_cal.log e defect_where.log: SN_Corpo_rosto sai
+# do add_face com 189 arestas abertas, UMA ILHA ÓRFÃ DE 8 VÉRTICES, 8 faces menores que a
+# distância de merge e 24 vértices duplicados a 0,052 mm (17 a 0,042 mm), e nada na cena dizia
+# isso ao agente. Os limiares abaixo saem dessas contagens.
+#
+# A literatura de bpy (Meshy/Blender-3D-Print-Toolbox e os recipes que circulam) não vale
+# literal no 5.2, e cada desvio aqui é medido, não presumido:
+#   - bmesh.ops.* pede o BMesh POSICIONAL (bm= levou TypeError — shapekey_ops.log)
+#   - bmesh.ops.delete não tem mais "VERT_UNLINKED" (só VERTS/EDGES/FACES/… — shapekey_ops.log)
+#   - bpy.ops.mesh.dissolve_degenerate usa threshold=, não dist= (ops_api.log)
+#   - bpy.ops.mesh.tri_to_quad não existe; o nome é tris_convert_to_quads (ops_api.log)
+#   - Vector.distance_to também sumiu do 5.2 (refine_verify.log)
+#   - remove_doubles/dissolve_degenerate/fill_holes trabalham sobre a SELEÇÃO: chamados com a
+#     malha deselecionada eles respondem "Removed 0 vertices" sem erro (refine_verify.log)
+#   - KeyBlock.data aceita foreach_get (keysig_perf.log), então a assinatura dos shape keys é
+#     exata sobre os 52 mil vértices; amostrar de 8 em 8 mentia 20× mais desvio que a soma
+#     cheia no mesmo refine (8,28% vs 0,41%, sigsample_proof.log)
+# A 8e-5 (0,042 mm no busto de 0,52 m) vem da varredura de merge_sweep.log: a 0,052 mm o merge
+# tirava os 24 duplicados mas CRIAVA 1 aresta não-manifold (keysig_perf.log: multi 0→1);
+# a 0,042 mm tira 17 e deixa multi 0. Os 7 restantes estão mais longe que a régua, então o
+# analyze_mesh depois do merge fecha com 0 duplicados.
+MESH_MERGE_FACTOR = 8e-5
+# Teto em fração da diagonal: a 0,5% de 0,52 m já são 2,6 mm, e colar 2,6 mm no rosto fecha o
+# lábio (defect_cal: 3721 duplicados a 0,1% da diagonal no busto).
+MESH_MERGE_MAX_FACTOR = 5e-3
+# O corpo procedural tem 3 cascas (1834, 1834 e 802 vértices) e elas são intencionais; a regra
+# só condena ilha pequena, por isso o piso é em vértices e não "tudo menos a maior".
+MESH_ISLAND_VERTS = 16
+# 40° é o default que o próprio operador declara no 5.2 (face_threshold e shape_threshold =
+# 0,6981316804885864 rad — tri2quad.log). Não é o ângulo que decide se a op serve: a grade de
+# triângulos coplanares converte inteira de 5° para cima, e a cara do addon não converte nenhum
+# dos 136 triângulos nem a 89° (são leque de polo e borda de costura, não par coplanar).
+MESH_QUAD_ANGLE = 40.0
+# A ordem é a de .probe/mesh-quality/keysig_perf.log: merge → ilha → degenerada. Passar
+# dissolve_degenerate antes do drop_islands muda quantas faces do respingo sobram e, com elas,
+# os números que a régua licenceia.
+MESH_REFINE_DEFAULT = ("merge_doubles", "drop_islands", "dissolve_degenerate")
+MESH_REFINE_OPS = MESH_REFINE_DEFAULT + (
+    "delete_loose",
+    "recalc_normals",
+    "tris_to_quads",
+    "fill_holes",
+    "auto_smooth",
+    "smooth",
+)
+
+
+def _mesh_diag(bm):
+    if not bm.verts:
+        return 0.0
+    lo = [math.inf] * 3
+    hi = [-math.inf] * 3
+    for vert in bm.verts:
+        for axis in range(3):
+            value = vert.co[axis]
+            if value < lo[axis]:
+                lo[axis] = value
+            if value > hi[axis]:
+                hi[axis] = value
+    return sum((hi[axis] - lo[axis]) ** 2 for axis in range(3)) ** 0.5
+
+
+def _mesh_islands(bm, max_verts):
+    """Componentes conectados por DFS. Devolve os tamanhos e os índices de vértice das ilhas
+    menores que a maior — ilha grande não é defeito, é casca que o agente pediu."""
+    seen = set()
+    groups = []
+    for start in bm.verts:
+        if start.index in seen:
+            continue
+        stack = [start]
+        group = []
+        while stack:
+            cur = stack.pop()
+            if cur.index in seen:
+                continue
+            seen.add(cur.index)
+            group.append(cur.index)
+            for edge in cur.link_edges:
+                other = edge.other_vert(cur)
+                if other.index not in seen:
+                    stack.append(other)
+        groups.append(group)
+    sizes = sorted((len(group) for group in groups), reverse=True)
+    doomed = []
+    if len(groups) > 1:
+        groups.sort(key=len, reverse=True)
+        doomed = [
+            index
+            for group in groups[1:]
+            if len(group) <= max_verts
+            for index in group
+        ]
+    return sizes, doomed
+
+
+def _mesh_health(obj, dist, max_verts=MESH_ISLAND_VERTS):
+    """A régua. Conta no mesh-BASE: é nele que refine_mesh mexe, e nenhum objeto da coleção
+    hoje tem modificador (medido: corpo, rosto, cabelo e caixa fecham com modifiers 0)."""
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    bm.edges.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    size = _mesh_diag(bm)
+    open_edges = sum(1 for edge in bm.edges if edge.is_boundary)
+    free_edges = sum(1 for edge in bm.edges if not edge.link_faces)
+    multi_edges = sum(1 for edge in bm.edges if len(edge.link_faces) > 2)
+    degenerate = sum(1 for face in bm.faces if face.calc_area() <= dist * dist)
+    tris = sum(1 for face in bm.faces if len(face.verts) == 3)
+    ngons = sum(1 for face in bm.faces if len(face.verts) > 4)
+    loose_verts = sum(1 for vert in bm.verts if not vert.link_faces)
+    sizes, doomed = _mesh_islands(bm, max_verts)
+    doomed_islands = sum(1 for group in sizes[1:] if group <= max_verts)
+    volume = bm.calc_volume(signed=True) if bm.faces else 0.0
+    probe = bmesh.new()
+    probe.from_mesh(me)
+    before = len(probe.verts)
+    bmesh.ops.remove_doubles(probe, verts=probe.verts[:], dist=dist)
+    duplicates = before - len(probe.verts)
+    probe.free()
+    bm.free()
+    keys = len(me.shape_keys.key_blocks) if me.shape_keys else 0
+    return {
+        "verts": len(me.vertices),
+        "faces": len(me.polygons),
+        "diag_m": round(size, 5),
+        "dist_m": round(dist, 7),
+        "tris": tris,
+        "ngons": ngons,
+        "open_edges": open_edges,
+        "free_edges": free_edges,
+        "multi_edges": multi_edges,
+        "degenerate_faces": degenerate,
+        "duplicates": duplicates,
+        "loose_verts": loose_verts,
+        # cascas contadas, não fundidas: as 3 do corpo procedural (1834, 1834, 802) são intencionais
+        "islands": len(sizes),
+        "island_sizes": sizes,
+        "doomed_islands": doomed_islands,
+        "doomed_island_verts": len(doomed),
+        "volume_m3": round(volume, 6),
+        "inside_out": bool(open_edges == 0 and free_edges == 0 and volume < 0),
+        "uv_layers": len(me.uv_layers),
+        "shape_keys": keys,
+        "vertex_groups": len(obj.vertex_groups),
+        "modifiers": len(obj.modifiers),
+    }
+
+
+def _tri_count(me):
+    """Quantos triângulos a malha tem, sem passar por bmesh: é a conta que o refine devolve
+    para o agente ver se tris_to_quads de fato converteu (o operador não diz)."""
+    return sum(1 for poly in me.polygons if len(poly.vertices) == 3)
+
+
+def _p(count, one, many):
+    """"1 face degenerada" / "8 faces degeneradas" — o adjetivo concorda com a contagem,
+    então os dois gêneros vêm escritos junto do substantivo."""
+    return "%d %s" % (count, one if count == 1 else many)
+
+
+def _mesh_issues(health):
+    """O que é defeito e o que é escolha de projeto — as 189 bordas do rosto são a boca que
+    _face_cut_mouth abre, não um buraco: por isso só contam quando a malha não tem shape
+    keys (malha com visema tem costura de lábio e narina de propósito)."""
+    out = []
+    if health["multi_edges"]:
+        out.append(_p(health["multi_edges"], "aresta", "arestas") + " não-manifold")
+    if health["free_edges"]:
+        out.append(_p(health["free_edges"], "aresta solta", "arestas soltas"))
+    if health["degenerate_faces"]:
+        out.append(
+            _p(health["degenerate_faces"], "face degenerada", "faces degeneradas")
+            + " (< %.4f mm de lado)" % (health["dist_m"] * 1000.0)
+        )
+    if health["duplicates"]:
+        out.append(
+            _p(health["duplicates"], "vértice duplicado", "vértices duplicados")
+            + " a %.3f mm" % (health["dist_m"] * 1000.0)
+        )
+    if health["doomed_island_verts"]:
+        out.append(
+            _p(health["doomed_islands"], "ilha órfã", "ilhas órfãs")
+            + " (" + _p(health["doomed_island_verts"], "vértice", "vértices") + ")"
+        )
+    if health["loose_verts"]:
+        out.append(_p(health["loose_verts"], "vértice sem face", "vértices sem face"))
+    if health["inside_out"]:
+        out.append("fechado mas com volume negativo — normais para dentro")
+    if health["open_edges"] and not health["shape_keys"]:
+        out.append(
+            _p(health["open_edges"], "borda aberta", "bordas abertas")
+            + " (buraco, não costura)"
+        )
+    if not health["uv_layers"]:
+        out.append("sem mapa UV")
+    return out
+
+
+def _mesh_redo(health):
+    ops = []
+    if health["duplicates"]:
+        ops.append("merge_doubles")
+    if health["loose_verts"] or health["free_edges"]:
+        ops.append("delete_loose")
+    if health["doomed_island_verts"]:
+        ops.append("drop_islands")
+    if health["degenerate_faces"]:
+        ops.append("dissolve_degenerate")
+    if health["inside_out"]:
+        ops.append("recalc_normals")
+    # Medido em tri2quad.log: a grade 100% tri perde todos os 32 triângulos a 40°, mas a esfera
+    # (64 de 512 faces) e a cara do addon (136 de 51887) não convertem nenhum par nem a 89° —
+    # triângulo de polo e de borda de costura não é par coplanar. Prometer a op fora da malha
+    # majoritariamente tri é apontar o agente para um operador que volta {'FINISHED'} sem nada.
+    if health["faces"] and health["tris"] * 2 >= health["faces"]:
+        ops.append("tris_to_quads")
+    return ops
+
+
+def _mesh_dist(obj, factor):
+    """A distância de merge que a régua usa: fração da diagonal da caixa, com teto. O teto é
+    o ponto — a 0,5% de 0,52 m já são 2,6 mm, e colar 2,6 mm no rosto fecha o lábio."""
+    me = obj.data
+    if not me.vertices:
+        return factor
+    lo = [math.inf] * 3
+    hi = [-math.inf] * 3
+    for vert in me.vertices:
+        for axis in range(3):
+            value = vert.co[axis]
+            if value < lo[axis]:
+                lo[axis] = value
+            if value > hi[axis]:
+                hi[axis] = value
+    size = sum((hi[axis] - lo[axis]) ** 2 for axis in range(3)) ** 0.5
+    return max(1e-6, min(size * factor, size * MESH_MERGE_MAX_FACTOR))
+
+
+def tool_analyze_mesh(args):
+    name = _check_name(args.get("object"))
+    obj = _lookup(name)
+    if obj.type != "MESH" or obj.data is None or not obj.data.polygons:
+        raise ToolError("INVALID_PARAM", f"{name} não é um mesh com faces.")
+    factor = args.get("merge_factor", MESH_MERGE_FACTOR)
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not (
+        1e-6 <= factor <= 1e-2
+    ):
+        raise ToolError(
+            "INVALID_PARAM",
+            "merge_factor precisa ser número entre 0,000001 e 0,01.",
+            "Padrão 0,00008: é a fração da diagonal que pega os duplicados sem colar traço.",
+        )
+    max_verts = args.get("max_island_verts", MESH_ISLAND_VERTS)
+    if isinstance(max_verts, bool) or not isinstance(max_verts, int) or not (
+        1 <= max_verts <= 4096
+    ):
+        raise ToolError("INVALID_PARAM", "max_island_verts precisa ser inteiro entre 1 e 4096.")
+    health = _mesh_health(obj, _mesh_dist(obj, factor), max_verts)
+    issues = _mesh_issues(health)
+    redo = _mesh_redo(health)
+    summary = "%s: %d faces · %s · %s" % (
+        name,
+        health["faces"],
+        "malha limpa" if not issues else " | ".join(issues),
+        ('refine_mesh {"object": "%s", "ops": %s}' % (name, json.dumps(redo)))
+        if redo
+        else "nada a refinar",
+    )
+    return {
+        "summary": summary,
+        "data": {"object": name, "issues": issues, "redo": redo, **health},
+        "changed": {"added": [], "modified": [], "removed": []},
+        "warnings": [] if not issues else [
+            "analyze_mesh achou defeitos; refine_mesh limpa antes de exportar"
+        ],
+    }
+
+
+def _key_signature(me):
+    """A assinatura de cada shape key: (soma, pico) do deslocamento |chave − base| sobre
+    TODOS os vértices. Amostrar "de 8 em 8" — a primeira versão — não vale: remove_doubles
+    reordena a malha, a amostra cai em outros vértices e o desvio medido era ~20× o real
+    (no refine do rosto de produção: 8,28% na chave mais sensível contra 0,41% da soma
+    cheia, sigsample_proof.log). Somando o conjunto todo o resultado não depende da ordem
+    dos índices, e o foreach_get fecha as 11 chaves do busto em 0,15 s (keysig_perf.log)."""
+    out = {}
+    count = len(me.vertices)
+    if not me.shape_keys or not count:
+        return out
+    blocks = me.shape_keys.key_blocks
+    if _np is not None:
+        flat = _np.empty(count * 3, dtype=_np.float64)
+        me.vertices.foreach_get("co", flat)
+        base = flat.reshape(count, 3)
+        for block in blocks:
+            if len(block.data) != count:
+                out[block.name] = None
+                continue
+            data = _np.empty(count * 3, dtype=_np.float64)
+            block.data.foreach_get("co", data)
+            delta = _np.linalg.norm(data.reshape(count, 3) - base, axis=1)
+            out[block.name] = (round(float(delta.sum()), 6), round(float(delta.max()), 7))
+        return out
+    verts = [vert.co[:] for vert in me.vertices]
+    for block in blocks:
+        if len(block.data) != count:
+            out[block.name] = None
+            continue
+        total = 0.0
+        peak = 0.0
+        for index in range(count):
+            key = block.data[index].co
+            dx = key[0] - verts[index][0]
+            dy = key[1] - verts[index][1]
+            dz = key[2] - verts[index][2]
+            delta = (dx * dx + dy * dy + dz * dz) ** 0.5
+            total += delta
+            if delta > peak:
+                peak = delta
+        out[block.name] = (round(total, 6), round(peak, 7))
+    return out
+
+
+def _edit_apply(obj, runner, select):
+    """Uma sessão de edit mode com a seleção que o operador espera. Os três ops de topologia
+    do 5.2 trabalham SOBRE a seleção — com a malha deselecionada eles respondem "Removed 0
+    vertices" e voltam ok (refine_verify.log), então o no-op silencioso é o defeito a evitar.
+    Quem apaga ilha quer mesa vazia: seleção herda da sessão anterior e o delete come o busto
+    inteiro (medido em refine_verify1.log — 51965 vértices viraram 0)."""
+    if obj.name not in bpy.context.view_layer.objects:
+        raise ToolError("CONTEXT_LOST", f"{obj.name} não está no view layer atual.")
+    scene.select_only(obj)
+    bpy.ops.object.mode_set(mode="EDIT")
+    try:
+        bpy.ops.mesh.select_all(action="SELECT" if select else "DESELECT")
+        runner()
+    finally:
+        bpy.ops.object.mode_set(mode="OBJECT")
+    obj.data.update()
+
+
+def tool_refine_mesh(args):
+    name = _check_name(args.get("object"))
+    obj = _lookup(name)
+    if obj.type != "MESH" or obj.data is None or not obj.data.polygons:
+        raise ToolError("INVALID_PARAM", f"{name} não é um mesh com faces.")
+    ops = args.get("ops")
+    if ops is None:
+        ops = list(MESH_REFINE_DEFAULT)
+    if not isinstance(ops, (list, tuple)) or not ops:
+        raise ToolError(
+            "INVALID_PARAM",
+            "ops precisa de uma lista de operações.",
+            "Opções: " + ", ".join(MESH_REFINE_OPS) + ".",
+        )
+    for op in ops:
+        if op not in MESH_REFINE_OPS:
+            raise ToolError(
+                "INVALID_PARAM",
+                f"op inválida: {op!r}.",
+                "Opções: " + ", ".join(MESH_REFINE_OPS) + ".",
+            )
+    factor = args.get("merge_factor", MESH_MERGE_FACTOR)
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or not (
+        1e-6 <= factor <= 1e-2
+    ):
+        raise ToolError("INVALID_PARAM", "merge_factor precisa ser número entre 0,000001 e 0,01.")
+    max_verts = args.get("max_island_verts", MESH_ISLAND_VERTS)
+    if isinstance(max_verts, bool) or not isinstance(max_verts, int) or not (
+        1 <= max_verts <= 4096
+    ):
+        raise ToolError("INVALID_PARAM", "max_island_verts precisa ser inteiro entre 1 e 4096.")
+    quad_angle = args.get("quad_angle_deg", MESH_QUAD_ANGLE)
+    if isinstance(quad_angle, bool) or not isinstance(quad_angle, (int, float)) or not (
+        1 <= quad_angle <= 89
+    ):
+        raise ToolError("INVALID_PARAM", "quad_angle_deg precisa ser número entre 1 e 89.")
+    smooth_angle = args.get("smooth_angle_deg", 30.0)
+    if isinstance(smooth_angle, bool) or not isinstance(smooth_angle, (int, float)) or not (
+        1 <= smooth_angle <= 179
+    ):
+        raise ToolError("INVALID_PARAM", "smooth_angle_deg precisa ser número entre 1 e 179.")
+    sides = args.get("max_hole_sides", 8)
+    if isinstance(sides, bool) or not isinstance(sides, int) or not (0 <= sides <= 32):
+        raise ToolError("INVALID_PARAM", "max_hole_sides precisa ser inteiro entre 0 e 32.")
+    me = obj.data
+    keys = len(me.shape_keys.key_blocks) if me.shape_keys else 0
+    if "fill_holes" in ops and keys:
+        raise ToolError(
+            "UNSUPPORTED",
+            f"{name} tem {keys} shape keys: as bordas abertas dele são a boca que "
+            "_face_cut_mouth abre (medido no rosto: 189 arestas, todas no plano do lábio). "
+            "fill_holes cola o lábio e mata o lip-sync.",
+            "Omita fill_holes — refine_mesh com merge_doubles, dissolve_degenerate e "
+            "drop_islands limpa o rosto sem fechar nada.",
+        )
+    if "smooth" in ops and keys:
+        raise ToolError(
+            "UNSUPPORTED",
+            f"{name} tem {keys} shape keys: mover a base desloca o encaixe da gola medido "
+            "na #112 junto com todos os visemas.",
+            "Use auto_smooth (só sombra) ou refine num mesh sem chaves.",
+        )
+    dist = _mesh_dist(obj, factor)
+    before = _mesh_health(obj, dist, max_verts)
+    signature = _key_signature(me)
+    # Cada op de topologia só roda se a régua da ENTRADA acha o defeito dele. Recontar entre
+    # ops custaria ~0,45 s por chamada e não mudaria a decisão; sem o gate o
+    # dissolve_degenerate come uma face a cada chamada mesmo na malha limpa (medido em
+    # nogate_proof.log: 51860→51859→51858 na malha que o próprio default acabou de limpar)
+    # e o agente entraria em laço chamando refine_mesh num mesh que já está pronto.
+    gates = {
+        "merge_doubles": before["duplicates"],
+        "dissolve_degenerate": before["degenerate_faces"],
+        "delete_loose": before["loose_verts"] or before["free_edges"],
+        "drop_islands": before["doomed_island_verts"],
+    }
+    applied = []
+    for op in ops:
+        if not gates.get(op, True):
+            applied.append("%s: nada a fazer" % op)
+            continue
+        note = ""
+        if op == "merge_doubles":
+            _edit_apply(obj, lambda: bpy.ops.mesh.remove_doubles(threshold=dist), True)
+        elif op == "dissolve_degenerate":
+            _edit_apply(obj, lambda: bpy.ops.mesh.dissolve_degenerate(threshold=dist), True)
+        elif op == "delete_loose":
+            _edit_apply(
+                obj,
+                lambda: bpy.ops.mesh.delete_loose(use_verts=True, use_edges=True, use_faces=False),
+                True,
+            )
+        elif op == "drop_islands":
+            # Recondena a cada chamada de op: remove_doubles mexe nos índices de vértice, e
+            # uma lista pega antes do merge apontaria para outros vértices.
+            indices = _island_indices(obj, max_verts)
+            if not indices:
+                applied.append("drop_islands: nenhuma ilha pequena")
+                continue
+
+            def drop(indices=indices):
+                bm = bmesh.from_edit_mesh(me)
+                bm.verts.ensure_lookup_table()
+                for index in indices:
+                    bm.verts[index].select = True
+                bmesh.update_edit_mesh(me)
+                bpy.ops.mesh.delete(type="VERT")
+                bm.free()
+
+            _edit_apply(obj, drop, False)
+            note = ": %d vértices" % len(indices)
+        elif op == "recalc_normals":
+            _edit_apply(obj, lambda: bpy.ops.mesh.normals_make_consistent(inside=False), True)
+        elif op == "tris_to_quads":
+            tri_before = _tri_count(me)
+            _edit_apply(
+                obj,
+                lambda: bpy.ops.mesh.tris_convert_to_quads(
+                    face_threshold=math.radians(quad_angle),
+                    shape_threshold=math.radians(quad_angle),
+                ),
+                True,
+            )
+            tri_after = _tri_count(me)
+            # O operador responde {'FINISHED'} também quando não junta nada (tri2quad.log),
+            # então o que vai no resultado é a contagem, não a expectativa.
+            note = (": %d triângulos intactos a %.0f°" % (tri_after, quad_angle)
+                    if tri_after == tri_before
+                    else ": %d → %d triângulos" % (tri_before, tri_after))
+        elif op == "fill_holes":
+            _edit_apply(obj, lambda: bpy.ops.mesh.fill_holes(sides=sides), True)
+        elif op == "auto_smooth":
+            _edit_apply(
+                obj,
+                lambda: bpy.ops.mesh.set_sharpness_by_angle(
+                    angle=math.radians(smooth_angle), extend=False
+                ),
+                True,
+            )
+        elif op == "smooth":
+            _edit_apply(
+                obj,
+                lambda: bpy.ops.mesh.vertices_smooth_laplacian(
+                    repeat=2, lambda_factor=0.5, preserve_volume=True
+                ),
+                True,
+            )
+        applied.append(op + note)
+    after = _mesh_health(obj, dist, max_verts)
+    drift = _key_signature(me)
+    worst_pct = 0.0
+    worst_mm = 0.0
+    lost = []
+    for key_name, value in signature.items():
+        now = drift.get(key_name)
+        if value is None or now is None:
+            lost.append(key_name)
+            continue
+        if value[0] > 1e-6:
+            worst_pct = max(worst_pct, abs(now[0] - value[0]) / value[0])
+        # o pico é a grandeza física: quantos milímetros um vértice do viseme saiu de lugar.
+        # Basis tem soma zero, então só o pico responde por ele.
+        worst_mm = max(worst_mm, abs(now[1] - value[1]) * 1000.0)
+    scene.bump()
+    counts = ("multi_edges", "free_edges", "degenerate_faces", "duplicates",
+              "loose_verts", "doomed_island_verts")
+    closed = [key for key in counts if after[key] < before[key]]
+    created = [key for key in counts if after[key] > before[key]]
+    notes = []
+    if closed:
+        notes.append("limpo " + ", ".join(closed))
+    if before["inside_out"] and not after["inside_out"]:
+        notes.append("normais viradas para fora")
+    # fill_holes fecha buraco sem limpar defeito nenhum: os vértices são os mesmos e a face
+    # nova não entra em nenhuma das seis contagens de `counts`. Medido na caixa furada
+    # (prod_tools.log): 4 bordas abertas → 0 e 5 → 6 faces, e o resumo dizia "nada mudou" —
+    # a mesma classe de silêncio que o tris_to_quads respondia {'FINISHED'} sem contar.
+    if after["open_edges"] < before["open_edges"]:
+        notes.append("bordas abertas %d→%d" % (before["open_edges"], after["open_edges"]))
+    if not notes:
+        if applied and all("nada a fazer" in entry for entry in applied):
+            notes.append("nada havia a fazer")
+        elif any(entry.startswith("auto_smooth") for entry in applied):
+            # auto_smooth escreve em aresta viva, não em malha: medido no rosto, 51940→51940
+            # vértices, 51860→51860 faces e 0,000 mm no pior vértice de viseme.
+            notes.append("arestas vivas por ângulo, malha intacta")
+        elif any(entry.split(":")[0] == "smooth" for entry in applied):
+            # smooth move posições e nenhuma contagem; dizer "nada mudou" seria negar o
+            # próprio efeito que pediram.
+            notes.append("posições suavizadas, contagem intacta")
+        else:
+            notes.append("nada mudou")
+    summary = (
+        f"{name} refinado ({', '.join(ops)}): {before['verts']}→{after['verts']} vértices, "
+        f"{before['faces']}→{after['faces']} faces, "
+        + ", ".join(notes)
+        + (
+            f"; visemas desviaram no máximo {worst_mm:.3f} mm"
+            if keys
+            else ""
+        )
+        + f". Restam: {' | '.join(_mesh_issues(after)) or 'malha limpa'}."
+    )
+    warnings = []
+    if keys:
+        warnings.append(
+            "shape keys preservados: %d chaves, pico de deslocamento %.3f mm "
+            "(soma das chaves variou %.2f%%)" % (keys, worst_mm, worst_pct * 100)
+        )
+    if lost:
+        warnings.append(
+            "%d shape keys perderam a correspondência com a malha: %s"
+            % (len(lost), ", ".join(lost))
+        )
+    if created:
+        warnings.append(
+            "os ops AUMENTARAM %s — refaça analyze_mesh antes de exportar"
+            % ", ".join("%s %d→%d" % (key, before[key], after[key]) for key in created)
+        )
+    if after["open_edges"] and not keys:
+        warnings.append(
+            "%d bordas abertas continuam — fill_holes fecharia, mas é escolha de forma"
+            % after["open_edges"]
+        )
+    return {
+        "summary": summary,
+        "data": {
+            "object": name,
+            "ops": list(ops),
+            "dist_mm": round(dist * 1000.0, 4),
+            "before": before,
+            "after": after,
+            "closed": closed,
+            "created": created,
+            "shape_keys": keys,
+            "key_peak_delta_mm": round(worst_mm, 4),
+            "key_sum_drift_pct": round(worst_pct * 100.0, 4),
+            "keys_lost": lost,
+            "applied": applied,
+        },
+        "changed": {"added": [], "modified": [obj.name], "removed": []},
+        "warnings": warnings,
+    }
+
+
+def _island_indices(obj, max_verts):
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.verts.ensure_lookup_table()
+    indices = _mesh_islands(bm, max_verts)[1]
+    bm.free()
+    return indices
+
+
 HANDLERS = {
     "scene_digest": tool_scene_digest,
     "add_primitive": tool_add_primitive,
@@ -7465,6 +8392,8 @@ HANDLERS = {
     "set_face_pose": tool_set_face_pose,
     "lip_sync_face": tool_lip_sync_face,
     "inspect_face": tool_inspect_face,
+    "analyze_mesh": tool_analyze_mesh,
+    "refine_mesh": tool_refine_mesh,
     "control_playback": tool_control_playback,
     "update_plan": tool_update_plan,
     "python_exec": tool_python_exec,
@@ -7491,6 +8420,7 @@ MUTATING = {
     "add_face",
     "set_face_pose",
     "lip_sync_face",
+    "refine_mesh",
     "add_camera",
     "add_light",
     "set_light",
@@ -8047,8 +8977,11 @@ SCHEMAS = [
                     "subdivision": {
                         "type": "integer",
                         "minimum": 0,
-                        "maximum": 2,
-                        "description": "Níveis de subdivisão aplicados ao corpo. Padrão: 1.",
+                        "maximum": BODY_MAX_SUBDIVISION,
+                        "description": (
+                            "Níveis de subdivisão aplicados ao corpo. Padrão: "
+                            f"{BODY_DEFAULT_SUBDIVISION}; use 3 em close-up do corpo."
+                        ),
                     },
                     "parent": {"type": ["string", "null"]},
                 },
@@ -8981,6 +9914,96 @@ SCHEMAS = [
                 "additionalProperties": False,
                 "required": ["object"],
                 "properties": {"object": {"type": "string"}},
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "analyze_mesh",
+            "description": "Régua de higiene de uma malha SN_*: vértices, faces, tris, ngons, bordas abertas, arestas soltas/não-manifold, faces degeneradas, vértices duplicados, ilhas (quantidade e tamanho), volume assinado, uv, shape keys e o veredito issues + redo. Read-only — não muda a cena. Use antes de declarar um personagem pronto e antes de exportar: o SN_Corpo_rosto medido saía do add_face com 17 vértices duplicados a 0,042 mm, uma ilha órfã de 8 vértices e 6 faces degeneradas abaixo da régua, e nada na cena dizia isso. Bordas abertas SÓ contam como defeito quando a malha não tem shape keys — num rosto com visemas as 189 arestas são a boca, não um buraco. O campo redo traz a lista de ops que refine_mesh aceita.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["object"],
+                "properties": {
+                    "object": {"type": "string"},
+                    "merge_factor": {
+                        "type": "number",
+                        "minimum": 0.000001,
+                        "maximum": 0.01,
+                        "description": "Fração da diagonal da caixa usada como distância de duplicado. Padrão 0,00008 (0,042 mm no busto de 0,52 m): tira os 17 duplicados do rosto sem criar aresta não-manifold. A 0,052 mm tirava 24 e criava 1 não-manifold (merge_sweep.log).",
+                    },
+                    "max_island_verts": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4096,
+                        "description": "Ilha com até este número de vértices (fora a maior) é órfã. Padrão 16: condena o respingo de 8 do rosto e preserva as cascas do corpo (1834, 1834, 802).",
+                    },
+                },
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "refine_mesh",
+            "description": "Limpa uma malha SN_* e devolve a régua antes/depois, com o pico de deslocamento dos shape keys. Default ops = merge_doubles + drop_islands + dissolve_degenerate, medido no SN_Corpo_rosto (prod_tools.log): 51965→51940 vértices, 51887→51860 faces, 189→183 bordas abertas, a ilha de 8 vértices fora, 0 duplicados e nenhuma não-manifold criada, 11 shape keys intactos com o pior vértice de viseme movido 0,020 mm. Idempotente: na segunda chamada cada op responde \"nada a fazer\". fill_holes e smooth são recusados (UNSUPPORTED) em malha com shape keys: o primeiro cola o lábio que _face_cut_mouth abre e mata o lip-sync, o segundo move a base e desloca o encaixe da gola junto com todos os visemas. Prefira isto a python_exec.",
+            "parameters": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["object"],
+                "properties": {
+                    "object": {"type": "string"},
+                    "ops": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "enum": [
+                                "merge_doubles",
+                                "dissolve_degenerate",
+                                "drop_islands",
+                                "delete_loose",
+                                "recalc_normals",
+                                "tris_to_quads",
+                                "fill_holes",
+                                "auto_smooth",
+                                "smooth",
+                            ]
+                        },
+                        "description": "Padrão [merge_doubles, drop_islands, dissolve_degenerate]. fill_holes e smooth só em malha sem shape keys. auto_smooth é sombra dura por ângulo: medido no rosto, 51940→51940 vértices e 0,000 mm de visema.",
+                    },
+                    "merge_factor": {
+                        "type": "number",
+                        "minimum": 0.000001,
+                        "maximum": 0.01,
+                        "description": "Igual ao de analyze_mesh; padrão 0,00008, com teto de 0,005 da diagonal.",
+                    },
+                    "max_island_verts": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 4096,
+                        "description": "Padrão 16. drop_islands só apaga ilhas menores que a maior, nunca a casca principal.",
+                    },
+                    "quad_angle_deg": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 89,
+                        "description": "Ângulo (de face e de forma) do tris_to_quads. Padrão 40 = o default que o próprio operador declara no 5.2. Medido em tri2quad.log: converte 32/32 triângulos coplanares de uma grade, 0 dos 64 triângulos do polo de uma esfera e 0 dos 136 do rosto do addon (a 89° ainda só 4) — a op serve na malha importada que veio triangulada, não na que o Meshloom gera. O resumo da op diz quantos triângulos sobraram.",
+                    },
+                    "smooth_angle_deg": {
+                        "type": "number",
+                        "minimum": 1,
+                        "maximum": 179,
+                        "description": "Ângulo de aresta viva para auto_smooth. Padrão 30.",
+                    },
+                    "max_hole_sides": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 32,
+                        "description": "fill_holes: lados máximos do buraco (0 = ilimitado). Padrão 8.",
+                    },
+                },
             },
         },
     },

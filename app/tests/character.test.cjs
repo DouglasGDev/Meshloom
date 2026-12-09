@@ -263,11 +263,8 @@ test('personagem com corpo, rig e ação não deixa lacuna', () => {
 
 test('prompt com add_body ensina gente e o socket do rosto', () => {
   const system = buildSystemPrompt({
-    digest: digestWith(),
-    plan: [],
     config: { model: 'teste' },
     tools: [...BASE_TOOLS, ...BODY_TOOLS, ...FACE_TOOLS, ...RIG_TOOLS],
-    request: 'Crie um personagem humano com rosto e cabelo.',
   })
   assert.match(system, /PERSONAGEM HUMANO/)
   assert.match(system, /- add_body: name, height_m/)
@@ -281,11 +278,8 @@ test('prompt com add_body ensina gente e o socket do rosto', () => {
 
 test('com add_hair o prompt ensina a casca no crânio e proíbe a esfera', () => {
   const system = buildSystemPrompt({
-    digest: digestWith(),
-    plan: [],
     config: { model: 'teste' },
     tools: [...BASE_TOOLS, ...BODY_TOOLS, ...FACE_TOOLS, ...RIG_TOOLS, ...HAIR_TOOLS],
-    request: 'Crie um personagem humano com rosto e cabelo.',
   })
   assert.match(system, /CABELO\n- Cabelo é add_hair, e só add_hair/)
   assert.match(system, /mede o crânio na malha do alvo/)
@@ -298,11 +292,8 @@ test('com add_hair o prompt ensina a casca no crânio e proíbe a esfera', () =>
 
 test('sem add_hair o prompt admite que falta a tool em vez de mandar esferar a cabeça', () => {
   const system = buildSystemPrompt({
-    digest: digestWith(),
-    plan: [],
     config: { model: 'teste' },
     tools: [...BASE_TOOLS, ...BODY_TOOLS, ...FACE_TOOLS],
-    request: 'Crie um personagem humano com cabelo.',
   })
   assert.doesNotMatch(system, /CABELO\n- Cabelo é add_hair/)
   assert.doesNotMatch(system, /- add_hair:/)
@@ -311,11 +302,8 @@ test('sem add_hair o prompt admite que falta a tool em vez de mandar esferar a c
 
 test('sem add_body o prompt não ensina o caminho de gente', () => {
   const system = buildSystemPrompt({
-    digest: digestWith(),
-    plan: [],
     config: { model: 'teste' },
     tools: [...BASE_TOOLS, ...FACE_TOOLS],
-    request: 'Crie um personagem humano.',
   })
   assert.doesNotMatch(system, /PERSONAGEM HUMANO/)
   assert.doesNotMatch(system, /- add_body:/)

@@ -5,7 +5,7 @@ const { frameCues, runLipSyncTool, rhubarbAvailable } = require('../electron/lip
 const { analyzeSpeech, pcm16Wav, RHUBARB_EXE } = require('../electron/rhubarb.cjs')
 const { TOOLS } = require('../electron/toolschemas.cjs')
 const { Agent, missingSteps, appToolKind } = require('../electron/agent.cjs')
-const { buildSystemPrompt } = require('../electron/prompt.cjs')
+const { buildStatePrompt, buildSystemPrompt } = require('../electron/prompt.cjs')
 
 const emptyTurn = { captures: 0, played: false, playbackActive: false }
 
@@ -384,11 +384,8 @@ test('prompt ensina o pipeline de rosto e fala quando as tools existem', () => {
   ]
   const digest = { data: { rev: 1, object_count: 0, objects: [], audio: [], fps: 24 } }
   const system = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools,
-    request: 'crie um rosto humano com animação de fala',
   })
   assert.match(system, /ROSTO HUMANO E FALA/)
   assert.match(system, /add_face/)
@@ -396,11 +393,8 @@ test('prompt ensina o pipeline de rosto e fala quando as tools existem', () => {
   assert.match(system, /Rhubarb/)
   assert.match(system, /- lip_sync: object, audio, frame_start, fps, action_name, blink, blink_every_s\./)
   const without = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools: ['scene_digest', 'keyframe_object'],
-    request: 'anime a bola',
   })
   assert.doesNotMatch(without, /ROSTO HUMANO E FALA/)
 })
@@ -654,6 +648,63 @@ test('o realce decide o quadro escuro, não a média do quadro', () => {
   )
 })
 
+// O turno ao vivo de 2026-11-05: add_camera {"location_m":[0,0,1,5],
+// "look_at":"SN_Face"} pousou a câmera dentro do crânio e o agente gastou três
+// passos dobrando a energy de uma luz que jamais alcançaria o avesso da malha
+// (realce 0,041 nos três). render_camera devolve dark_cause "camera" nesse caso
+// e o gap tem de mandar recuar a câmera — nunca iluminar.
+test('câmera dentro do assunto: o gap manda recuar o enquadramento, não iluminar', () => {
+  const available = ['scene_digest', 'add_camera', 'add_light', 'set_transform', 'render_camera']
+  const digest = { data: { objects: [], audio: [], actions: [] } }
+  const request = 'Renderize o rosto com a boca aberta.'
+  const selada = missingSteps({
+    request,
+    digest,
+    turn: {
+      ...emptyTurn,
+      renderedFrames: [9],
+      renderBrightness: 0.04,
+      renderHighlight: 0.041,
+      renderDark: true,
+      renderDarkCause: 'camera',
+      renderSubject: 'SN_Face',
+      renderLights: 1,
+    },
+    available,
+  })
+  assert.ok(
+    selada.some((item) => /ENQUADRAMENTO/.test(item) && /recue/.test(item)),
+    'o gap nomeia o enquadramento e o recuo'
+  )
+  assert.ok(
+    !selada.some((item) => /add_light/.test(item)),
+    'com a câmera dentro do assunto o gap não manda iluminar'
+  )
+  const semLuz = missingSteps({
+    request,
+    digest,
+    turn: {
+      ...emptyTurn,
+      renderedFrames: [9],
+      renderBrightness: 0.04,
+      renderHighlight: 0.041,
+      renderDark: true,
+      renderDarkCause: 'lights',
+      renderSubject: 'SN_Face',
+      renderLights: 0,
+    },
+    available,
+  })
+  assert.ok(
+    semLuz.some((item) => /iluminar e renderizar/.test(item)),
+    'o mesmo quadro escuro com a câmera de fora continua pedindo luz'
+  )
+  assert.ok(
+    !semLuz.some((item) => /ENQUADRAMENTO/.test(item)),
+    'sem dark_cause camera o gap não desvia o agente para o enquadramento'
+  )
+})
+
 test('sem suggested_frame o gate da boca aberta não inventa o frame 0', () => {
   const available = ['scene_digest', 'add_face', 'lip_sync_face', 'lip_sync', 'render_camera']
   const gaps = missingSteps({
@@ -684,11 +735,8 @@ test('a régua de nomes do app é a do addon e aceita acentos', () => {
   assert.equal(audio.parameters.properties.name.pattern, NAME_PATTERN)
   assert.doesNotMatch(JSON.stringify(TOOLS), /\[A-Za-z0-9_\]\{1,63\}/, 'sobrou regex ASCII nos schemas')
   const system = buildSystemPrompt({
-    digest: { data: { rev: 1, object_count: 0, objects: [], audio: [], fps: 24 } },
-    plan: [],
     config: { model: 'teste' },
     tools: ['scene_digest', 'add_audio'],
-    request: 'crie um rosto',
   })
   assert.match(system, /acentos do português são válidos/)
   assert.doesNotMatch(system, /A-Za-z0-9_\]\{1,63\}/)
@@ -713,41 +761,35 @@ test('prompt ensina a reagir a um render escuro', () => {
   const digest = { data: { rev: 1, object_count: 0, objects: [], audio: [], fps: 24 } }
   const tools = ['scene_digest', 'add_camera', 'add_light', 'configure_scene', 'render_camera']
   const system = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools,
-    request: 'renderize o produto',
   })
   assert.match(system, /realce — a média dos 10% pixels mais claros dentro da caixa do assunto/)
   assert.match(system, /lava o fundo, sobe o realce do quadro e deixa o assunto no escuro/)
   assert.match(system, /Não troque world_strength por luz/)
   assert.match(system, /add_light/)
   assert.match(system, /cena escura\/noite\/silhueta/)
-  const semLuz = buildSystemPrompt({
+  assert.match(system, /dark_cause "camera" é enquadramento/, 'o prompt não separa a causa do escuro')
+  assert.match(system, /avesso da malha/)
+  assert.match(system, /set_transform \{"object":"<câmera>","location_m":\[…\]\}/)
+  assert.match(system, /dark_cause "camera" é enquadramento/, 'o prompt não separa luz de enquadramento')
+  assert.match(system, /avesso da malha/)
+  assert.match(system, /set_transform \{"object":"<câmera>","location_m":\[…\]\}/)
+  assert.match(system, /inside_subject/)
+  const semLuz = buildStatePrompt({
     digest: { data: { ...digest.data, lights: 0 } },
-    plan: [],
     config: { model: 'teste' },
     tools,
-    request: 'renderize o produto',
   })
   assert.match(semLuz, /nenhuma luz: render_camera sai escuro/)
-  const iluminada = buildSystemPrompt({
+  const iluminada = buildStatePrompt({
     digest: { data: { ...digest.data, lights: 3 } },
-    plan: [],
     config: { model: 'teste' },
     tools,
-    request: 'renderize o produto',
   })
   assert.match(iluminada, /3 luz\(es\)/)
   assert.doesNotMatch(iluminada, /nenhuma luz/)
-  const addonSemContagem = buildSystemPrompt({
-    digest,
-    plan: [],
-    config: { model: 'teste' },
-    tools,
-    request: 'renderize o produto',
-  })
+  const addonSemContagem = buildStatePrompt({ digest, config: { model: 'teste' }, tools })
   assert.doesNotMatch(addonSemContagem, /nenhuma luz: render_camera/)
 })
 
@@ -755,11 +797,8 @@ test('prompt ensina o rig de 3 pontos quando add_light está disponível', () =>
   const digest = { data: { rev: 1, object_count: 0, objects: [], audio: [], fps: 24 } }
   const tools = ['scene_digest', 'add_camera', 'add_light', 'set_light', 'configure_scene', 'render_camera']
   const system = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools,
-    request: 'ilumine o personagem',
   })
   assert.match(system, /Luz em 3 pontos: crie SN_Key, SN_Fill e SN_Rim SEM location_m/)
   assert.match(system, /próximo slot do rig de três pontos/)
@@ -772,11 +811,8 @@ test('prompt ensina o rig de 3 pontos quando add_light está disponível', () =>
   assert.match(system, /para clarear um quadro escuro use set_light \{"object":"SN_Key","energy":600\}/)
   assert.match(system, /- set_light: object \(obrigatório\)/)
   const semSetLight = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools: ['scene_digest', 'add_camera', 'add_light', 'configure_scene', 'render_camera'],
-    request: 'ilumine o personagem',
   })
   assert.doesNotMatch(semSetLight, /use set_light/, 'addon velho não anuncia set_light: o conselho não pode aparecer')
   const light = TOOLS.find((tool) => tool.function.name === 'add_light').function
@@ -836,14 +872,13 @@ test('o estado vivo devolve a lâmpada de cada luz, não só o ponto', () => {
       fps: 24,
     },
   }
-  const system = buildSystemPrompt({
+  const state = buildStatePrompt({
     digest,
     plan: [],
     config: { model: 'teste' },
     tools: ['scene_digest', 'add_light', 'set_light', 'render_camera'],
-    request: 'clareie o quadro',
   })
-  const linha = (nome) => system.split('\n').find((item) => item.startsWith(`- ${nome} (`))
+  const linha = (nome) => state.split('\n').find((item) => item.startsWith(`- ${nome} (`))
   assert.match(linha('SN_Key'), /luz area: 900 W, cor #FFE0B2, mancha 1\.5 m/)
   assert.match(linha('SN_Sol'), /luz sun: 4 W\/m², cor #FFFFFF, abertura 2°/)
   assert.ok(!/luz /.test(linha('SN_Caixa')), linha('SN_Caixa'))
@@ -855,8 +890,6 @@ test('add_camera anuncia portrait_of e o prompt ensina o retrato sem rotação m
   assert.match(camera.description, /portrait_of/)
   const digest = { data: { rev: 1, object_count: 0, objects: [], audio: [], fps: 30 } }
   const system = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools: [
       'scene_digest',
@@ -870,12 +903,15 @@ test('add_camera anuncia portrait_of e o prompt ensina o retrato sem rotação m
       'set_frame',
       'render_camera',
     ],
-    request: 'crie um rosto humano que fala e renderize a boca aberta',
   })
   assert.match(system, /add_camera \{"portrait_of":"SN_Face","lens_mm":100\}/)
   assert.match(system, /suggested_frame/)
   assert.match(system, /set_frame \{"frame":N\}/)
   assert.match(system, /rotation_deg \[0,0,0\]/)
+  assert.match(camera.description, /inside_subject/)
+  const render = TOOLS.find((tool) => tool.function.name === 'render_camera').function
+  assert.match(render.description, /dark_cause/)
+  assert.match(render.description, /set_transform/)
 })
 
 test(

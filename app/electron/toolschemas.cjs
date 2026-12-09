@@ -1109,7 +1109,7 @@ const TOOLS = [
     function: {
       name: 'add_camera',
       description:
-        'Cria uma câmera SN_* na coleção Meshloom e a torna a câmera ativa da cena. Para rosto em primeiro plano use portrait_of com o SN_* do busto (ex. SN_Face): a câmera se posiciona e mira sozinha, lens_mm padrão 100 — não combine com location_m, look_at nem rotation_deg. Sem portrait_of: look_at aceita nome SN_* (mira o centro dele) ou ponto [x,y,z]; omitir mira no centro da coleção. lens_mm 8–300; type ortho usa ortho_scale_m. Use antes de render_camera.',
+        'Cria uma câmera SN_* na coleção Meshloom e a torna a câmera ativa da cena. Para rosto em primeiro plano use portrait_of com o SN_* do busto (ex. SN_Face): a câmera se posiciona e mira sozinha, lens_mm padrão 100 — não combine com location_m, look_at nem rotation_deg. Sem portrait_of: look_at aceita nome SN_* (mira o centro dele) ou ponto [x,y,z]; omitir mira no centro da coleção. Se location_m cair dentro da caixa do alvo, a câmera nasce mesmo assim (plano interno é legítimo) e o resumo avisa em inside_subject, trazendo o location_m de fora que fecha o assunto inteiro na lente — de dentro o render só vê o avesso da malha. lens_mm 8–300; type ortho usa ortho_scale_m. Use antes de render_camera.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1248,7 +1248,7 @@ const TOOLS = [
     function: {
       name: 'render_camera',
       description:
-        'Renderiza um quadro pela câmera ativa (ou pela câmera SN_* indicada), grava PNG em disco e devolve path + artifact para revisão visual. Mede o PNG: brilho médio do quadro e realce — a média dos 10% pixels mais claros dentro da caixa do assunto em cena (ou do quadro inteiro, se não há assunto). Realce abaixo de 0,45 é quadro escuro: o resumo traz o add_light pronto e você precisa iluminar e renderizar de novo. Fundo lavado por world_strength sobe o realce do quadro sem subir o do assunto. Respeita engine, mundo e samples de configure_scene. É mais lento que capture_viewport; use para o resultado final da cena.',
+        'Renderiza um quadro pela câmera ativa (ou pela câmera SN_* indicada), grava PNG em disco e devolve path + artifact para revisão visual. Mede o PNG: brilho médio do quadro e realce — a média dos 10% pixels mais claros dentro da caixa do assunto em cena (ou do quadro inteiro, se não há assunto). Realce abaixo de 0,45 é quadro escuro e o resumo diz a causa em dark_cause: "lights" traz o add_light ou o set_light prontos para aplicar e renderizar de novo; "camera" quer dizer que a câmera está dentro do assunto e vê só o avesso da malha, que nenhuma luz de fora alcança — o conserto aí é o set_transform de recuo que o resumo traz pronto, e subir energy não muda nada. Fundo lavado por world_strength sobe o realce do quadro sem subir o do assunto. Respeita engine, mundo e samples de configure_scene. É mais lento que capture_viewport; use para o resultado final da cena.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -1615,6 +1615,104 @@ const TOOLS = [
             minimum: 1,
             maximum: 10,
             description: 'Intervalo aproximado entre piscadas, em segundos. Padrão: 3.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'analyze_mesh',
+      description:
+        'Régua de higiene de uma malha SN_*: vértices, faces, tris, ngons, bordas abertas, arestas soltas/não-manifold, faces degeneradas, vértices duplicados, ilhas (quantidade e tamanho), volume assinado, uv, shape keys e o veredito issues + redo. Read-only — não muda a cena. Use antes de declarar um personagem pronto e antes de exportar: o SN_Corpo_rosto medido saía do add_face com 17 vértices duplicados a 0,042 mm, uma ilha órfã de 8 vértices e 6 faces degeneradas abaixo da régua, e nada na cena dizia isso. Bordas abertas SÓ contam como defeito quando a malha não tem shape keys — num rosto com visemas as 189 arestas são a boca, não um buraco. O campo redo traz a lista de ops que refine_mesh aceita.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object'],
+        properties: {
+          object: { type: 'string' },
+          merge_factor: {
+            type: 'number',
+            minimum: 0.000001,
+            maximum: 0.01,
+            description:
+              'Fração da diagonal da caixa usada como distância de duplicado. Padrão 0,00008 (0,042 mm no busto de 0,52 m): tira os 17 duplicados do rosto sem criar aresta não-manifold. A 0,052 mm tirava 24 e criava 1 não-manifold.',
+          },
+          max_island_verts: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 4096,
+            description:
+              'Ilha com até este número de vértices (fora a maior) é órfã. Padrão 16: condena o respingo de 8 do rosto e preserva as cascas do corpo (1834, 1834, 802).',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'refine_mesh',
+      description:
+        'Limpa uma malha SN_* e devolve a régua antes/depois, com o pico de deslocamento dos shape keys. Default ops = merge_doubles + drop_islands + dissolve_degenerate, medido no SN_Corpo_rosto: 51965→51940 vértices, 51887→51860 faces, 189→183 bordas abertas, a ilha de 8 vértices fora, 0 duplicados e nenhuma não-manifold criada, 11 shape keys intactos com o pior vértice de viseme movido 0,020 mm. Idempotente: na segunda chamada cada op responde "nada a fazer". fill_holes e smooth são recusados (UNSUPPORTED) em malha com shape keys: o primeiro cola o lábio que o corte da boca abre e mata o lip-sync, o segundo move a base e desloca o encaixe da gola junto com todos os visemas. Prefira isto a python_exec.',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['object'],
+        properties: {
+          object: { type: 'string' },
+          ops: {
+            type: 'array',
+            minItems: 1,
+            items: {
+              enum: [
+                'merge_doubles',
+                'dissolve_degenerate',
+                'drop_islands',
+                'delete_loose',
+                'recalc_normals',
+                'tris_to_quads',
+                'fill_holes',
+                'auto_smooth',
+                'smooth',
+              ],
+            },
+            description:
+              'Padrão [merge_doubles, drop_islands, dissolve_degenerate]. fill_holes e smooth só em malha sem shape keys. auto_smooth é sombra dura por ângulo: medido no rosto, 51940→51940 vértices e 0,000 mm de visema.',
+          },
+          merge_factor: {
+            type: 'number',
+            minimum: 0.000001,
+            maximum: 0.01,
+            description:
+              'Igual ao de analyze_mesh; padrão 0,00008, com teto de 0,005 da diagonal.',
+          },
+          max_island_verts: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 4096,
+            description:
+              'Padrão 16. drop_islands só apaga ilhas menores que a maior, nunca a casca principal.',
+          },
+          quad_angle_deg: {
+            type: 'number',
+            minimum: 1,
+            maximum: 89,
+            description:
+              'Ângulo (de face e de forma) do tris_to_quads. Padrão 40 = o default que o próprio operador declara no Blender 5.2. Medido: converte 32/32 triângulos coplanares de uma grade, 0 dos 64 do polo de uma esfera e 0 dos 136 do rosto do addon (a 89° ainda só 4) — a op serve na malha importada que veio triangulada, não na que o Meshloom gera. O resumo da op diz quantos triângulos sobraram.',
+          },
+          smooth_angle_deg: {
+            type: 'number',
+            minimum: 1,
+            maximum: 179,
+            description: 'Ângulo de aresta viva para auto_smooth. Padrão 30.',
+          },
+          max_hole_sides: {
+            type: 'integer',
+            minimum: 0,
+            maximum: 32,
+            description: 'fill_holes: lados máximos do buraco (0 = ilimitado). Padrão 8.',
           },
         },
       },

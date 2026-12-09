@@ -1,3 +1,4 @@
+import atexit
 import json
 import math
 import os
@@ -16,6 +17,21 @@ os.environ["MESHLOOM_STATE_DIR"] = STATE_DIR
 from meshloom_addon import scene, server, tools  # noqa: E402
 
 failures = []
+finished = False
+
+
+def _crash_gate():
+    """Um teste que explode no meio imprimia só os PASS de antes e o Blender devolvia 0: a
+    suíte parecia verde com metade das verificações rodadas. Sem o RESULT do fim, é FAIL."""
+    if not finished:
+        print("RESULT FAIL ['abortou antes de fechar as verificações']")
+        # os._exit não flusha: sem isto o RESULT ficava no buffer e o log do crash não tinha
+        # veredito nenhum — só o código de saída 1.
+        sys.stdout.flush()
+        os._exit(1)
+
+
+atexit.register(_crash_gate)
 
 
 def check(label, condition, detail=""):
@@ -983,6 +999,108 @@ os.environ["MESHLOOM_MIRROR_FPS"] = "abc"
 check("espelho tolera valor inválido", server._mirror_fps() == 24.0)
 del os.environ["MESHLOOM_MIRROR_FPS"]
 
+# --- câmera selada dentro do assunto: o escuro é enquadramento, não luz
+# Medido no turno ao vivo de 2026-11-05: add_camera {"location_m":[0,0,1,5],
+# "look_at":"SN_Face"} pôs a câmera dentro do crânio (caixa y -0,132…0,132) e o
+# render saiu 0,04/0,041 com a energy dobrada três vezes seguidas. O hint tem de
+# dizer isso, e o número que ele devolve tem de ser colável como JSON.
+def frase_ok(texto):
+    return "  " not in texto and not any(
+        char in ".!?" and i + 1 < len(texto) and texto[i + 1].isalpha()
+        for i, char in enumerate(texto)
+    )
+
+
+def json_do_hint(texto, marcador):
+    try:
+        ponto = json.loads("[" + texto.split(marcador)[1].split("]")[0] + "]")
+    except Exception:
+        return None
+    return ponto if len(ponto) == 3 and all(isinstance(v, float) for v in ponto) else None
+
+
+selada = tools.tool_add_primitive(
+    {
+        "type": "cube",
+        "name": "SN_Caixa_Selada",
+        "dimensions_m": [0.5, 0.5, 0.5],
+        "location_m": [3.0, 0.0, 0.25],
+    }
+)
+dentro = tools.tool_add_camera(
+    {
+        "name": "SN_Cam_Dentro",
+        "location_m": [3.0, -0.1, 0.25],
+        "look_at": "SN_Caixa_Selada",
+        "lens_mm": 100,
+    }
+)
+check("câmera dentro da caixa não é recusada (POV continua possível)",
+      "SN_Cam_Dentro" in bpy.data.objects, sorted(o.name for o in bpy.data.objects if "Dentro" in o.name))
+check("add_camera avisa que a câmera está dentro do alvo",
+      dentro["data"]["inside_subject"] == "SN_Caixa_Selada", dentro["data"]["inside_subject"])
+check("aviso aponta o avesso da malha, não a luz",
+      "avesso" in dentro["summary"] and "energy" in dentro["summary"], dentro["summary"][-260:])
+pronto = json_do_hint(dentro["summary"], "location_m [")
+check("o location_m pronto do hint é JSON colável", pronto is not None,
+      dentro["summary"].split("location_m [")[1][:40])
+check("hint da câmera selada não cola sentença nem duplica espaço", frase_ok(dentro["summary"]),
+      dentro["summary"][-120:])
+ponto_livre = tools.tool_add_camera(
+    {"name": "SN_Cam_Ponto", "location_m": [3.0, -0.1, 0.25], "look_at": [3.0, 0.0, 0.25],
+     "activate": False}
+)
+check("look_at num ponto não dispara o aviso (sem malha apontada)",
+      ponto_livre["data"]["inside_subject"] is None, ponto_livre["data"]["inside_subject"])
+
+for obj in [o for o in bpy.data.objects if o.type == "LIGHT"]:
+    obj.hide_render = True
+tools.tool_configure_scene({"world_strength": 0.0})
+dentro_render = tools.tool_render_camera(
+    {"camera": "SN_Cam_Dentro", "width_px": 128, "height_px": 72, "samples": 1}
+)
+check("o assunto do quadro é a caixa que engoliu a câmera",
+      dentro_render["data"]["subject"] == "SN_Caixa_Selada", dentro_render["data"]["subject"])
+check("render escuro com câmera dentro aponta a câmera, não a luz",
+      dentro_render["data"]["dark"] is True
+      and dentro_render["data"]["dark_cause"] == "camera",
+      (dentro_render["data"]["dark"], dentro_render["data"]["dark_cause"]))
+check("o veredito diz que o motivo não é a luz",
+      "não é a luz" in dentro_render["summary"], dentro_render["summary"][-300:])
+check("com a câmera selada o resumo não manda mexer em luz",
+      "set_light" not in dentro_render["summary"]
+      and "add_light" not in dentro_render["summary"], dentro_render["summary"][-300:])
+recuo = json_do_hint(dentro_render["summary"], '"location_m":[')
+check("o set_transform pronto do render é JSON colável", recuo is not None,
+      dentro_render["summary"].split('"location_m":[')[1][:40])
+check("veredito da câmera selada não cola sentença nem duplica espaço",
+      frase_ok(dentro_render["summary"]), dentro_render["summary"][-120:])
+tools.tool_set_transform({"object": "SN_Cam_Dentro", "location_m": recuo})
+de_fora = tools.tool_render_camera(
+    {"camera": "SN_Cam_Dentro", "width_px": 128, "height_px": 72, "samples": 1}
+)
+check("a posição sugerida tira a câmera de dentro",
+      de_fora["data"]["dark_cause"] != "camera",
+      (de_fora["data"]["dark_cause"], de_fora["data"]["subject"]))
+check("sem luz nenhuma o escuro volta a mandar criar a luz",
+      de_fora["data"]["dark_cause"] == "lights"
+      and "add_light" in de_fora["summary"]
+      and "set_light" not in de_fora["summary"],
+      (de_fora["data"]["lights"], de_fora["summary"][-260:]))
+tools.tool_add_light(
+    {"name": "SN_Luz_Fracal", "type": "point", "location_m": [10.0, 10.0, 10.0],
+     "energy": 0.001}
+)
+fracal = tools.tool_render_camera(
+    {"camera": "SN_Cam_Dentro", "width_px": 128, "height_px": 72, "samples": 1}
+)
+check("com luz insuficiente na cena o escuro aponta a luz que já existe",
+      fracal["data"]["dark_cause"] == "lights"
+      and "set_light" in fracal["summary"]
+      and "add_light" not in fracal["summary"],
+      (fracal["data"]["lights"], fracal["data"]["dark"], fracal["summary"][-260:]))
+
+finished = True
 print("RESULT", "PASS" if not failures else "FAIL", failures)
 if failures:
     raise SystemExit(1)

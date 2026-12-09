@@ -253,22 +253,25 @@ Digest compacto (alvo: 500–1.500 tokens para uma cena de cadeira):
 - O world model guarda o índice completo; o digest é uma view. Ao receber um `scene.diff` com rev fora de ordem, o runtime descarta o cache e pede digest.
 - Edições do usuário chegam como `origin:"external"` e são injetadas como uma nota de sistema no próximo turno: "o usuário moveu SN_Seat; confira antes de continuar". O agente é obrigado a reler o estado, não a sobrescrever.
 
-Layout de prompt (ordem importa para cache):
+O layout implementado — medido no #77, com o `qwen3-vl:4b-instruct` sobre os 44 schemas daquele build (são 46 hoje: `analyze_mesh` e `refine_mesh` entraram depois e os tokens extras que eles custam ainda não foram re-mediados):
 
 ```
 [CACHE ESTÁVEL]
-  system prompt
-  schemas das tools do estágio
-  padrões de modelagem (apêndice)
-[CACHE SEMI-ESTÁVEL]
-  brief da sessão + análise da referência + plano
-[DINÂMICO]
-  digest/diffs + últimos 3 resultados de tool + mensagem do usuário + 1–2 imagens
+  schemas das tools do estágio (44 na medição, 46 hoje)
+  system prompt estático: regras + catálogo + configuração (40 633 caracteres)
+  — os dois juntos saem de 25 908 a 28 252 tokens, lidos em prompt_eval_count nas corridas
+[APPEND-ONLY]
+  histórico do turno, com a compactação escrevendo só no fim
+[DINÂMICO — última mensagem]
+  bloco ESTADO ATUAL DO BLENDER: motor 3D, materiais, armaduras, elenco de vozes, plano, objetos e
+  a linha CENA (rev, contagens, frame, física, câmera, luz, render, mundo, áudio) por último
 ```
 
-Nada volátil (timestamp, seq, "tempo decorrido") entra no prefixo. Em Anthropic, `cache_control` no fim do bloco estável e no fim do semi-estável; em OpenAI, prefixo idêntico; em Gemini, cache explícito quando disponível; em llama.cpp, o mesmo prefixo para reutilizar o prompt cache.
+O estado vivo **não** entra no prefixo. Ele mora na última mensagem porque o cache do llama.cpp é o maior prefixo comum de tokens e o system é o token 0: um dígito trocado em `(rev N)` ali custa ~14 s de pré-preenchimento, contra ~0,34 s com o mesmo dígito trocando no fim. `buildSystemPrompt` só recebe `config`, `tools` e `visionOn` — nem o texto do pedido, nem o digest — e as seções que dependem de capability (avançadas, motor 3D, voz) entram exatamente na condição de anúncio da tool. O `buildStatePrompt` ordena o bloco do menos volátil ao mais volátil de propósito, porque dentro dele a mesma regra vale: um `add_primitive` só altera a contagem de objetos e a linha `CENA`, que são a última coisa viva do bloco.
 
-Orçamento típico: 3 k tokens de sistema+tools, 1 k de brief/plano, 4 k de dinâmico, 1,5 k de imagens. Executor com `max_tokens` 400–700 por passo.
+Nada volátil (timestamp, seq, "tempo decorrido") entra no prefixo. Em llama.cpp e OpenAI — os dois provedores que existem no código hoje ([`provider.cjs`](../app/electron/provider.cjs)) — a regra é a mesma: prefixo byte a byte idêntico. `cache_control` do Anthropic e `cachedContent` do Gemini são contrato-alvo, nenhum dos dois provedores está implementado.
+
+Orçamento alvo: 3 k tokens de sistema+tools, 1 k de brief/plano, 4 k de dinâmico, 1,5 k de imagens. Executor com `max_tokens` 400–700 por passo. O medido hoje é outro número, e ele só é pago uma vez por turno porque está no prefixo: com as 44 tools anunciadas daquele build o `prompt_eval_count` do turno vai de 25 908 a 28 252 tokens — 40 633 caracteres são só do `buildSystemPrompt` real —, e o bloco de estado vivo na última mensagem tem 1 110 caracteres. Diminuir o catálogo por estágio continua sendo a alavanca para a carga fria ([07-latency.md §3.4](07-latency.md)), mas o preço é de arranque e de RAM de KV, não de tempo por iteração.
 
 ## 8. Agent Runtime
 
@@ -337,7 +340,7 @@ const diff = await world.sync();
 
 ### 8.5 Cortes de turno que já existem
 
-Os três mecanismos abaixo estão em [`agent.cjs`](../app/electron/agent.cjs) e são de runtime — não dependem da boa vontade do modelo. Os dois últimos nasceram de turnos ao vivo que morriam no meio, queimando contexto sem mudar a cena.
+Os dois mecanismos abaixo estão em [`agent.cjs`](../app/electron/agent.cjs) e são de runtime — não dependem da boa vontade do modelo. Ambos nasceram de turnos ao vivo que morriam no meio, queimando contexto sem mudar a cena.
 
 **Orçamento de contexto, medido antes de chamar o provedor.** `estimateTokens` soma os caracteres do histórico (incluindo o JSON dos `toolCalls`), o JSON das schemas e 1 200 tokens por imagem, dividindo tudo por 3,2 caracteres por token (`CONTEXT_CHARS_PER_TOKEN`, `CONTEXT_IMAGE_TOKENS`). `contextBudget` é `num_ctx − 2 048` (`CONTEXT_OUTPUT_RESERVE`; os 2 048 são a reserva da **resposta**, que ocupa o mesmo vão), com piso de 1 024. Antes de cada iteração o `context.snapshot` publica `contextTokens`, `contextBudget` e, quando houve compactação, `contextCompacted` (`estimate`, `freed`, `shrunkResults`, `shrunkNarration`, `droppedNudges`, `summarized`).
 
@@ -346,9 +349,11 @@ Quando a estimativa passa do orçamento, `compactMessages` executa quatro passos
 1. `tool.result` antigos viram `{ok, sceneRev, summary≤180}` — ou `{ok, sceneRev, error:{code, message≤160}}` — preservando os 6 mais recentes (`CONTEXT_KEEP_TOOLS`); JSON que não parseia é cortado em 240 caracteres. `toolCallId` e `name` ficam intactos, porque a estrutura `assistant(tool_calls) → tool` precisa continuar de pé para o template aceitar.
 2. Narração `assistant` com mais de 200 caracteres é cortada em 200.
 3. Mensagens `user` de nudge são removidas — elas já cumpriram o papel.
-4. Ainda não cabendo, a cauda de 12 mensagens fica e o meio vira **uma** mensagem de usuário (`contextSummary: true`) com a contagem do que já foi chamado (`add_face (erro)×2`) e a frase "o estado real da cena está no digest desta mensagem e ele é a verdade; não repita um passo que o resumo já lista como feito".
+4. Ainda não cabendo, a cauda de 12 mensagens fica e o meio vira **uma** mensagem de usuário (`contextSummary: true`) com a contagem do que já foi chamado (`add_face (erro)×2`) e a frase "o estado real da cena está no digest desta mensagem e ele é a verdade; não repita um passo que o resumo já lista como feito". Se já havia uma nota naquele ponto, a nova **soma** o `covered` e o `tally` dela: recompactar sem isso faria o modelo esquecer os passos já executados e refazer o trabalho — e é o que a nota existe para evitar.
 
 O corte do passo 4 só acontece num índice aceito por `isSafeCutIndex`, que nunca separa um `assistant` com `tool_calls` das suas respostas — o template rejeita e o turno morreria na chamada seguinte. Tudo é feito **por cópia**: `this.history` fica intacto e o resumo do turno continua legível no log de eventos. No modo duro (`hard`, usado na segunda tentativa) os recentes caem para 2 e a cauda para 6.
+
+**Compactação grudenta (#108).** Compactar reescreve o meio do histórico, e o meio reescrito é justamente o prefixo do cache do llama.cpp: cada recompactação custava um re-pré-preenchimento do que já estava pago. `contextHistory(toolsKey)` devolve o prefixo já compactado da conversa atual, `stashContext(messages, toolsKey)` o guarda depois de cada `streamChat`, e a iteração seguinte parte dele em vez de recompor a partir do `this.history` cru — só o histórico novo é acrescentado. A chave é o `toolsKey`, porque trocar o conjunto de tools troca o byte 0 do prompt e o cache vai junto; aí o prefixo é refeito do zero, que é o custo correto.
 
 Se, mesmo compactado, o Ollama recusar (`isContextOverflow` reconhece "exceeds the available context size", "context length/window too long" e "maximum context length"), o turno **não** para: sai `agent.nudge` com `kind: context`, `contextRetries` sobe (até 2) e a mesma iteração é refeita já em modo duro, com o status "Compactando o contexto". Na terceira recusa o turno encerra com erro de escopo `llm` dizendo o teto real (`contextBudget`) e sugerindo `num_ctx` maior ou uma etapa menor.
 

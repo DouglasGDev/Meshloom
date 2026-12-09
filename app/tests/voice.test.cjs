@@ -17,7 +17,7 @@ const {
 const { v2Token, secMsGec, buildSsml, fetchEdgeVoices } = require('../electron/edge.cjs')
 const { TOOLS } = require('../electron/toolschemas.cjs')
 const { Agent, appToolKind, missingSteps } = require('../electron/agent.cjs')
-const { buildSystemPrompt } = require('../electron/prompt.cjs')
+const { buildStatePrompt, buildSystemPrompt } = require('../electron/prompt.cjs')
 
 function wavBuffer({ seconds = 0.25, sampleRate = 22050, channels = 1 } = {}) {
   const dataSize = Math.round(sampleRate * seconds) * 2 * channels
@@ -385,32 +385,35 @@ test('prompt ensina o elenco neural quando as tools de voz existem', () => {
     'keyframe_object',
   ]
   const digest = { data: { rev: 1, object_count: 0, objects: [], audio: [] } }
-  const system = buildSystemPrompt({
+  const state = buildStatePrompt({
     digest,
     plan: [],
     config: { model: 'teste' },
     tools,
-    request: 'dê voz ao personagem',
     voiceCast: {
       characters: {
         Sofia: { voice: 'pt-BR-FranciscaNeural', provider: 'edge', gender: 'female', pitch: 1, rate: 0 },
       },
     },
   })
+  assert.match(state, /ELENCO DE VOZES/)
+  assert.match(state, /- Sofia: pt-BR-FranciscaNeural \(edge, female, pitch 1\)/)
+  const system = buildSystemPrompt({
+    config: { model: 'teste' },
+    tools,
+  })
   assert.match(system, /VOZ NATURAL E ELENCO/)
   assert.match(system, /list_voices/)
   assert.match(system, /provider "auto" usa o Edge neural/)
-  assert.match(system, /ELENCO DE VOZES/)
-  assert.match(system, /- Sofia: pt-BR-FranciscaNeural \(edge, female, pitch 1\)/)
   const without = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools: ['scene_digest', 'keyframe_object'],
-    request: 'anime a bola',
   })
   assert.doesNotMatch(without, /VOZ NATURAL E ELENCO/)
-  assert.doesNotMatch(without, /ELENCO DE VOZES/)
+  assert.doesNotMatch(
+    buildStatePrompt({ digest, plan: [], config: { model: 'teste' }, tools: ['scene_digest', 'keyframe_object'] }),
+    /ELENCO DE VOZES/,
+  )
 })
 
 test(

@@ -1,3 +1,4 @@
+import atexit
 import os
 import sys
 
@@ -8,6 +9,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meshloom_addon import tools
 
 failures = []
+finished = False
+
+
+def _crash_gate():
+    """Um teste que explode no meio imprimia só os PASS de antes e o Blender devolvia 0: a
+    suíte parecia verde com metade das verificações rodadas. Sem o RESULT do fim, é FAIL."""
+    if not finished:
+        print("RESULT FAIL ['abortou antes de fechar as verificações']")
+        # os._exit não flusha: sem isto o RESULT ficava no buffer e o log do crash não tinha
+        # veredito nenhum — só o código de saída 1.
+        sys.stdout.flush()
+        os._exit(1)
+
+
+atexit.register(_crash_gate)
 
 
 def check(label, condition, detail=""):
@@ -81,6 +97,19 @@ check("gola do rosto pousa na linha dos ombros",
           - 0.824 * 1.75) < 0.02,
       round(landmarks["face_base_m"][2]
             + tools.BODY_FACE_FLARE_FRACTION * 0.37 * body["data"]["face_scale"], 4))
+# O vale que o gate do crânio usa como base da cabeça é o MÍNIMO da descida da silhueta, e a
+# descida tem de ser monotônica: com o passo proporcional (3,5% por banda = 3,78 mm nesta altura)
+# o pescoço afinado da produção afina só 1,3 mm por banda e o passeio parava na bochecha — o mesmo
+# corpo media base 0,125 m em vez de 0,108 m e a razão caía para 1,1992, "tubo, não calota"
+# (.probe/mesh-quality/skull_walk.log). Prender aqui a ALTURA do vale e a do crânio é o que barra
+# a regra voltar a apertar: as faixas têm 27 mm, então 1,559 e 1,586 são bandas diferentes.
+craneo = tools._measure_skull(obj)
+check("vale do pescoço medido no pescoço", abs(craneo["z_neck"] - 1.559) < 0.005,
+      round(craneo["z_neck"], 4))
+check("crânio mede a altura da calota", abs(craneo["rz"] - 0.096) < 0.005,
+      round(craneo["rz"], 4))
+check("o crânio é mais alto que largo", craneo["rz"] >= 0.8 * max(craneo["rx"], craneo["ry"]),
+      (round(craneo["rx"], 4), round(craneo["ry"], 4), round(craneo["rz"], 4)))
 check("punhos simétricos", abs(landmarks["wrist_L_m"][0] + landmarks["wrist_R_m"][0]) < 0.001,
       (landmarks["wrist_L_m"], landmarks["wrist_R_m"]))
 check("pés no chão", abs(min(v.co.z for v in obj.data.vertices)) < 0.002,
@@ -203,6 +232,7 @@ check(
     ),
 )
 
+finished = True
 print("RESULT", "FAIL" if failures else "PASS", failures)
 bpy.ops.wm.quit_blender()
 sys.exit(1 if failures else 0)

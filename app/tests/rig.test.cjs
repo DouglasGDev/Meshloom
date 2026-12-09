@@ -2,7 +2,7 @@ const test = require('node:test')
 const assert = require('node:assert')
 const { TOOLS } = require('../electron/toolschemas.cjs')
 const { missingSteps, unknownToolHint } = require('../electron/agent.cjs')
-const { buildSystemPrompt } = require('../electron/prompt.cjs')
+const { buildStatePrompt, buildSystemPrompt } = require('../electron/prompt.cjs')
 
 const byName = new Map(TOOLS.map((tool) => [tool.function.name, tool.function]))
 
@@ -93,23 +93,26 @@ test('prompt de personagem articulado mostra ossos, pose e armadura no digest', 
       },
     ],
   })
-  const system = buildSystemPrompt({
+  const state = buildStatePrompt({
     digest,
     plan: [],
     config: { model: 'teste' },
     tools: [...BASE_TOOLS, ...RIG_TOOLS],
-    request: 'anime o personagem com ossos',
+  })
+  assert.match(state, /ARMADURAS/)
+  assert.match(state, /SN_Personagem_Rig: 20 ossos/)
+  assert.match(state, /pose atual: thigh\.L 25\.0\/0\.0\/0\.0°/)
+  assert.match(state, /ação SN_Andar \[1–24\]/)
+  assert.match(state, /armadura SN_Personagem_Rig \(20 grupos\)/)
+  assert.doesNotMatch(state, /- SN_Personagem_Rig \(ARMATURE\)/)
+  const system = buildSystemPrompt({
+    config: { model: 'teste' },
+    tools: [...BASE_TOOLS, ...RIG_TOOLS],
   })
   assert.match(system, /PERSONAGEM ARTICULADO \(OSSOS\)/)
   assert.match(system, /add_armature/)
   assert.match(system, /bind_armature/)
   assert.match(system, /pose_bone/)
-  assert.match(system, /ARMADURAS/)
-  assert.match(system, /SN_Personagem_Rig: 20 ossos/)
-  assert.match(system, /pose atual: thigh\.L 25\.0\/0\.0\/0\.0°/)
-  assert.match(system, /ação SN_Andar \[1–24\]/)
-  assert.match(system, /armadura SN_Personagem_Rig \(20 grupos\)/)
-  assert.doesNotMatch(system, /- SN_Personagem_Rig \(ARMATURE\)/)
   assert.match(system, /- add_armature: type/)
   assert.match(system, /- bind_armature: armature/)
   assert.match(system, /- pose_bone: armature/)
@@ -117,11 +120,8 @@ test('prompt de personagem articulado mostra ossos, pose e armadura no digest', 
 
 test('sem as tools de rig o prompt não ensina ossos', () => {
   const system = buildSystemPrompt({
-    digest: digestWith(),
-    plan: [],
     config: { model: 'teste' },
     tools: BASE_TOOLS,
-    request: 'anime a bola',
   })
   assert.doesNotMatch(system, /PERSONAGEM ARTICULADO/)
   assert.doesNotMatch(system, /- add_armature:/)

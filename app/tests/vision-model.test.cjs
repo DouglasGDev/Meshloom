@@ -260,18 +260,18 @@ test('sem Blender conectado o aquecimento ainda carrega o modelo do loop', async
 })
 
 test('prompt admite a verdade quando a visão está desligada', () => {
-  const base = { digest: digestFixture(), plan: [], config: {}, tools: [], request: 'x' }
+  // O prompt estático não recebe mais nem o texto do pedido nem a contagem de
+  // anexos: qualquer um dos dois mudaria o prefixo entre turnos (#77).
+  const base = { config: {}, tools: [] }
   const off = buildSystemPrompt({ ...base, visionOn: false })
   assert.match(off, /você NÃO recebe a imagem/)
   assert.doesNotMatch(off, /capture_viewport é seu olho/)
   assert.doesNotMatch(off, /A captura vem com uma "Revisão visual automática"/)
   assert.match(off, /Sem revisão visual nesta configuração/)
+  assert.match(off, /você recebe só o brief em texto/)
+  assert.doesNotMatch(off, /Use a imagem e o brief/)
 
-  const offRef = buildSystemPrompt({ ...base, visionOn: false, references: 2 })
-  assert.match(offRef, /você recebe só o brief em texto/)
-  assert.doesNotMatch(offRef, /Use a imagem e o brief/)
-
-  const on = buildSystemPrompt({ ...base, visionOn: true, references: 1 })
+  const on = buildSystemPrompt({ ...base, visionOn: true })
   assert.match(on, /Use a imagem e o brief para modelar/)
   assert.match(on, /a revisão visual compara a captura com a referência/)
 })

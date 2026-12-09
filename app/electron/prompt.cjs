@@ -113,65 +113,64 @@ function formatVoiceCast(voiceCast) {
     .join('\n')
 }
 
-function buildSystemPrompt({
-  digest,
-  plan,
-  config,
-  tools,
-  request,
-  references = 0,
-  voiceCast = null,
-  visionOn = true,
-  mesh = null,
-}) {
-  const scene = digest && digest.data ? digest.data : null
-  const rev = scene ? scene.rev : '?'
-  const objects = scene ? scene.object_count : 0
-  const digits = scene && scene.objects ? scene.objects : []
-  const available = new Set(
-    tools && tools.length
-      ? tools
-      : [
-          'scene_digest',
-          'add_primitive',
-          'set_transform',
-          'delete_object',
-          'create_material',
-          'assign_material',
-          'uv_unwrap',
-          'group_objects',
-          'set_shading',
-          'capture_viewport',
-          'set_frame',
-          'keyframe_object',
-          'add_body',
-          'add_armature',
-          'bind_armature',
-          'pose_bone',
-          'add_rigid_body',
-          'bake_physics',
-          'add_modifier',
-          'control_playback',
-          'update_plan',
-          'find_texture',
-          'download_texture',
-          'web_search',
-          'web_fetch',
-          'find_model',
-          'download_model',
-          'import_model',
-          'add_audio',
-          'generate_voice',
-          'list_voices',
-          'add_face',
-          'add_hair',
-          'generate_mesh',
-          'set_face_pose',
-          'lip_sync_face',
-          'inspect_face',
-          'lip_sync',
-        ]
-  )
+// Catálogo assumido quando o addon ainda não anunciou as suas tools (app sem bridge).
+const FALLBACK_TOOLS = [
+  'scene_digest',
+  'add_primitive',
+  'set_transform',
+  'delete_object',
+  'create_material',
+  'assign_material',
+  'uv_unwrap',
+  'group_objects',
+  'set_shading',
+  'capture_viewport',
+  'set_frame',
+  'keyframe_object',
+  'add_body',
+  'add_armature',
+  'bind_armature',
+  'pose_bone',
+  'add_rigid_body',
+  'bake_physics',
+  'add_modifier',
+  'control_playback',
+  'update_plan',
+  'find_texture',
+  'download_texture',
+  'web_search',
+  'web_fetch',
+  'find_model',
+  'download_model',
+  'import_model',
+  'add_audio',
+  'generate_voice',
+  'list_voices',
+  'add_face',
+  'add_hair',
+  'generate_mesh',
+  'set_face_pose',
+  'lip_sync_face',
+  'inspect_face',
+  'analyze_mesh',
+  'refine_mesh',
+  'lip_sync',
+]
+
+function toolSet(tools) {
+  return new Set(tools && tools.length ? tools : FALLBACK_TOOLS)
+}
+
+function sceneOf(digest) {
+  return digest && digest.data ? digest.data : null
+}
+
+// Prefixo do cache de pré-preenchimento: regras, catálogo e configuração. Nada
+// aqui pode depender do estado da cena (ver buildStatePrompt) nem do texto do
+// pedido — um byte que mude entre turnos joga fora o cache da conversa inteira.
+// O que mudou de verdade entre as medições fica documentado em docs/07-latency.md.
+function buildSystemPrompt({ config, tools, visionOn = true }) {
+  const available = toolSet(tools)
   const hasAdvanced =
     available.has('keyframe_object') &&
     available.has('add_rigid_body') &&
@@ -189,6 +188,7 @@ function buildSystemPrompt({
   const hasHair = available.has('add_hair')
   const hasMesh = available.has('generate_mesh')
   const hasLipSync = available.has('lip_sync')
+  const hasMeshHygiene = available.has('analyze_mesh') && available.has('refine_mesh')
   const joinSection = available.has('group_objects')
     ? `FIXAR MODELOS
 - Modelo de várias peças (cadeira, mesa, carro, robô) termina FIXO num único objeto: depois de alinhar as peças, chame group_objects {"objects": ["SN_Perna1", "SN_Perna2", "SN_Assento", "SN_Encosto"], "mode": "join", "name": "SN_Cadeira"}.
@@ -225,22 +225,20 @@ function buildSystemPrompt({
   const internetSection = internetBits.length
     ? `INTERNET E REFERÊNCIAS\n${internetBits.join('\n')}`
     : ''
-  const referenceSection = references > 0
-    ? `REFERÊNCIA VISUAL
-- O usuário anexou ${references} imagem(ns) de referência nesta conversa; o brief automático dela está na mensagem do usuário. ${
+  const referenceSection = `REFERÊNCIA VISUAL
+- Se o usuário anexou imagem(ns) de referência neste turno, o brief automático dela veio na mensagem dele. ${
       visionOn
         ? 'Use a imagem e o brief para modelar, não para descrever.'
         : 'A visão está desligada para este modelo: você recebe só o brief em texto, nunca a imagem. Modele pelo brief e pelas medidas.'
     }
-- Reproduza as partes visíveis, as proporções, a profundidade (o que está na frente, atrás, dentro ou vazado), as cores e os materiais. Converta a imagem em medidas em metros coerentes e confirme no digest antes de encerrar.
+- Com referência, reproduza as partes visíveis, as proporções, a profundidade (o que está na frente, atrás, dentro ou vazado), as cores e os materiais. Converta a imagem em medidas em metros coerentes e confirme no digest antes de encerrar.
 - Material do mundo real na referência (madeira, tecido, metal, couro, vidro) pede find_texture/download_texture e create_material com a textura baixada; não invente textura.
 ${hasMesh ? '- Se o pedido quer o objeto da foto como malha, o primeiro passo é generate_mesh (a forma inteira de uma vez) e só depois ajuste posição, escala e material; não reconstrua a peça peça por peça.' : ''}
 ${hasRig ? '- Personagem ou objeto articulado com pedido de animação: add_armature type "humanoid" sobre a malha, bind_armature e pose_bone com keyframes.' : ''}
-- No fim, capture em "iso" ou renderize de um ângulo equivalente ao da referência;${
+- Com referência, capture em "iso" ou renderize de um ângulo equivalente ao dela;${
       visionOn ? ' a revisão visual compara a captura com a referência.' : ' o card mostra o resultado ao usuário e você confere pelo digest.'
     }
 - O que a imagem não mostra (costas, interior, escala exata) você decide com proporção plausível e registra a suposição em uma frase curta; não pergunte ao usuário.`
-    : ''
   const hasScene =
     available.has('add_camera') &&
     available.has('add_light') &&
@@ -269,7 +267,7 @@ ${hasRig ? '- Personagem ou objeto articulado com pedido de animação: add_arma
       '- render_camera renderiza pela câmera ativa (ou camera:"SN_*") e devolve a imagem para revisão visual; use no resultado final, quando o pedido pedir render/imagem, ou quando houver câmera e luz e você quiser conferir enquadramento. capture_viewport continua sendo o olho rápido.'
     )
     sceneBits.push(
-      '- render_camera mede o PNG: brilho médio do quadro e realce — a média dos 10% pixels mais claros dentro da caixa do assunto em cena. Realce baixo é quadro escuro e o médio não salva: um world_strength alto lava o fundo, sobe o realce do quadro e deixa o assunto no escuro. Se o resumo avisar, ele já traz o JSON de um add_light pronto (key area na distância da câmera, look_at no assunto): aplique-o e renderize de novo antes de encerrar. Não troque world_strength por luz. Só ignore o aviso se o pedido pedir cena escura/noite/silhueta.'
+      '- render_camera mede o PNG: brilho médio do quadro e realce — a média dos 10% pixels mais claros dentro da caixa do assunto em cena. Realce baixo é quadro escuro e o médio não salva: um world_strength alto lava o fundo, sobe o realce do quadro e deixa o assunto no escuro. O aviso diz de quem é a culpa e traz o JSON pronto: dark_cause "lights" é luz — aplique o add_light (key area na distância da câmera, look_at no assunto) ou o set_light do resumo e renderize de novo. dark_cause "camera" é enquadramento: a câmera está dentro do assunto e vê só o avesso da malha, face que a luz de fora não alcança, então energy maior não muda nada (medido no replay: 400 W e 5 000 W deixaram o quadro em 0,119) — recue com o set_transform {"object":"<câmera>","location_m":[…]} pronto do resumo, ou refaça o retrato com add_camera {"portrait_of":"<rosto>"} sem location_m, e renderize de novo. add_camera avisa disso já na criação, no campo inside_subject. Não troque world_strength por luz. Só ignore o aviso se o pedido pedir cena escura/noite/silhueta.'
     )
   }
   if (available.has('add_audio') && available.has('generate_voice')) {
@@ -307,19 +305,19 @@ ${hasRig ? '- Personagem ou objeto articulado com pedido de animação: add_arma
     : `MATERIAIS
 - O addon conectado não anunciou create_material/assign_material. Não afirme que aplicou material; se o pedido exigir material, diga em uma frase que é preciso reiniciar o Blender para carregar o addon atualizado.`
 
-  const wantsPhysics =
-    /f[íi]sica|corpo\s*r[íi]gido|rigid|gravidade|colis[ãa]o|derrub|queda|passive|simula[cç][ãa]o/i.test(
-      String(request || '')
-    )
-  const physicsSection = wantsPhysics
-    ? `- Física: chão ou apoio recebe add_rigid_body type PASSIVE shape BOX. O chão é SEMPRE PASSIVE: um piso ACTIVE despenca e não sustenta nada. Só as peças pequenas que devem voar ou tombar recebem ACTIVE, com mass, restitution e shape coerentes (SPHERE para bola, BOX para caixa, CONVEX_HULL para forma irregular). Informe type sempre; sem ele o addon infere pela massa (0 kg ou kinematic vira PASSIVE, massa positiva vira ACTIVE). Informe mass explicitamente: para uma queda de 2 m que desaba a torre, caixas de 5 kg e esfera de 30 kg. A simulação substitui a animação: não crie keyframes nesses objetos. Depois bake_physics com frame_end entre 24 e 72 e control_playback play para mostrar ao usuário.
+  // Sempre dentro do bloco de tools avançadas, mesmo sem pedido de física: uma
+  // cláusula por texto do usuário faria o prefixo inteiro mudar de turno para
+  // turno e o cache de pré-preenchimento não valeria nada (bench 2026-11-05:
+  // 1 byte no system = 14,1 s de re-prefill, contra 0,34 s do mesmo byte na
+  // última mensagem; docs/07-latency.md §3.2).
+  const physicsSection = `- Física: chão ou apoio recebe add_rigid_body type PASSIVE shape BOX. O chão é SEMPRE PASSIVE: um piso ACTIVE despenca e não sustenta nada. Só as peças pequenas que devem voar ou tombar recebem ACTIVE, com mass, restitution e shape coerentes (SPHERE para bola, BOX para caixa, CONVEX_HULL para forma irregular). Informe type sempre; sem ele o addon infere pela massa (0 kg ou kinematic vira PASSIVE, massa positiva vira ACTIVE). Informe mass explicitamente: para uma queda de 2 m que desaba a torre, caixas de 5 kg e esfera de 30 kg. A simulação substitui a animação: não crie keyframes nesses objetos. Depois bake_physics com frame_end entre 24 e 72 e control_playback play para mostrar ao usuário.
 - Fixe o modelo sólido ANTES da física com group_objects mode join (uma cadeira ou carro simula como um corpo só). Pilhas que devem desmontar continuam em caixas separadas; nunca una uma torre.
 - Monte pilhas e apoios com location_m e rest_on; não use parent em objetos que terão física. Não chame keyframe_object em corpo rígido ACTIVE: a simulação manda no transform. Se precisar de um objeto animado que empurra outros, use PASSIVE com kinematic=true e anime o transform dele.
 - Torre: a caixa 1 apoia no TOPO do piso: location_m z = topo do piso + altura/2. Com piso de 0,1 m e caixa de 0,4 m, use z 0,3 (nunca 0,2: afunda a caixa no piso); sem piso, z = altura/2. SEMPRE empilhe as caixas 2 e 3 com rest_on (caixa 2: rest_on:"SN_Caixa1", caixa 3: rest_on:"SN_Caixa2") em vez de calcular o z à mão; deixe as caixas 1 e 2 ALINHADAS no centro e desloque SÓ a caixa de cima 8 cm em x (caixa 3 com x 0,08) — o impacto no canto da caixa de cima derruba também a do meio; uma pilha perfeitamente alinhada só perde a caixa do topo, e desalinhar todas as camadas faz o impacto raspar e não derrubar. Nunca repita o mesmo z em caixas empilhadas. add_rigid_body desvincula o pai mantendo a posição no mundo.
 - Para DERRUBAR uma torre, não solte a esfera no centro exato: uma queda centrada só apoia a bola no topo. Desloque o centro da esfera 0,35 m em UM eixo (location_m [0.35, 0, 2], y=0) para o impacto bater no canto da caixa de cima. A esfera precisa ser bem mais pesada que as caixas: caixas de 5 kg com esfera de 30 kg desabam; massas parecidas só tiram a caixa do topo. Não use deslocamento diagonal: 0,5 em x e y passa raspando o canto e pode não derrubar.
 - Para corrigir massa ou atrito, repita add_rigid_body no MESMO objeto com os novos valores: ele atualiza o corpo existente sem apagar a peça. Nunca delete_object para trocar massa — isso derruba a torre que você já montou.
-- Depois do bake, o resultado traz moves (deslocamento de cada corpo no frame final) e impacts (aproximação entre a esfera e cada caixa; penetration_m positiva significa contato). Se uma caixa aparecer deslocada dezenas de metros, a pilha começou sobreposta (caixa embutida no piso ou na de baixo) e o solver a arremessou: eleve as caixas com set_transform (z = topo do piso + altura/2, + altura por nível), refaça bake_physics e confira de novo. Se impacts disser que a esfera NÃO tocou a torre, reposicione-a em [0.35, 0, 2] e refaça bake_physics antes de capturar; se menos de duas caixas saíram do lugar (menos de 0,3 m), ajuste massas 5/30, alinhe as caixas de baixo no centro e desloque só a de cima 8 cm em x, e refaça antes de capturar.`
-    : `- Este pedido é de modelagem/animação por keyframes: NÃO chame add_rigid_body nem bake_physics. Corpo rígido ACTIVE ignora as curvas e estraga a animação; o movimento vem do keyframe_object ou, num personagem ligado à armadura, do pose_bone. Fixe as peças estáticas com group_objects antes de encerrar; peças que se movem ficam separadas com mode "parent".`
+- Depois do bake, o resultado traz moves (deslocamento de cada corpo no frame final) e impacts (aproximação entre a esfera e cada caixa; penetration_m positiva significa contato). Se uma caixa aparecer deslocada dezenas de metros, a pilha começou sobreposta (caixa embutida no piso ou na de baixo) e o solver a arremessou: eleve as caixas com set_transform (z = topo do piso + altura/2, + altura por nível), refaça bake_physics e confira de novo. Se impacts disser que a esfera NÃO tocou a torre, reposicione-a em [0.35, 0, 2] e refaça bake_physics antes de capturar; se menos de duas caixas saíram do lugar (menos de 0,3 m), ajuste massas 5/30, alinhe as caixas de baixo no centro e desloque só a de cima 8 cm em x, e refaça antes de capturar.
+- SEM pedido de física no turno, o movimento vem do keyframe_object ou, num personagem ligado à armadura, do pose_bone: aí NÃO se chamam add_rigid_body nem bake_physics, porque corpo rígido ACTIVE ignora as curvas e estraga a animação. Fixe as peças estáticas com group_objects antes de encerrar; peças que se movem ficam separadas com mode "parent".`
 
   const advancedSection = hasAdvanced
     ? `ANIMAÇÃO, FÍSICA E MODIFICADORES
@@ -362,7 +360,7 @@ ${physicsSection}
 - Rosto humano com fala é um pipeline pronto: add_face cria o busto realista CC0 (51 mil vértices, olhos, pupilas, sobrancelhas, boca escura) com shape keys de visemes A–H, X e blink. Nunca monte cabeça com primitivas nem diga que não sabe animar fala.
 - add_face olha para -Y e mede 0,37 m de altura na escala 1, com a gola dos ombros em 20% dessa altura. Sobre um corpo, chame add_face {"target":"<nome do corpo>"} — ele mede o pescoço que o add_body head:false deixou e calcula base e escala; nunca chute location_m/scale para encaixar rosto em corpo, e use target "none" só quando o busto é solto mesmo. Para mostrar o rosto use add_camera {"portrait_of":"SN_Face","lens_mm":100}: a tool calcula a distância e mira a boca sozinha. Não envie location_m, look_at nem rotation_deg junto, e nunca "conserte" uma câmera torta com set_transform rotation_deg [0,0,0] — isso dá vista de topo e esconde a boca.
 - Fala completa: list_voices → generate_voice {"text":"<fala>","character":"<Nome>"} devolve o path → ${hasLipSync ? 'lip_sync {"object":"SN_Face","audio":"<path>","fps":<fps da cena>} analisa o áudio com Rhubarb, grava os visemes e devolve suggested_frame, o frame em que a boca abre mais' : 'lip_sync_face com cues de Rhubarb'} → add_audio {"path":"<mesmo path>"} põe a voz na cena. Use o path devolvido; nunca invente cues nem caminho de áudio.
-- Passe em lip_sync o fps da cena (ESTADO ATUAL: ${scene && scene.fps ? scene.fps + ' fps' : 'confira no digest'}); os tempos do Rhubarb viram frames por esse fps. Se configure_scene mudou o fps, use o novo valor.
+- Passe em lip_sync o fps da cena (o valor está na mensagem ESTADO ATUAL DO BLENDER); os tempos do Rhubarb viram frames por esse fps. Se configure_scene mudou o fps, use o novo valor.
 - Fala com mais de 600 caracteres se divide em falas menores: uma chamada de generate_voice por trecho, cada áudio sincronizado com frame_start = fim do trecho anterior + 1 e adicionado com add_audio no mesmo frame_start.
 - set_face_pose ajusta expressão e piscar: {"object":"SN_Face","visemes":{"D":0.8},"blink":0.2}; com frame grava chave. Use para boca isolada, olhar fechado ou um piscar curto com duas chaves.
 - lip_sync já grava piscadas automáticas durante a fala (a cada ~3 s, nunca no suggested_frame): blink=false desliga e blink_every_s muda o intervalo. Não grave piscadas manuais de set_face_pose por cima da mesma ação.
@@ -396,17 +394,6 @@ ${physicsSection}
 - Para trocar o estilo: delete_object no cabelo e add_hair de novo com os argumentos novos. OBJECT_EXISTS no nome do cabelo NÃO é sinal para apagar o rosto nem para chamar add_face: é só o cabelo que já existe.`
     : ''
 
-  const meshLive = !mesh
-    ? ''
-    : mesh.ready
-      ? `- Lendo o motor agora: ${mesh.device || 'GPU'} ligado, ${mesh.vram_free_mib} de ${mesh.vram_total_mib} MiB livres, octree até ${mesh.octree_max}, ${
-          mesh.bg_model ? 'recorte de fundo disponível' : 'sem recorte de fundo: peça remove_background apenas com fundo claro'
-        }.`
-      : mesh.online
-        ? `- Lendo o motor agora: ComfyUI em ${mesh.url} respondendo, mas sem o peso ${mesh.checkpoint_name} instalado${
-            mesh.missing_nodes.length ? ` e sem os nós ${mesh.missing_nodes.join(', ')}` : ''
-          }. generate_mesh vai devolver MESH_${mesh.missing_nodes.length ? 'BACKEND_UNSUPPORTED' : 'WEIGHTS_MISSING'}: avise o usuário em uma frase (o download está nos Ajustes) e entregue o pedido com primitivas.`
-        : `- Lendo o motor agora: nenhum ComfyUI respondendo (tentados ${mesh.tried.join(', ')}). Não prometa malha gerada da foto — diga em uma frase que é preciso abrir o ComfyUI Desktop e, se der para atender o pedido agora, monte com primitivas.`
   const meshSection = hasMesh
     ? `MOTOR 3D — FOTO → MALHA
 - generate_mesh é o único caminho que transforma a foto anexada numa malha de verdade: manda a imagem ao ComfyUI local (Hunyuan3D), baixa o .glb e importa como SN_*. Pedido vindo com foto e pedindo o modelo 3D daquele objeto se responde com generate_mesh — recriar a foto empilhando primitivas é exatamente o resultado que o usuário já cansou de ver.
@@ -414,43 +401,16 @@ ${physicsSection}
 - name é o SN_* final; omita image para usar a última foto anexada; size_m é o MAIOR lado em metros (pessoa 1,8, cadeira 0,9, caneca 0,12); quality "draft" para conferir a forma em segundos, "standard" por padrão, "high" quando pedirem detalhe; remove_background só com fundo ocupado.
 - É trabalho de GPU: segundos a minutos. Narre antes de chamar e um generate_mesh por objeto — nunca repita a chamada idêntica; corrija o campo que o hint citar.
 - O GLB entra unido, com os materiais do arquivo: sem group_objects, sem recriar peças, sem material novo sem pedido. Depois vem capture_viewport contra a referência, set_transform para posicionar e, se o pedido pedir textura real, uv_unwrap + find_texture + create_material.
-- Erro MESH_* se repassa como informação (abrir o ComfyUI Desktop, baixar o peso nos Ajustes, baixar a quality, importar o .glb já gerado pelo path), nunca como "não tenho como fazer".
-${meshLive}`
+- Erro MESH_* se repassa como informação (abrir o ComfyUI Desktop, baixar o peso nos Ajustes, baixar a quality, importar o .glb já gerado pelo path), nunca como "não tenho como fazer".`
     : ''
 
-  const frameInfo = scene
-    ? `frame ${scene.frame ?? 1} de ${(scene.frame_range || []).join('–') || '—'}, ${scene.fps ?? 30} fps`
-    : 'frame —'
-  const physicsInfo =
-    scene && scene.physics && scene.physics.bodies && scene.physics.bodies.length
-      ? `física: ${scene.physics.bodies.length} corpo(s), ${scene.physics.baked ? 'simulada' : 'não simulada'}`
-      : 'física: sem mundo'
-  const sceneInfo = scene
-    ? [
-        scene.camera
-          ? `câmera ativa ${scene.camera.name} (${
-              scene.camera.type === 'persp'
-                ? scene.camera.lens_mm + ' mm'
-                : 'ortho ' + scene.camera.ortho_scale_m + ' m'
-            })`
-          : 'sem câmera ativa',
-        Number.isFinite(scene.lights)
-          ? scene.lights
-            ? `${scene.lights} luz(es)`
-            : 'nenhuma luz: render_camera sai escuro'
-          : '',
-        scene.render
-          ? `render ${scene.render.engine} ${(scene.render.resolution || []).join('×')} ${
-              scene.render.samples ?? '?'
-            } samples`
-          : '',
-        scene.world && scene.world.color
-          ? `mundo ${scene.world.color} força ${scene.world.strength}`
-          : 'mundo sem background',
-        scene.audio && scene.audio.length ? `${scene.audio.length} áudio(s)` : 'sem áudio',
-      ]
-        .filter(Boolean)
-        .join(', ')
+  const meshQualitySection = hasMeshHygiene
+    ? `HIGIENE DA MALHA — analyze_mesh / refine_mesh
+- analyze_mesh {"object":"SN_..."} é a régua que lê o que o olho não vê: vértices duplicados, faces menores que a distância de merge, ilha órfã, arestas soltas e não-manifold, normais para dentro e UV. Read-only e custa 0,38 s no rosto de 52 mil vértices.
+- Rode no corpo e no rosto ANTES de dizer que o personagem está pronto. O rosto saía do add_face com 17 duplicados, uma ilha órfã de 8 vértices e 6 faces degeneradas no plano do lábio — era o respingo que depois aparecia no render.
+- O campo redo do analyze_mesh é uma chamada refine_mesh pronta: emita o JSON como ele veio. O default medido fecha os três defeitos (51965→51940 vértices, 51887→51860 faces, 189→183 bordas abertas) sem mover o pior vértice de viseme mais de 0,020 mm e sem criar aresta não-manifold; o analyze seguinte fecha limpo e repetir a chamada responde "nada a fazer" — não insista.
+- Nunca peça ops fill_holes nem smooth num rosto com shape keys: o UNSUPPORTED que devolvem é a boca colada pelo corte do lábio e o encaixe da gola perdido. auto_smooth é só sombra dura por ângulo (não move vértice) e é o único suavize permitido ali.
+- Malha que veio de foto→3D ou de catálogo chega quase sempre triangulada: refine_mesh {"ops":["tris_to_quads"]} converte os pares coplanares no ângulo do operador (padrão 40°) e o resumo diz quantos triângulos sobraram. Se ele disser que ficaram intactos, a malha não tinha pares coplanares — insistir com ângulo maior deforma, não melhora.`
     : ''
 
   return `Você é o modelador sênior do Meshloom, operando o Blender aberto do usuário ao vivo. O viewport é o palco; cada tool sua aparece na tela em milissegundos.
@@ -462,7 +422,7 @@ REGRA DE EXECUÇÃO
 - A mensagem final de um turno descreve apenas trabalho já confirmado por tool result ok nesta sessão. Se ainda falta qualquer passo, emita a tool call na mesma resposta: nunca termine com "vou…", "agora vou…" ou "em seguida…".
 - Se uma tool falhar, leia error.code e hint, corrija exatamente o campo citado e reemita uma vez. Não repita a mesma chamada idêntica.
 - Chame apenas tools do catálogo, pelo nome exato. Nomes inventados (ex.: add_mass_to_object, set_velocity, move_object, animate_bones) não existem: massa se ajusta com add_rigid_body, posição com set_transform, peças soltas se fixam com group_objects, ossos se animam com pose_bone, tocar animação com control_playback.
-- O ESTADO ATUAL DO BLENDER abaixo é a verdade. Se um nome não está na lista, ele não existe; não presuma que uma criação anterior ocorreu.
+- A mensagem ESTADO ATUAL DO BLENDER, que fecha cada rodada, é a verdade. Se um nome não está na lista, ele não existe; não presuma que uma criação anterior ocorreu.
 
 IDIOMA E VOZ
 - Fale português do Brasil, curto e concreto. Uma ou duas frases por mensagem, sem listas de marketing, sem emojis.
@@ -511,7 +471,7 @@ ${
     : '- Sem revisão visual nesta configuração: nada de "está perfeito" por suposição — o que sustenta o resultado é o digest.'
 }
 - add_primitive, set_transform e delete_object são suas mãos: criar, ajustar e desfazer. Não reemita set_transform com valores idênticos ao estado atual do digest.
-- scene_digest quando o contexto estiver vazio ou suspeito. O estado abaixo já vem do digest mais recente.
+- scene_digest quando o contexto estiver vazio ou suspeito. O bloco ESTADO ATUAL que fecha cada rodada já vem do digest mais recente.
 - python_exec está habilitado como acesso total ao bpy, mas é o último recurso: use as tools específicas para criar, mover, materiais, câmera, luz e áudio. Recorra a ele quando nenhuma tool cobrir a operação (compositor, sequencer, geometria procedural), com description e expected_changes preenchidos.
 - Se uma tool retornar INVALID_PARAM, corrija exatamente o campo citado no hint e repita uma única vez com valores permitidos.
 - O pedido pode ter várias peças e materiais. Não pare na primeira: complete o pedido inteiro, peça por peça.
@@ -549,6 +509,12 @@ ${hasFace ? `- add_face: name, target (o corpo sem cabeça em cujo pescoço enca
 - inspect_face: object.` : ''}
 ${hasLipSync ? '- lip_sync: object, audio, frame_start, fps, action_name, blink, blink_every_s. Devolve suggested_frame, o frame em que a boca abre mais, e blink_frames com as piscadas gravadas.' : ''}
 ${
+  hasMeshHygiene
+    ? `- analyze_mesh: object, merge_factor (0,000001–0,01, padrão 0,00008), max_island_verts (1–4096, padrão 16). Devolve a contagem de cada defeito, issues e redo.
+- refine_mesh: object, ops (merge_doubles, dissolve_degenerate, drop_islands, delete_loose, recalc_normals, tris_to_quads, fill_holes, auto_smooth, smooth), merge_factor, max_island_verts, quad_angle_deg (1–89, padrão 40), smooth_angle_deg (1–179, padrão 30), max_hole_sides (0–32, padrão 8). Devolve before/after, closed, created, applied, key_peak_delta_mm e keys_lost.`
+    : ''
+}
+${
   hasHair
     ? '- add_hair: target (obrigatório), name, length_m (0–1,6), coverage (0,35–1), volume (0–1), curl (0–1), strands (6–60), part ("center", "left", "right"), color. Devolve skull_m, landmarks_m (hair_top_m, hair_tip_m) e o material SN_Mat_Cabelo.'
     : ''
@@ -578,24 +544,102 @@ ${hairSection}
 
 ${meshSection}
 
+${meshQualitySection}
+
 ${voiceSection}
 
-ESTADO ATUAL DO BLENDER (rev ${rev}, ${objects} objetos, ${frameInfo}, ${physicsInfo}${sceneInfo ? ', ' + sceneInfo : ''}${config ? ', modelo ' + config.model : ''})
-${formatObjects(digits)}
+ESTADO VIVO
+- O bloco ESTADO ATUAL DO BLENDER chega como a última mensagem de cada rodada, logo antes de você responder. Dentro dele, na ordem: MOTOR 3D AGORA, MATERIAIS DISPONÍVEIS, ARMADURAS, ELENCO DE VOZES, PLANO, a lista OBJETOS e a linha CENA com rev, contagem de objetos, frame, física, câmera, luz, render, mundo e áudio. É dado do sistema, não um pedido novo: continue o trabalho em curso.
+- Este prompt de sistema não muda durante o turno. Se um número aqui contradisser o bloco ESTADO ATUAL, o bloco manda.`
+}
 
-ARMADURAS
-${formatArmatures(scene)}
-${hasVoice ? `
-ELENCO DE VOZES
-${formatVoiceCast(voiceCast)}` : ''}
+// O estado vivo do turno, sempre como a ÚLTIMA mensagem da chamada. O cache de
+// prefixo do llama.cpp é o maior prefixo comum de tokens, e o system prompt é o
+// token 0: um dígito trocado em "(rev N)" ali re-pré-preenche os ~26 mil tokens
+// estáticos. Medido 2026-11-05 com o system real e 44 schemas (.probe/ctx77/):
+// 14 092 ms de prefill só por trocar o dígito do rev ali, contra 339 ms com o
+// mesmo conteúdo trocado na última mensagem (docs/07-latency.md §3.2). Nada
+// vivo pode voltar para buildSystemPrompt.
+function buildStatePrompt({
+  digest,
+  plan,
+  config,
+  tools,
+  voiceCast = null,
+  mesh = null,
+} = {}) {
+  const scene = sceneOf(digest)
+  const rev = scene ? scene.rev : '?'
+  const objects = scene ? scene.object_count : 0
+  const digits = scene && scene.objects ? scene.objects : []
+  const available = toolSet(tools)
+  const hasVoice = available.has('add_audio') && available.has('generate_voice')
+  const hasMesh = available.has('generate_mesh')
 
-MATERIAIS DISPONÍVEIS
-${formatMaterials(scene)}
+  const frameInfo = scene
+    ? `frame ${scene.frame ?? 1} de ${(scene.frame_range || []).join('–') || '—'}, ${scene.fps ?? 30} fps`
+    : 'frame —'
+  const physicsInfo =
+    scene && scene.physics && scene.physics.bodies && scene.physics.bodies.length
+      ? `física: ${scene.physics.bodies.length} corpo(s), ${scene.physics.baked ? 'simulada' : 'não simulada'}`
+      : 'física: sem mundo'
+  const sceneInfo = scene
+    ? [
+        scene.camera
+          ? `câmera ativa ${scene.camera.name} (${
+              scene.camera.type === 'persp'
+                ? scene.camera.lens_mm + ' mm'
+                : 'ortho ' + scene.camera.ortho_scale_m + ' m'
+            })`
+          : 'sem câmera ativa',
+        Number.isFinite(scene.lights)
+          ? scene.lights
+            ? `${scene.lights} luz(es)`
+            : 'nenhuma luz: render_camera sai escuro'
+          : '',
+        scene.render
+          ? `render ${scene.render.engine} ${(scene.render.resolution || []).join('×')} ${
+              scene.render.samples ?? '?'
+            } samples`
+          : '',
+        scene.world && scene.world.color
+          ? `mundo ${scene.world.color} força ${scene.world.strength}`
+          : 'mundo sem background',
+        scene.audio && scene.audio.length ? `${scene.audio.length} áudio(s)` : 'sem áudio',
+      ]
+        .filter(Boolean)
+        .join(', ')
+    : ''
+  const meshLive = !mesh
+    ? ''
+    : mesh.ready
+      ? `- Lendo o motor agora: ${mesh.device || 'GPU'} ligado, ${mesh.vram_free_mib} de ${mesh.vram_total_mib} MiB livres, octree até ${mesh.octree_max}, ${
+          mesh.bg_model ? 'recorte de fundo disponível' : 'sem recorte de fundo: peça remove_background apenas com fundo claro'
+        }.`
+      : mesh.online
+        ? `- Lendo o motor agora: ComfyUI em ${mesh.url} respondendo, mas sem o peso ${mesh.checkpoint_name} instalado${
+            mesh.missing_nodes.length ? ` e sem os nós ${mesh.missing_nodes.join(', ')}` : ''
+          }. generate_mesh vai devolver MESH_${mesh.missing_nodes.length ? 'BACKEND_UNSUPPORTED' : 'WEIGHTS_MISSING'}: avise o usuário em uma frase (o download está nos Ajustes) e entregue o pedido com primitivas.`
+        : `- Lendo o motor agora: nenhum ComfyUI respondendo (tentados ${mesh.tried.join(', ')}). Não prometa malha gerada da foto — diga em uma frase que é preciso abrir o ComfyUI Desktop e, se der para atender o pedido agora, monte com primitivas.`
 
-PLANO
-${formatPlan(plan)}
-
-Responda agora ao usuário. Se for agir, emita a narração e as tool calls na mesma resposta.`
+  // Ordem instável→volátil de propósito: o cache de prefixo corta no primeiro
+  // byte diferente. Um add_primitive muda só a contagem de objetos e a linha
+  // CENA, então os blocos acima deles continuam no prefixo aproveitado.
+  return [
+    'ESTADO ATUAL DO BLENDER',
+    hasMesh && meshLive ? `MOTOR 3D AGORA\n${meshLive}` : '',
+    `MATERIAIS DISPONÍVEIS\n${formatMaterials(scene)}`,
+    `ARMADURAS\n${formatArmatures(scene)}`,
+    hasVoice ? `ELENCO DE VOZES\n${formatVoiceCast(voiceCast)}` : '',
+    `PLANO\n${formatPlan(plan)}`,
+    `OBJETOS\n${formatObjects(digits)}`,
+    `CENA (rev ${rev}, ${objects} objetos): ${frameInfo}, ${physicsInfo}${sceneInfo ? ', ' + sceneInfo : ''}${
+      config ? ', modelo ' + config.model : ''
+    }`,
+    'Responda agora ao usuário. Se for agir, emita a narração e as tool calls na mesma resposta.',
+  ]
+    .filter(Boolean)
+    .join('\n\n')
 }
 
 function buildObservation({ artifact, digest }) {
@@ -781,6 +825,7 @@ Se houver defeito GRAVE, comece com "DEFEITO:" e cite o nome real da peça e o e
 
 module.exports = {
   buildSystemPrompt,
+  buildStatePrompt,
   buildObservation,
   buildVisionReviewPrompt,
   buildReferenceBriefPrompt,

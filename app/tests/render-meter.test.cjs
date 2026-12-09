@@ -42,6 +42,35 @@ test('medidor marca escuro e diz quando a cena não tem luz', async () => {
   assert.equal(comLuz.text, 'realce 0,4 · escuro')
 })
 
+// O selo é a única coisa que o usuário lê no card. Num quadro escuro por câmera dentro
+// do assunto ele não pode continuar dizendo "sem luz" — foi o que o card mostrou no
+// turno de 2026-11-05 enquanto a energia era dobrada à toa.
+test('medidor diz que o escuro é da câmera, não da luz', async () => {
+  const { renderMeter } = await load()
+  const selada = renderMeter(
+    render({
+      highlight: 0.041,
+      dark: true,
+      dark_cause: 'camera',
+      lights: 1,
+      highlight_scope: 'subject',
+      subject: 'SN_Face',
+    })
+  )
+  assert.equal(selada.text, 'realce 0,041 · SN_Face · câmera dentro')
+  const deLuz = renderMeter(
+    render({
+      highlight: 0.231,
+      dark: true,
+      dark_cause: 'lights',
+      lights: 0,
+      highlight_scope: 'subject',
+      subject: 'SN_Face',
+    })
+  )
+  assert.equal(deLuz.text, 'realce 0,231 · SN_Face · sem luz')
+})
+
 test('medidor ignora o assunto quando o escopo é o quadro', async () => {
   const { renderMeter } = await load()
   const meter = renderMeter(

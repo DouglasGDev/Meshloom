@@ -87,7 +87,10 @@ test('compacta cabeças de turno e o modo duro tem piso menor que o suave', () =
   assert.match(suave.messages[1].content, /Resumo das \d+ mensagens anteriores/)
   assert.match(suave.messages[1].content, /add_primitive×\d+/)
   assert.match(suave.messages[1].content, /add_face \(erro\)($|[^×])/)
-  assert.match(suave.messages[1].content, /digest desta mensagem e ele é a verdade/)
+  assert.match(
+    suave.messages[1].content,
+    /bloco ESTADO ATUAL DO BLENDER da última mensagem desta conversa e ele é a verdade/
+  )
   assert.ok(suave.messages.length < messages.length)
   assert.ok(duro.messages.length < suave.messages.length)
 })
@@ -383,7 +386,12 @@ test('um 400 de contexto compacta e refaz a chamada em vez de matar o turno', as
   assert.equal(llm.length, 0, `o 400 não pode virar erro de turno: ${JSON.stringify(llm[0])}`)
   const starts = events.filter((event) => event.type === 'tool.start')
   assert.equal(starts.length, 11, `o trabalho continua depois do 400, vieram ${starts.length} passos`)
-  assert.match(requests[1].messages.at(-1).content, /foi compactado/)
+  assert.match(
+    requests[1].messages
+      .filter((message) => !String(message.content || '').startsWith('ESTADO ATUAL DO BLENDER'))
+      .at(-1).content,
+    /foi compactado/,
+  )
 })
 
 test('com num_ctx pequeno o prompt já sai compactado, com resumo no lugar da cauda', async () => {
@@ -401,4 +409,60 @@ test('com num_ctx pequeno o prompt já sai compactado, com resumo no lugar da ca
   )
   assert.equal(resumo.length, 1, `o resumo precisa entrar, veio ${resumo.length}`)
   assert.match(resumo[0].content, /add_face/)
+})
+
+test('o prefixo enviado não muda de byte entre rodadas: só a cauda cresce', async () => {
+  const { requests } = await runTranscriptTurn()
+  assert.ok(requests.length >= 4, `precisa de rodadas suficientes, vieram ${requests.length}`)
+  const semEstado = (request) =>
+    request.messages.filter((message) => !String(message.content || '').startsWith('ESTADO ATUAL DO BLENDER'))
+  for (let i = 1; i < requests.length; i += 1) {
+    const antes = semEstado(requests[i - 1])
+    const depois = semEstado(requests[i])
+    assert.ok(
+      depois.length >= antes.length,
+      `rodada ${i + 1}: o histórico encolheu sem compactação (${antes.length} → ${depois.length})`,
+    )
+    for (let k = 0; k < antes.length; k += 1) {
+      assert.equal(
+        JSON.stringify(depois[k]),
+        JSON.stringify(antes[k]),
+        `rodada ${i + 1}: a mensagem ${k} foi reescrita no meio do prompt, o que joga fora o cache de prefixo`,
+      )
+    }
+  }
+})
+
+test('recompactar soma o resumo anterior em vez de esquecer os passos já feitos', () => {
+  const note = (covered, tally) => ({
+    role: 'user',
+    contextSummary: true,
+    covered,
+    tally,
+    content: `Resumo das ${covered} mensagens anteriores deste turno: já foram chamadas ${Object.keys(tally).join(', ')}.`,
+  })
+  const tool = (name) => ({
+    role: 'tool',
+    name,
+    content: JSON.stringify({ ok: true, data: { objects: [], preview: 'x'.repeat(400) } }),
+  })
+  const messages = [
+    { role: 'system', content: 'sistema' },
+    note(9, { mcp__meshloom__add_primitive: 3, mcp__meshloom__add_face: 2 }),
+    tool('mcp__meshloom__add_body'),
+    tool('mcp__meshloom__add_face'),
+    ...Array.from({ length: 12 }, (_, i) => ({
+      role: 'assistant',
+      content: `passo ${i}`,
+      toolCalls: [{ id: `c${i}`, name: 'mcp__meshloom__set_transform', arguments: {} }],
+    })),
+    ...Array.from({ length: 12 }, (_, i) => tool(i % 2 ? 'mcp__meshloom__set_transform' : 'mcp__meshloom__capture_viewport')),
+  ]
+  const out = compactMessages({ messages, tools: [], budget: 400, hard: true }).messages
+  const resumos = out.filter((message) => message.contextSummary)
+  assert.equal(resumos.length, 1, `o resumo precisa continuar sendo um, vieram ${resumos.length}`)
+  assert.ok(resumos[0].covered > 9, `a contagem precisa somar o resumo antigo, ficou ${resumos[0].covered}`)
+  assert.equal(resumos[0].tally.mcp__meshloom__add_primitive, 3)
+  assert.ok(resumos[0].tally.mcp__meshloom__add_face >= 3)
+  assert.match(resumos[0].content, /add_primitive×3/)
 })

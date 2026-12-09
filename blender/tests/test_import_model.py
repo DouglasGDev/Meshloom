@@ -1,3 +1,4 @@
+import atexit
 import math
 import os
 import sys
@@ -11,6 +12,19 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meshloom_addon import tools
 
 failures = []
+finished = False
+
+
+def _crash_gate():
+    # Blender volta 0 mesmo quando o script aborta no meio: sem um veredito impresso,
+    # exit 0 não é prova. O mesmo gate que test_refine.py usa.
+    if not finished:
+        print("RESULT FAIL ['abortou antes de fechar as verificações']")
+        sys.stdout.flush()
+        os._exit(1)
+
+
+atexit.register(_crash_gate)
 
 
 def check(label, condition, detail=""):
@@ -207,5 +221,7 @@ print("objetos finais:", [obj.name for obj in bpy.data.objects])
 
 if failures:
     print("FALHAS:", failures)
+    print("RESULT", "FAIL", failures)
     sys.exit(1)
-print("OK import_model")
+finished = True
+print("RESULT", "PASS", failures)

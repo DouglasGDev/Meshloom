@@ -11,6 +11,7 @@ const { runLipSyncTool, rhubarbAvailable } = require('./lip.cjs')
 const { loadReferenceImages } = require('./references.cjs')
 const {
   buildSystemPrompt,
+  buildStatePrompt,
   buildVisionReviewPrompt,
   buildReferenceBriefPrompt,
 } = require('./prompt.cjs')
@@ -115,6 +116,11 @@ const TIMEOUTS = {
   set_face_pose: 15000,
   lip_sync_face: 30000,
   inspect_face: 10000,
+  // Medido em tool_perf.log: analyze_mesh 0,38 s no rosto de 52 mil vértices e 2,45 s numa
+  // malha importada de 500 mil tris; refine_mesh 1,10 s (default) e 6,11 s no pior caso. Os 30
+  // e 60 s dão margem para uma malha foto→3D maior que a do proxy sem estourar o turno.
+  analyze_mesh: 30000,
+  refine_mesh: 60000,
   lip_sync: 150000,
   add_rigid_body: 10000,
   bake_physics: 180000,
@@ -780,6 +786,40 @@ function missingSteps({ request, digest, turn, available = null }) {
   ) {
     gaps.push(`conferir o rosto falante com inspect_face {"object":"${animatedFace.name}"}`)
   }
+  // A porta de higiene só faz sentido nas malhas do personagem: é nelas que o add_face corta a
+  // boca e deixa o respingo medido em defect_where.log (17 duplicados, ilha de 8, 6 faces
+  // degeneradas). O gap pede primeiro a régua; depois é o redo que ELA devolve, não uma lista
+  // que eu invento aqui.
+  const hygieneAvailable = Boolean(
+    availableSet && availableSet.has('analyze_mesh') && availableSet.has('refine_mesh')
+  )
+  const audit = turn.meshAudit || {}
+  if (hygieneAvailable && (wantsPerson || wantsFace)) {
+    const worn = (data.objects || []).filter(
+      (obj) =>
+        obj.type === 'MESH' &&
+        (/^SN_Corpo/.test(String(obj.name)) ||
+          /^SN_Face/.test(String(obj.name)) ||
+          /^SN_Cabelo/.test(String(obj.name)) ||
+          (obj.materials || []).includes('SN_Mat_Pele'))
+    )
+    const unread = worn.filter((obj) => !audit[obj.name])
+    if (unread.length) {
+      gaps.push(
+        `ler a higiene de ${unread.map((obj) => obj.name).join(' e ')} com analyze_mesh antes de dar o personagem por pronto — vértice duplicado, face degenerada e ilha órfã não aparecem no render`
+      )
+    } else {
+      const dirty = worn.find((obj) => (audit[obj.name].redo || []).length)
+      if (dirty) {
+        gaps.push(
+          `refinar ${dirty.name} com refine_mesh ${JSON.stringify({
+            object: dirty.name,
+            ops: audit[dirty.name].redo,
+          })} — o redo que a própria régua devolve; depois analyze_mesh de novo para conferir`
+        )
+      }
+    }
+  }
   const suggestedFrame = measured(turn.faceSuggestedFrame)
   const renderFrames = (turn.renderedFrames || []).filter((frame) => Number.isFinite(frame))
   if (
@@ -792,7 +832,15 @@ function missingSteps({ request, digest, turn, available = null }) {
     )
   }
   const wantsDark = /escuro|escurid|sombri|noite|apagad|silhueta|dram[áa]tic/i.test(text)
-  if (!wantsDark && turn.renderDark === true) {
+  if (!wantsDark && turn.renderDark === true && turn.renderDarkCause === 'camera') {
+    gaps.push(
+      `refazer o ENQUADRAMENTO e renderizar de novo: o último render saiu escuro (realce` +
+        `${turn.renderSubject ? ` do assunto ${turn.renderSubject}` : ''} ` +
+        `${measured(turn.renderHighlight)}, brilho médio ${measured(turn.renderBrightness)}) ` +
+        'porque a câmera está dentro do assunto e vê o avesso da malha — luz não resolve; ' +
+        'recue a câmera com o location_m pronto do resumo de render_camera e renderize outra vez'
+    )
+  } else if (!wantsDark && turn.renderDark === true) {
     const lightCount = measured(turn.renderLights)
     gaps.push(
       `iluminar e renderizar de novo: o último render saiu escuro (realce` +
@@ -1295,6 +1343,12 @@ function syntheticNarration(call) {
       return `Sincronizando ${(args.cues || []).length} boca(s) em ${args.object || 'o rosto'}.`
     case 'inspect_face':
       return `Inspecionando o rosto ${args.object || ''}.`.trim()
+    case 'analyze_mesh':
+      return `Lendo a higiene de ${args.object || 'a malha'}.`
+    case 'refine_mesh':
+      return `Limpando ${args.object || 'a malha'}${
+        Array.isArray(args.ops) ? ` (${args.ops.join('/')})` : ''
+      }.`
     case 'lip_sync':
       return `Analisando a fala e sincronizando a boca de ${args.object || 'o rosto'}.`
     case 'add_rigid_body':
@@ -1469,7 +1523,20 @@ function compactMessages({ messages, tools, budget, hard = false }) {
       if (!isSafeCutIndex(out, cut)) continue
       const head = out.slice(1, cut)
       const tally = new Map()
+      let covered = 0
+      let fresh = 0
       for (const message of head) {
+        // Re-compactar não pode apagar o resumo anterior: a soma dele entra na
+        // nova nota. Sem isso, cada nova rodada de sumário esquecia o que já
+        // tinha sido feito e o agente repetia o passo.
+        if (message.contextSummary) {
+          covered += message.covered || 0
+          for (const [key, count] of Object.entries(message.tally || {})) {
+            tally.set(key, (tally.get(key) || 0) + count)
+          }
+          continue
+        }
+        fresh += 1
         if (message.role !== 'tool') continue
         let payload = null
         try {
@@ -1480,18 +1547,21 @@ function compactMessages({ messages, tools, budget, hard = false }) {
         const key = `${message.name || 'tool'}${payload && payload.ok === false ? ' (erro)' : ''}`
         tally.set(key, (tally.get(key) || 0) + 1)
       }
+      if (!tally.size) continue
       const done = [...tally].map(([key, count]) => (count > 1 ? `${key}×${count}` : key))
-      if (!done.length) continue
+      const total = covered + fresh
       const note = {
         role: 'user',
         contextSummary: true,
+        covered: total,
+        tally: Object.fromEntries(tally),
         content:
-          `Resumo das ${head.length} mensagens anteriores deste turno: já foram chamadas ` +
-          `${done.join(', ')}. O estado real da cena está no digest desta mensagem e ele ` +
-          'é a verdade; não repita um passo que o resumo já lista como feito.',
+          `Resumo das ${total} mensagens anteriores deste turno: já foram chamadas ` +
+          `${done.join(', ')}. O estado real da cena está no bloco ESTADO ATUAL DO ` +
+          'BLENDER da última mensagem desta conversa e ele é a verdade; não repita um passo que o resumo já lista como feito.',
       }
       out.splice(1, head.length, note)
-      stats.summarized = head.length
+      stats.summarized = total
       before = size()
       break
     }
@@ -1542,6 +1612,30 @@ function countsAsCreate(callName) {
   return OBJECT_CREATORS.has(callName)
 }
 
+// A régua de higiene vive num mapa por objeto: analyze_mesh grava {issues, redo} e
+// refine_mesh derruba a leitura do objeto que acabou de limpar. O `after` do refine traz
+// contagens brutas, não o redo que a régua calcula — reimplementar a regra no app seria
+// manter duas fontes da verdade — e deixar a leitura suja no lugar faria o gate cobrar de
+// novo o refine_mesh já executado, que é exatamente o laço de chamada idêntica do #87.
+// Com a entrada fora, o passo cobrado volta a ser o analyze_mesh que confere.
+function meshAuditTurn(audit, call, envelope) {
+  const args = (call && call.arguments) || {}
+  const target = typeof args.object === 'string' ? args.object : ''
+  if (!target || !envelope || !envelope.ok) return audit
+  if (call.name === 'refine_mesh') {
+    if (!audit[target]) return audit
+    return Object.fromEntries(Object.entries(audit).filter(([name]) => name !== target))
+  }
+  const data = envelope.data || {}
+  return {
+    ...audit,
+    [target]: {
+      issues: Array.isArray(data.issues) ? data.issues : [],
+      redo: Array.isArray(data.redo) ? data.redo : [],
+    },
+  }
+}
+
 function repeatedNarration(lastText, text) {
   const current = String(text || '').trim()
   if (!current) return false
@@ -1565,6 +1659,7 @@ class Agent {
     this.getConfig = getConfig
     this.session = session
     this.history = []
+    this.contextCache = null
     this.plan = []
     this.queued = []
     this.pendingImage = null
@@ -1646,11 +1741,13 @@ class Agent {
         return true
       })
       .slice(-40)
+    this.contextCache = null
   }
 
   reset(session) {
     this.session = session
     this.history = []
+    this.contextCache = null
     this.plan = []
     this.queued = []
     this.pendingImage = null
@@ -1775,27 +1872,23 @@ class Agent {
   }
 
   // Paga o load frio e o prefill do prompt de sistema antes do primeiro pedido.
-  // O pedido do usuário não entra no system prompt, então o prefixo aquecido aqui é
-  // exatamente o que a primeira iteração do loop vai reutilizar.
+  // O system prompt é fixo e o estado vivo virou a última mensagem da rodada,
+  // então o prefixo aquecido aqui é exatamente o prefixo que o loop reutiliza.
+  // Sem bridge não há catálogo filtrado: o prefixo seria de outro prompt, e aí
+  // se paga só o load do modelo.
   async warm() {
     const config = this.getConfig()
     if (config.provider !== 'ollama' || this.running) return { ok: false, skipped: 'ocupado' }
     const results = []
     const loopVision = await this.visionCapable(config.model, config)
-    const digest = this.bridge.connected ? await this.getDigest() : null
+    const connected = Boolean(this.bridge && this.bridge.connected)
     await this.warmMeshStatus(config)
     const tools = this.getTools()
-    const system = digest
+    const system = connected
       ? buildSystemPrompt({
-          digest,
-          plan: this.plan,
           config,
           tools: tools.map((tool) => tool.function.name),
-          request: '',
-          references: 0,
           visionOn: Boolean(config.vision) && loopVision !== false,
-          voiceCast: loadCast(),
-          mesh: this.meshStatus,
         })
       : ''
     this.status('loading-model', config.model)
@@ -1989,6 +2082,30 @@ class Agent {
     })
   }
 
+  // O histórico que vai para o modelo, não o this.history inteiro. A compactação
+  // é colada: o array compactado de uma rodada é o prefixo da próxima e só as
+  // mensagens novas se juntam a ele. Recompactar do zero a cada rodada reescrevia
+  // o meio da conversa (resultados encolhidos, narração truncada) e o cache de
+  // prefixo do Ollama corta no primeiro byte diferente: com o prompt real de
+  // ~26 mil tokens, reescrever o meio é o prefill inteiro de novo — 14,1 s
+  // medidos para uma mudança de 1 byte, contra 37 ms com o prefixo aproveitado
+  // (docs/07-latency.md §3.2).
+  contextHistory(toolsKey) {
+    const cache = this.contextCache
+    if (!cache || cache.toolsKey !== toolsKey || cache.historyLength > this.history.length) {
+      return this.history
+    }
+    return cache.messages.concat(this.history.slice(cache.historyLength))
+  }
+
+  stashContext(messages, toolsKey) {
+    this.contextCache = {
+      messages: messages.slice(1).filter((message) => !message.state),
+      historyLength: this.history.length,
+      toolsKey,
+    }
+  }
+
   getTools() {
     const advertised =
       this.bridge && this.bridge.info && Array.isArray(this.bridge.info.tools)
@@ -2093,6 +2210,9 @@ class Agent {
     let played = false
     let playbackActive = false
     let inspectedFace = false
+    // name -> {issues, redo} do último analyze_mesh ok do turno: uma variável responde
+    // "a régua rodou nesta malha?" e "o que ela achou?", que é o que o gate precisa.
+    let meshAudit = {}
     let faceLipSynced = false
     let faceSuggestedFrame = null
     let renderedFrames = []
@@ -2100,6 +2220,7 @@ class Agent {
     let renderHighlight = null
     let renderSubject = null
     let renderDark = null
+    let renderDarkCause = null
     let renderLights = null
     let gapNudges = 0
     let gapNudgeTools = 0
@@ -2204,19 +2325,31 @@ class Agent {
       }
       this.pendingImage = null
       const tools = this.getTools()
-      const toolNames = new Set(tools.map((tool) => tool.function.name))
+      const toolNamesList = tools.map((tool) => tool.function.name)
+      const toolsKey = toolNamesList.join(',')
+      const toolNames = new Set(toolNamesList)
       const system = buildSystemPrompt({
-        digest,
-        plan: this.plan,
         config,
-        tools: tools.map((tool) => tool.function.name),
-        request: this.turnRequest,
-        references: this.turnImages.length,
+        tools: toolNamesList,
         visionOn: Boolean(config.vision) && loopVision !== false,
-        voiceCast: loadCast(),
-        mesh: this.meshStatus,
       })
-      const messages0 = [{ role: 'system', content: system }, ...this.history]
+      const stateMessage = {
+        role: 'user',
+        state: true,
+        content: buildStatePrompt({
+          digest,
+          plan: this.plan,
+          config,
+          tools: toolNamesList,
+          voiceCast: loadCast(),
+          mesh: this.meshStatus,
+        }),
+      }
+      const messages0 = [
+        { role: 'system', content: system },
+        ...this.contextHistory(toolsKey),
+        stateMessage,
+      ]
       const budget = contextBudget(config)
       const rawEstimate = estimateTokens({ messages: messages0, tools })
       let messages = messages0
@@ -2229,6 +2362,7 @@ class Agent {
           hard: contextRetries > 0,
         })
         messages = compacted.messages
+        this.stashContext(messages, toolNamesList.join(','))
       }
       this.emit({
         type: 'context.snapshot',
@@ -2251,9 +2385,7 @@ class Agent {
             images: message.images ? message.images.length : 0,
             toolCalls: message.toolCalls ? message.toolCalls.length : 0,
           })),
-          characters:
-            system.length +
-            this.history.reduce((sum, m) => sum + String(m.content || '').length, 0),
+          characters: messages.reduce((sum, m) => sum + String(m.content || '').length, 0),
           contextTokens: rawEstimate,
           contextBudget: budget,
           contextCompacted: compacted
@@ -2541,6 +2673,7 @@ class Agent {
               played,
               playbackActive,
               inspectedFace,
+              meshAudit,
               faceLipSynced,
               faceSuggestedFrame,
               renderedFrames,
@@ -2548,6 +2681,7 @@ class Agent {
               renderHighlight,
               renderSubject,
               renderDark,
+              renderDarkCause,
               renderLights,
             },
             available: this.getTools().map((tool) => tool.function.name),
@@ -2989,9 +3123,14 @@ class Agent {
               ? String(renderedData.subject)
               : null
           renderDark = typeof renderedData.dark === 'boolean' ? renderedData.dark : null
+          renderDarkCause =
+            typeof renderedData.dark_cause === 'string' ? renderedData.dark_cause : null
           renderLights = lightCount
         }
         if (envelope.ok && call.name === 'inspect_face') inspectedFace = true
+        if (['analyze_mesh', 'refine_mesh'].includes(call.name)) {
+          meshAudit = meshAuditTurn(meshAudit, call, envelope)
+        }
         if (envelope.ok && ['lip_sync', 'lip_sync_face'].includes(call.name)) {
           faceLipSynced = true
           const suggested = measured((envelope.data || {}).suggested_frame)
@@ -3197,6 +3336,7 @@ class Agent {
               played,
               playbackActive,
               inspectedFace,
+              meshAudit,
               faceLipSynced,
               faceSuggestedFrame,
               renderedFrames,
@@ -3204,6 +3344,7 @@ class Agent {
               renderHighlight,
               renderSubject,
               renderDark,
+              renderDarkCause,
               renderLights,
             },
             available: this.getTools().map((tool) => tool.function.name),
@@ -3260,8 +3401,10 @@ class Agent {
         renderHighlight,
         renderSubject,
         renderDark,
+        renderDarkCause,
         renderLights,
         inspectedFace,
+        meshAudit,
         faceSuggestedFrame,
         gaps: pendingGaps,
         openTitles: this.plan
@@ -3274,6 +3417,7 @@ class Agent {
 
 module.exports = {
   Agent,
+  TIMEOUTS,
   sceneMutation,
   missingMaterialObjects,
   requestedMaterial,
@@ -3291,6 +3435,7 @@ module.exports = {
   repeatedNarration,
   objectNameOf,
   countsAsCreate,
+  meshAuditTurn,
   CONTEXT_OUTPUT_RESERVE,
   CREATE_STEPS,
   CREATE_STOP,

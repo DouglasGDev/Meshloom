@@ -61,19 +61,83 @@ Custo: uma tool pode começar antes de o modelo "terminar de falar". Se o texto 
 
 ### 3.2 Cache de prompt
 
-Ordem estável, sem timestamps no prefixo:
+O runner do llama.cpp reutiliza o KV pelo **prefixo comum mais longo**: o primeiro
+byte diferente entre duas chamadas invalida tudo o que vem depois dele. O que o app
+controla é onde cada coisa está na lista de mensagens — a ordem em que o runner serializa
+`tools` e `system` no template é dele, e é por isso que o único byte que muda no turno tem
+de ser nosso, na última mensagem:
 
 ```
-system → tools do estágio → padrões → brief → plano → dinâmico
+system estático → histórico (append-only) → bloco de estado vivo   (tools: campo à parte do pedido)
 ```
 
-- Anthropic: `cache_control: {type:"ephemeral"}` no fim do bloco de tools e no fim do brief/plano.
-- OpenAI: prefixo idêntico byte a byte; qualquer aleatoriedade no início zera o cache.
-- Gemini: `cachedContent` explícito para o bloco estável quando o modelo suporta.
-- llama.cpp: mesmo prefixo + `--prompt-cache`; o servidor reutiliza o KV.
-- Ollama: manter o modelo carregado (`keep_alive`); o cache de prompt é automático no runner.
+- `buildSystemPrompt` (app/electron/prompt.cjs) recebe só `config`, `tools` e `visionOn`. Ele não
+  vê o digest nem o texto do pedido: uma cláusula por pedido mudaria o prefixo entre turnos.
+- `buildStatePrompt` monta o bloco `ESTADO ATUAL DO BLENDER` (motor 3D, materiais, armaduras,
+  elenco de vozes, plano, objetos e a linha `CENA` com rev por último) e o agente o envia como
+  **última mensagem** do turno, reescrita a cada iteração. É o único lugar do prompt que muda por
+  iteração.
+- Dentro do bloco, a ordem vai do menos volátil ao mais volátil; a linha `CENA` com o rev é a última
+  coisa viva, e depois dela só vem uma instrução fixa de responder (texto constante, custa o mesmo
+  nos dois layouts).
+- O `contextCache` do agente guarda o prefixo já compactado e só acrescenta o histórico novo
+  (`contextHistory`/`stashContext`, app/electron/agent.cjs), de modo que recompactar não reescreve
+  o meio da conversa.
+- OpenAI (o outro provedor implementado): prefixo idêntico byte a byte; qualquer aleatoriedade no
+  início zera o cache.
+- Anthropic `cache_control` no fim do bloco estável e Gemini `cachedContent` explícito: **contrato
+  alvo**, nenhum dos dois provedores existe no código hoje — `provider.cjs` fala com Ollama e OpenAI.
 
-Ganho medido esperado: 40–70% do TTFT em turnos consecutivos com o mesmo prefixo.
+**Medido em 2026-11-05** (Ollama 0.40.13, RX 9060 XT, `qwen3-vl:4b-instruct`, `num_ctx` 32 768,
+system real de 35 819 caracteres com o estado ainda dentro + 44 schemas; `.probe/ctx77/bench-antes.txt`):
+
+| condição                                        | prefill   | 1º token |
+| ----------------------------------------------- | --------- | -------- |
+| prefixo frio (26 147 tokens)                    | 19 757 ms | 37 002 ms (com 16 463 ms de carga do modelo) |
+| mesmo prefixo repetido                          | 37 ms     | 790 ms   |
+| **só o dígito do `rev` trocado no system**      | **14 092 ms** | 15 705 ms |
+| bloco de estado na última mensagem, bloco novo  | 338 ms    | 3 057 ms |
+| bloco de estado na última mensagem, trocado     | 339 ms    | 1 172 ms |
+| `num_ctx` trocado de 32 768 para 24 576         | 16 981 ms + 14 994 ms de recarga do modelo | parede 32 929 ms (a resposta não chegou ao 1º token) |
+
+O par "novo / trocado" é o que o layout novo custa de verdade: a primeira vez que o bloco de
+estado aparece, os ~220 tokens dele entram no prefill; nas rodadas seguintes a troca inteira do
+bloco — rev, objetos, física, câmera — sai em 339 ms. A decodificação ficou entre **31,2 e 33,9
+tok/s** nas seis condições: a queda que o issue #77 registrou nunca foi decodificação, foi
+pré-preenchimento completo repetido. Trocar `num_ctx` recarrega o modelo e é o pior caso possível —
+por isso ele é fixo por configuração.
+
+Rodada a rodada, com o mesmo conteúdo e a cena mudando a cada passo, nos dois layouts (6 rodadas,
+system estático real de 40 633 caracteres + as 44 tools daquele build, antes da régua de higiene; `.probe/ctx77/ab-estado.txt`):
+
+| layout                                     | prefill das rodadas 2–6                            | soma    |
+| ------------------------------------------ | -------------------------------------------------- | ------- |
+| estado dentro do system (antes)            | 13 303 / 13 702 / 13 959 / 14 217 / 14 447 ms      | 69 628 ms |
+| estado na última mensagem (depois)         | 867 / 876 / 908 / 914 / 962 ms                     | 4 527 ms |
+
+A rodada 1 de cada bloco é o prefixo frio (18 072 ms e 13 347 ms) e está fora da soma; o que a
+tabela compara é o custo de cada iteração **depois** de o prefixo estar pago, e a diferença é
+15,4×. Decodificação: 30,8–31,9 tok/s no layout antigo, 31,2–31,5 no novo.
+
+Ponta a ponta no laço real do `Agent` com o Ollama real, bridge determinística e sem Blender
+(`.probe/ctx77/depois.txt`, system de 40 554 caracteres): 12 iterações, **prefill de 414 a 872 ms,
+primeiro token de 546 a 1 007 ms, zero iterações acima de 3 s**. O `warm()` daquele registro saiu
+em 234 ms porque o prefixo já estava no KV do servidor de uma corrida anterior; o caso frio está na
+primeira linha da tabela acima. O mesmo turno antes da correção, lido nos logs de produção do app
+(`.probe/live-*/userdata/meshloom.db`, evento `llm.metrics`):
+
+| execução           | iterações | prefill > 3 s | média    | pior      | decodificação < 15 tok/s |
+| ------------------ | --------- | ------------- | -------- | --------- | ------------------------ |
+| `live-20261104`    | 10        | 7             | 8 783 ms | 18 817 ms | 2: 4,2 e 8,1 tok/s       |
+| `live-20261105`    | 52        | 25            | 6 060 ms | 17 393 ms | nenhuma                  |
+| `live-20261105b`   | 19        | 16            | 10 743 ms| 18 443 ms | nenhuma                  |
+
+As duas quedas de decodificação do log de 2026-11-04 — 4,2 e 8,1 tok/s, nas iterações 8 e 10 — não
+são este efeito: as duas caem logo depois de um `vision.review` (1ª e 2ª revisão do turno), ou seja
+são a co-residência do revisor na mesma placa — tratada em #75 — e não o prefixo. Nos outros dois
+turnos, com 25 e 16 iterações acima de 3 s de prefill, **nenhuma** decodificação ficou lenta: o que
+o usuário via como "a i.a travou no meio do turno" era o pré-preenchimento de ~26 mil tokens
+repetido a cada iteração.
 
 ### 3.3 Prompts pequenos por construção
 

@@ -231,7 +231,10 @@ export function renderMeter(item) {
   if (!data || typeof data.highlight !== 'number') return null
   const parts = [`realce ${fmtRatio(data.highlight)}`]
   if (data.highlight_scope === 'subject' && data.subject) parts.push(data.subject)
-  if (data.dark === true) parts.push(data.lights === 0 ? 'sem luz' : 'escuro')
+  if (data.dark === true) {
+    if (data.dark_cause === 'camera') parts.push('câmera dentro')
+    else parts.push(data.lights === 0 ? 'sem luz' : 'escuro')
+  }
   return { text: parts.join(' · '), dark: data.dark === true }
 }
 

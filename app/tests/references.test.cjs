@@ -129,15 +129,11 @@ test('prompt de sistema e revisão citam a referência anexada', () => {
     },
   }
   const system = buildSystemPrompt({
-    digest,
-    plan: [],
     config: { model: 'teste' },
     tools: [],
-    request: 'modele a referência',
-    references: 2,
   })
   assert.match(system, /REFERÊNCIA VISUAL/)
-  assert.match(system, /anexou 2 imagem\(ns\)/)
+  assert.match(system, /Se o usuário anexou imagem\(ns\) de referência neste turno/)
   assert.match(system, /find_texture/)
   const reviewNoRef = buildVisionReviewPrompt({ request: 'cadeira', digest })
   assert.doesNotMatch(reviewNoRef, /primeira imagem é a captura/)

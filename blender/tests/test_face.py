@@ -1,3 +1,4 @@
+import atexit
 import math
 import os
 import sys
@@ -10,6 +11,21 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from meshloom_addon import tools
 
 failures = []
+finished = False
+
+
+def _crash_gate():
+    """Um teste que explode no meio imprimia só os PASS de antes e o Blender devolvia 0: a
+    suíte parecia verde com metade das verificações rodadas. Sem o RESULT do fim, é FAIL."""
+    if not finished:
+        print("RESULT FAIL ['abortou antes de fechar as verificações']")
+        # os._exit não flusha: sem isto o RESULT ficava no buffer e o log do crash não tinha
+        # veredito nenhum — só o código de saída 1.
+        sys.stdout.flush()
+        os._exit(1)
+
+
+atexit.register(_crash_gate)
 
 
 def check(label, condition, detail=""):
@@ -560,7 +576,7 @@ expect_error("corpo com crânio recusa um segundo rosto", "HEAD_EXISTS",
                                          "target": "SN_Corpo_Com_Cabeca"}))
 check("recusa de duas cabeças não deixa objeto órfão",
       set(bpy.data.objects) == antes,
-      sorted(set(bpy.data.objects) - antes))
+      sorted(obj.name for obj in set(bpy.data.objects) - antes))
 # A recusa tem de dizer o que refazer, com números medidos: ao vivo em 2026-11-05 o
 # agente levou duas HEAD_EXISTS antes de entender que o corpo é que estava errado.
 try:
@@ -703,4 +719,5 @@ check("recusas de encaixe não deixaram rosto na cena",
               ("SN_Rosto_Bloco", "SN_Rosto_Bola", "SN_Rosto_Duplo")),
       [obj.name for obj in bpy.data.objects if obj.name.startswith("SN_Rosto")])
 
+finished = True
 print("RESULT", "PASS" if not failures else "FAIL", failures)
