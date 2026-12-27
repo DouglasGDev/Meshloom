@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -9,27 +9,30 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.resolve(here, '..')
 const dev = process.argv.includes('--dev')
 
-function installed(name) {
+function readJson(...parts) {
   try {
-    require.resolve(name)
-    return true
+    return JSON.parse(readFileSync(path.join(appDir, ...parts), 'utf8'))
   } catch {
-    return false
+    return null
   }
 }
 
-// O Vite 8 não abre em Node antigo, e o erro dele não diz isso.
+// O Electron 45 e o Vite 8 não abrem em Node antigo, e o erro deles não diz isso.
 const [major, minor] = process.versions.node.split('.').map(Number)
-if (major < 20 || (major === 20 && minor < 19) || (major === 22 && minor < 12)) {
+if (major < 22 || (major === 22 && minor < 12)) {
   console.error(`[meshloom] este Node é o ${process.versions.node}; instale o 22.12 ou mais novo: https://nodejs.org`)
   process.exit(1)
 }
 
-// Clone novo ou dependência que entrou depois: instala antes de tentar abrir.
-const manifest = require('../package.json')
-const missing = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).filter(
-  (name) => !existsSync(path.join(appDir, 'node_modules', name)) && !installed(name)
-)
+// Clone novo, dependência que entrou depois ou versão que mudou num git pull:
+// instala antes de tentar abrir.
+const manifest = readJson('package.json')
+const locked = readJson('package-lock.json')?.packages || {}
+const missing = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).filter((name) => {
+  const current = readJson('node_modules', name, 'package.json')?.version
+  const wanted = locked[`node_modules/${name}`]?.version
+  return !current || (wanted && current !== wanted)
+})
 if (missing.length) {
   console.log('[meshloom] instalando dependências: ' + missing.join(', '))
   // O npm start repassa a própria configuração por npm_config_*, e o npm 12 recusa parte dela
@@ -38,7 +41,7 @@ if (missing.length) {
   const result = spawnSync('npm install', { cwd: appDir, stdio: 'inherit', shell: true, env })
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
-// O npm 12 não roda o postinstall de ninguém, e é ele que baixa o binário do Electron.
+// O pacote do Electron vem sem o binário desde a versão 42: quem baixa é o install.js dele.
 const electronDir = path.dirname(require.resolve('electron/package.json'))
 if (!existsSync(path.join(electronDir, 'path.txt'))) {
   console.log('[meshloom] baixando o Electron (só na primeira vez)')

@@ -32,7 +32,7 @@ O app monta o toolset a partir do `welcome`: começa nas 31 compartilhadas, acre
 | Requisito | Versão / observação |
 |---|---|
 | Sistema | Windows 10/11 para o fluxo validado: auto-detecção do Blender, SAPI e caminhos `Program Files`. O núcleo Electron/Node é portável, mas não foi validado em macOS/Linux |
-| Node.js | `^20.19.0 || >=22.12.0` (exigência do Vite 8); validado com Node 24. O event log usa o `node:sqlite` do Node embutido no Electron 39 (22.22.1), não o Node do sistema |
+| Node.js | `>=22.12.0` (exigência do Electron 45); validado com Node 24. O event log usa o `node:sqlite` do Node embutido no Electron 45 (24.24.0), não o Node do sistema |
 | npm | vem com o Node |
 | Blender | 5.2.2 LTS validado. O `bl_info` do addon declara `(5, 0, 0)`; 4.2/4.5 não fazem parte do alvo deste build |
 | Modelo | Ollama local em `http://127.0.0.1:11434` (0.40.13) com `qwen3-vl:4b-instruct` no loop e `qwen3-vl:8b-instruct` na revisão; OpenAI é o outro provedor implementado. Sem a capability `vision` no `/api/show`, o app desliga a visão e avisa |
@@ -64,16 +64,17 @@ app/
     lip.cjs           tool lip_sync: cues → lip_sync_face no addon
     engine.cjs        sobe o Blender sem janela (ou com) e o encerra salvando a sessão
     opencode.cjs      OpenCode como condutor: servidor MCP local, execução e leitura dos eventos
-    setup.cjs         confere a máquina e instala o que falta (winget, npm, Ollama, GitHub)
+    setup.cjs         confere a máquina e instala o que falta (versões e hashes em SOURCES)
+    programs.cjs      pasta de programas do Meshloom, download conferido e extração
     skills.cjs        lê app/skills, escolhe a habilidade do pedido, tool use_skill
     toolpacks.cjs     pacotes de tools que só entram no prompt quando o pedido precisa
     meshgen.cjs       motor foto→malha: ComfyUI local, workflow Hunyuan3D, peso, progresso
-    bin/rhubarb/      Rhubarb Lip Sync 1.14.0 (MIT) + res/sphinx
   src/                renderer React 19 (App, Thread, Mirror, Inspector, Settings…)
   skills/             habilidades de modelar e animar (SKILL.md), com receita testada
   scripts/start.js    build do Vite + spawn do Electron (npm start / npm run dev)
   tests/              testes Node (agent, texturas, modelos, web, voz, referências, rig, lip, motor 3D)
   vite.config.cjs     renderer em 5180 no modo dev
+  electron-builder.yml  instalador do Windows (npm run dist)
 blender/
   bootstrap.py        carrega o addon via sys.path e chama register()
   meshloom_addon/
@@ -93,7 +94,7 @@ prototype/            demonstração Three.js da experiência; não é o runtime
 vibe_images/          imagem de referência do protótipo (fora do runtime)
 ```
 
-O repositório **não** tem `packages/protocol`, `compat.py`, servidor MCP para clientes externos, snapshots por beat, restore de cena, CI nem empacotamento. O protótipo em `prototype/` é replay de UI, não executa Blender nem LLM. Tudo isso é design em [01](01-architecture.md)–[07](07-latency.md), não código atual.
+O repositório **não** tem `packages/protocol`, `compat.py`, servidor MCP para clientes externos, snapshots por beat, restore de cena nem CI. O protótipo em `prototype/` é replay de UI, não executa Blender nem LLM. Tudo isso é design em [01](01-architecture.md)–[07](07-latency.md), não código atual.
 
 ## 4. Setup e execução
 
@@ -102,9 +103,9 @@ cd app
 npm start
 ```
 
-`npm start` instala as dependências que faltarem, roda o build do Vite e abre o Electron. `npm run dev` sobe o Vite em `http://127.0.0.1:5180` e abre o Electron apontando para ele; não há hot reload do processo main nem do addon.
+`npm start` instala as dependências que faltarem ou que estiverem em versão diferente da do `package-lock.json`, roda o build do Vite e abre o Electron. `npm run dev` sobe o Vite em `http://127.0.0.1:5180` e abre o Electron apontando para ele; não há hot reload do processo main nem do addon.
 
-O app localiza o Blender em `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` (depois a versão mais nova entre 5.0 e 9.x) ou no caminho salvo em Configurações; `MESHLOOM_BLENDER` tem precedência. Ao abrir, se nenhum Blender já estiver atendendo, o app executa ([`engine.cjs`](../app/electron/engine.cjs)):
+O app localiza o Blender em `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` (depois a versão mais nova entre 5.0 e 9.x) ou no caminho salvo em Configurações, e por último o que ele mesmo baixou (6.2); `MESHLOOM_BLENDER` tem precedência. Ao abrir, se nenhum Blender já estiver atendendo, o app executa ([`engine.cjs`](../app/electron/engine.cjs)):
 
 ```
 "<blender.exe>" --background --factory-startup --python "<repo>\blender\bootstrap.py"
@@ -196,7 +197,8 @@ O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` p
 | `MESHLOOM_DEBUG_PORT` | app | habilita o DevTools remoto do Electron na porta |
 | `MESHLOOM_DEV_URL` | app | interno do `scripts/start.js`; aponta o Electron para o Vite. Não defina à mão |
 | `MESHLOOM_EDGE_LIVE` | testes | `1` habilita o teste de síntese Edge real em `app/tests/voice.test.cjs` |
-| `MESHLOOM_RHUBARB_DIR` | app | diretório do `rhubarb.exe`; padrão `electron/bin/rhubarb` |
+| `MESHLOOM_RHUBARB_DIR` | app | diretório do `rhubarb.exe`; padrão `~/.meshloom/programas/rhubarb`, ou `electron/bin/rhubarb` se já existir |
+| `MESHLOOM_PROGRAMS_DIR` | app | onde ficam os programas que o app baixa; padrão `~/.meshloom/programas` |
 | `MESHLOOM_LIP_LIVE` | testes | `1` habilita a análise Rhubarb real em `app/tests/lip.test.cjs` |
 | `MESHLOOM_LIP_AUDIO` | testes | WAV/MP3 usado pelo teste real de `lip.test.cjs` |
 
@@ -219,15 +221,25 @@ Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um prov
 
 ### 6.2 Conferência da máquina
 
-[`setup.cjs`](../app/electron/setup.cjs) roda ao abrir o app e ao trocar de provedor ou modelo. Instala só depois do clique em **Instalar o que falta**:
+[`setup.cjs`](../app/electron/setup.cjs) roda ao abrir o app e ao trocar de provedor ou modelo. Instala só depois do clique:
 
 | Item | Como instala |
 |---|---|
-| Blender | winget, na 5.2.x mais nova (a série testada) |
-| Ollama | winget; instalado e desligado, só liga |
-| Modelos | `POST /api/pull` do Ollama |
-| OpenCode | npm; se o npm bloqueou o `postinstall`, roda só ele |
+| Blender | zip 5.2.2 de `download.blender.org` |
+| OpenCode | executável 1.19.6 do registro do npm; sem AVX2, a versão *baseline* |
 | Rhubarb | zip 1.14.0 do GitHub do projeto |
+| Ollama | instalador 0.40.26 do GitHub do projeto, em modo silencioso; instalado e desligado, só liga |
+| Modelos | `POST /api/pull` do Ollama |
+
+Versões e hashes ficam em `SOURCES`; arquivo com hash diferente não é instalado. Os três primeiros vão para `~/.meshloom/programas` (`MESHLOOM_PROGRAMS_DIR` muda o lugar): não pedem administrador, winget nem Node, e não mexem no que o usuário já tem. Um Blender em Arquivos de Programas vem antes do baixado; o OpenCode baixado vem antes do da máquina, por ser a versão testada.
+
+**Instalar o básico** traz os três primeiros, e com eles o app já é dado como pronto (`isReady`): dá para modelar pelo botão OpenCode sem a IA local.
+
+### 6.2.1 Instalador do Windows
+
+`npm run dist` compila o renderer e gera `app/release/Meshloom-Instalador-<versão>.exe` com o electron-builder ([`electron-builder.yml`](../app/electron-builder.yml)). Instala só para o usuário, sem administrador, e abre o app no fim. O addon vai em `resources/blender`, fora do asar, porque quem o lê é o Blender. Cena, exportações e programas baixados ficam em `~/.meshloom`: sobrevivem à atualização, e desinstalar o app não os apaga.
+
+O executável não tem assinatura digital, então o SmartScreen avisa. Para uma versão nova, suba `version` em `app/package.json` antes de gerar.
 
 ### 6.3 Habilidades
 
@@ -460,7 +472,7 @@ O addon do Meshloom não é instalado como extensão: o `bootstrap.py` adiciona 
 | Poly Haven | catálogo e download de texturas/modelos CC0 | assets mantêm a licença da fonte |
 | DuckDuckGo | `web_search` via endpoints lite/html | sem chave; HTML pode mudar |
 | Edge Read Aloud | voz neural `generate_voice` | endpoint não oficial; fallback SAPI |
-| Rhubarb Lip Sync 1.14.0 | análise de fala do `lip_sync` | MIT; binário embutido em `electron/bin/rhubarb/` com a licença completa |
+| Rhubarb Lip Sync 1.14.0 | análise de fala do `lip_sync` | MIT; baixado pelo app, com a licença completa |
 | ComfyUI (Desktop) | backend de GPU do `generate_mesh`; servidor local do usuário, portas 8000/8001/8188 | software do usuário; o Meshloom só fala HTTP com ele, nada é embutido nem instalado pelo app |
 | `Comfy-Org/Hunyuan-3D-2.0` (antes `hunyuan3D_2.0_repackaged`) | `hunyuan3d-dit-v2_fp16.safetensors`, 4 928 151 562 bytes, baixado pelo usuário nos Ajustes para `models/checkpoints` do ComfyUI | `license_name: tencent-hunyuan-community` (**lido na API do Hugging Face em 2026-11-04**); Meshloom **não** redistribui o peso — quem baixa é o usuário, no servidor dele. O id antigo responde 302 para o novo e o download continua pelo mesmo caminho |
 | CMU Sphinx en-US | modelo acústico e dicionário do Rhubarb | variação da BSD 2-cláusula; incluído em `res/sphinx` |

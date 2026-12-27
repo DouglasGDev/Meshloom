@@ -2025,3 +2025,6 @@ input, textarea { outline: none; }
   }
   .tc-meter.is-busy span { width: 100%; opacity: 0.4; transform: none; }
 }
+
+/* Botões de instalar: os dois na mesma linha, quebrando se faltar largura. */
+.setup-actions { display: flex; flex-wrap: wrap; gap: 7px; }

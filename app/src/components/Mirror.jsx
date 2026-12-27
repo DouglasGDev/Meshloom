@@ -335,7 +335,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
       {connected && !hasFrame && (
         <div className="vp-wait">
           <i className="mini-spinner" />
-          aguardando o primeiro quadro
+          preparando a vista; na primeira vez leva alguns segundos
         </div>
       )}
 

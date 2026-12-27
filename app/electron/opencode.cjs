@@ -5,6 +5,7 @@ const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const { spawn, execFile } = require('node:child_process')
+const { programPath } = require('./programs.cjs')
 
 // Grátis, sem login, enxerga imagem e, pela documentação deles, não guarda os dados.
 const DIRECT_MODEL = 'opencode/deepseek-v4.1-flash-free'
@@ -16,7 +17,8 @@ const MAX_BODY = 8 * 1024 * 1024
 function findOpencode(env = process.env) {
   if (env.MESHLOOM_OPENCODE) return fs.existsSync(env.MESHLOOM_OPENCODE) ? env.MESHLOOM_OPENCODE : ''
   const name = process.platform === 'win32' ? 'opencode.exe' : 'opencode'
-  const candidates = []
+  // O que o Meshloom baixou é a versão testada; vem antes do que houver na máquina.
+  const candidates = [programPath('opencode', name)]
   for (const dir of String(env.PATH || env.Path || '').split(path.delimiter)) {
     if (!dir) continue
     candidates.push(path.join(dir, 'node_modules', 'opencode-ai', 'bin', name))
@@ -86,7 +88,7 @@ function parseModels(text) {
 function listOpencodeModels() {
   const exe = findOpencode()
   if (!exe) {
-    return Promise.resolve({ ok: false, error: 'OpenCode não está instalado. Use "Instalar o que falta" em Ajustes.' })
+    return Promise.resolve({ ok: false, error: 'OpenCode não está instalado. Instale pelo quadro "esta máquina", em Ajustes.' })
   }
   return new Promise((resolve) => {
     execFile(

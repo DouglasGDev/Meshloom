@@ -1,50 +1,54 @@
 // Confere o que o Meshloom precisa na máquina e instala o que faltar, a pedido do usuário.
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 const { findBlender } = require('./config.cjs')
 const { findOpencode } = require('./opencode.cjs')
+const { checkSpace, download, installArchive, programPath, programsDir, run } = require('./programs.cjs')
 const { rhubarbAvailable } = require('./rhubarb.cjs')
 
+const WINDOWS = process.platform === 'win32'
 const BLENDER_MIN = [5, 0]
-// Versão em que o addon foi testado; a mais nova do winget pode mudar a API do bpy.
-const BLENDER_PIN = '5.2'
-const RHUBARB_URL =
-  'https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Windows.zip'
-const RHUBARB_DIR = process.env.MESHLOOM_RHUBARB_DIR || path.join(__dirname, 'bin', 'rhubarb')
+const OPENCODE = 'https://registry.npmjs.org/opencode-windows-x64'
 
-// Roda um programa e devolve {code, out}. Nunca rejeita: ausência é resposta, não exceção.
-function run(exe, args, { timeoutMs = 20000, onLine, shell = false, cwd } = {}) {
-  return new Promise((resolve) => {
-    let out = ''
-    let child
-    try {
-      child = spawn(exe, args, { windowsHide: true, shell, cwd, stdio: ['ignore', 'pipe', 'pipe'] })
-    } catch (error) {
-      resolve({ code: -1, out: String(error.message || error) })
-      return
-    }
-    const timer = setTimeout(() => child.kill(), timeoutMs)
-    const read = (chunk) => {
-      const text = String(chunk)
-      out = (out + text).slice(-20000)
-      if (!onLine) return
-      const last = text.split(/[\r\n]+/).map((line) => line.trim()).filter((line) => /\w/.test(line)).pop()
-      if (last) onLine(last.slice(0, 160))
-    }
-    child.stdout.on('data', read)
-    child.stderr.on('data', read)
-    child.on('error', (error) => {
-      clearTimeout(timer)
-      resolve({ code: -1, out: String(error.message || error) })
-    })
-    child.on('close', (code) => {
-      clearTimeout(timer)
-      resolve({ code, out })
-    })
-  })
+// Versões testadas com o Meshloom, das fontes oficiais, com o hash do arquivo.
+const SOURCES = {
+  blender: {
+    url: 'https://download.blender.org/release/Blender5.2/blender-5.2.2-windows-x64.zip',
+    hash: '3849d17a682cba006075aaa3f3597ecb5c9c30ec31035b2e092c53e40679b535',
+    root: 'blender-5.2.2-windows-x64',
+    needGb: 2.5,
+  },
+  opencode: {
+    url: OPENCODE + '/-/opencode-windows-x64-1.19.6.tgz',
+    algo: 'sha512',
+    hash: 'qCh34hNhX4yaNmOfXZXjxbai5Y/HXgTgWKaTk/5TfDEAs+0QWr9OFiebJU/J3tvZnCLktjsEMAXJsoYwKI2mxg==',
+    root: 'package/bin',
+    needGb: 0.5,
+  },
+  // Processador sem AVX2: o OpenCode comum morre ao abrir.
+  opencodeBaseline: {
+    url: OPENCODE + '-baseline/-/opencode-windows-x64-baseline-1.19.6.tgz',
+    algo: 'sha512',
+    hash: 'oUE9xI2iSucbdg4agPyQZeEpR3Ma06I2cchvWi6tUujSFAiLj4WjkYfMSxNRjIwOkVhDQ3Sh840bweMzRTExNg==',
+    root: 'package/bin',
+    needGb: 0.5,
+  },
+  rhubarb: {
+    url: 'https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Windows.zip',
+    hash: '62fa416a8d5e382a3828ee4bef358ce520d0b4cabdeaea75a7ac266d098d1fe3',
+    root: 'Rhubarb-Lip-Sync-1.14.0-Windows',
+    needGb: 0.5,
+  },
+  ollama: {
+    url: 'https://github.com/ollama/ollama/releases/download/v0.40.26/OllamaSetup.exe',
+    hash: 'c9863bd8abebee1edc956b10513ee80e553e8a9e23c23b3b2ba342e9d4ffcd66',
+    needGb: 7,
+  },
 }
+
+// Com estes o app já modela, pelo modelo grátis do OpenCode. O resto é a IA local.
+const BASICS = ['blender', 'opencode', 'rhubarb']
 
 function blenderVersion(text) {
   const match = /Blender (\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text || ''))
@@ -57,7 +61,7 @@ function supportedBlender(version) {
 }
 
 async function checkBlender(config) {
-  const item = { id: 'blender', label: 'Blender', required: true, installable: true }
+  const item = { id: 'blender', label: 'Blender', required: true, installable: WINDOWS }
   const exe = config.blenderPath && fs.existsSync(config.blenderPath) ? config.blenderPath : findBlender()
   if (!exe) return { ...item, state: 'missing', detail: 'não encontrado' }
   const version = blenderVersion((await run(exe, ['--version'])).out)
@@ -101,7 +105,7 @@ function wantedModels(config) {
 }
 
 async function checkOllama(config) {
-  const base = { id: 'ollama', label: 'Ollama', required: true, installable: isLocal(config.baseUrl) }
+  const base = { id: 'ollama', label: 'Ollama', required: true, installable: WINDOWS && isLocal(config.baseUrl) }
   const names = await ollamaTags(config.baseUrl)
   if (!names) {
     const installed = isLocal(config.baseUrl) && Boolean(findOllama())
@@ -127,7 +131,7 @@ async function checkOllama(config) {
 }
 
 async function checkOpencode(required = true) {
-  const item = { id: 'opencode', label: 'OpenCode', required, installable: true }
+  const item = { id: 'opencode', label: 'OpenCode', required, installable: WINDOWS }
   const exe = findOpencode()
   if (!exe) return { ...item, state: 'missing', detail: 'não encontrado' }
   const result = await run(exe, ['--version'])
@@ -142,37 +146,53 @@ function checkRhubarb() {
     id: 'rhubarb',
     label: 'Rhubarb (fala)',
     required: false,
-    installable: process.platform === 'win32',
+    installable: WINDOWS,
     state: ok ? 'ok' : 'missing',
     detail: ok ? 'instalado' : 'sem ele não há sincronia labial',
   }
 }
 
-async function checkMachine(config) {
-  const checks = [checkBlender(config), config.provider === 'ollama' ? checkOllama(config) : []]
-  checks.push(checkOpencode(config.provider === 'opencode'), checkRhubarb())
-  const items = (await Promise.all(checks)).flat()
-  return { items, ready: items.every((item) => !item.required || item.state === 'ok') }
+// Pronto = tem Blender e pelo menos um caminho até um modelo: o provedor escolhido ou o OpenCode.
+function isReady(items) {
+  const ok = (id) => items.some((item) => item.id === id && item.state === 'ok')
+  return items.every((item) => !item.required || item.state === 'ok') || (ok('blender') && ok('opencode'))
 }
 
-const WINGET = ['--exact', '--silent', '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity']
-
-async function winget(id, onLine, version) {
-  const args = ['install', '--id', id, ...WINGET, ...(version ? ['--version', version] : [])]
-  const result = await run('winget', args, { timeoutMs: 1800000, onLine })
-  if (result.code === -1) throw new Error('O winget não existe nesta máquina; instale o "Instalador de Aplicativo" da Microsoft Store.')
-  if (result.code !== 0) throw new Error(result.out.trim().split(/\r?\n/).pop() || `winget saiu com ${result.code}`)
+async function checkMachine(config) {
+  const items = (
+    await Promise.all([
+      checkBlender(config),
+      checkOpencode(config.provider === 'opencode'),
+      checkRhubarb(),
+      config.provider === 'ollama' ? checkOllama(config) : [],
+    ])
+  )
+    .flat()
+    .map((item) => ({ ...item, basic: BASICS.includes(item.id) }))
+  return { items, ready: isReady(items) }
 }
 
 async function installBlender(onLine) {
-  const listed = await run('winget', ['show', '--id', 'BlenderFoundation.Blender', '--exact', '--versions', '--disable-interactivity', '--accept-source-agreements'], { timeoutMs: 60000 })
-  const pinned = listed.out.split(/\r?\n/).map((line) => line.trim()).find((line) => line.startsWith(BLENDER_PIN + '.'))
-  await winget('BlenderFoundation.Blender', onLine, pinned)
-  if (!findBlender()) throw new Error('O instalador terminou, mas o Blender não apareceu em Arquivos de Programas.')
+  await installArchive('blender', SOURCES.blender, 'blender.exe', onLine)
+}
+
+async function installOllama(onLine) {
+  fs.mkdirSync(programsDir(), { recursive: true })
+  checkSpace(programsDir(), SOURCES.ollama.needGb)
+  const work = fs.mkdtempSync(programPath('.baixando-'))
+  try {
+    const setup = path.join(work, 'OllamaSetup.exe')
+    await download(SOURCES.ollama, setup, onLine)
+    onLine('instalando')
+    const result = await run(setup, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { timeoutMs: 1800000 })
+    if (result.code !== 0) throw new Error(`O instalador do Ollama saiu com ${result.code}.`)
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+  }
 }
 
 async function startOllama(config, onLine) {
-  if (!findOllama()) await winget('Ollama.Ollama', onLine)
+  if (!findOllama()) await installOllama(onLine)
   if (await ollamaTags(config.baseUrl)) return
   onLine('ligando o Ollama')
   const exe = findOllama()
@@ -210,46 +230,14 @@ async function pullModel(config, model, onLine) {
 }
 
 async function installOpencode(onLine) {
-  const exe = findOpencode()
-  const script = exe && path.join(path.dirname(path.dirname(exe)), 'postinstall.mjs')
-  if (script && fs.existsSync(script)) {
-    // Caso comum: o npm bloqueou o postinstall e o binário certo nunca foi ligado.
-    onLine('completando a instalação')
-    await run('node', [script], { timeoutMs: 120000, cwd: path.dirname(script), onLine })
-    if ((await checkOpencode()).state === 'ok') return
-  }
-  if ((await run('npm', ['--version'], { shell: true })).code !== 0) {
-    await winget('OpenJS.NodeJS.LTS', onLine)
-    throw new Error('O Node.js foi instalado; feche e abra o Meshloom e clique de novo para concluir o OpenCode.')
-  }
-  const result = await run('npm', ['install', '-g', 'opencode-ai'], { shell: true, timeoutMs: 600000, onLine })
-  if (result.code !== 0) throw new Error(result.out.trim().split(/\r?\n/).pop() || 'O npm falhou.')
-  const after = await checkOpencode()
-  if (after.state !== 'ok') throw new Error('O npm terminou, mas o OpenCode não respondeu: ' + after.detail)
+  await installArchive('opencode', SOURCES.opencode, 'opencode.exe', onLine)
+  if ((await checkOpencode()).state === 'ok') return
+  await installArchive('opencode', SOURCES.opencodeBaseline, 'opencode.exe', onLine)
+  if ((await checkOpencode()).state !== 'ok') throw new Error('O OpenCode foi baixado, mas não abriu nesta máquina.')
 }
 
 async function installRhubarb(onLine) {
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'meshloom-rhubarb-'))
-  try {
-    onLine('baixando 83 MB')
-    const res = await fetch(RHUBARB_URL)
-    if (!res.ok) throw new Error(`O GitHub respondeu HTTP ${res.status}.`)
-    const zip = path.join(work, 'rhubarb.zip')
-    fs.writeFileSync(zip, Buffer.from(await res.arrayBuffer()))
-    onLine('extraindo')
-    // O tar do Windows abre zip; o do Git, que pode vir antes no PATH, não.
-    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe')
-    const result = await run(tar, ['-xf', zip, '-C', work], { timeoutMs: 120000 })
-    if (result.code !== 0) throw new Error('Não consegui extrair o pacote: ' + result.out.trim().slice(0, 160))
-    const folder = fs.readdirSync(work).find((name) => fs.existsSync(path.join(work, name, 'rhubarb.exe')))
-    if (!folder) throw new Error('O pacote baixado não tem rhubarb.exe.')
-    fs.mkdirSync(RHUBARB_DIR, { recursive: true })
-    for (const name of ['rhubarb.exe', 'res', 'LICENSE.md']) {
-      fs.cpSync(path.join(work, folder, name), path.join(RHUBARB_DIR, name), { recursive: true })
-    }
-  } finally {
-    fs.rmSync(work, { recursive: true, force: true })
-  }
+  await installArchive('rhubarb', SOURCES.rhubarb, 'rhubarb.exe', onLine)
 }
 
 function installItem(id, config, onLine) {
@@ -263,11 +251,14 @@ function installItem(id, config, onLine) {
 
 // Instala em ordem e continua no próximo se um falhar. Reconfere a cada passo: ligar o
 // Ollama é o que revela quais modelos faltam baixar.
-async function installMissing({ getConfig, onProgress }) {
+async function installMissing({ getConfig, onProgress, onStatus = () => {}, basicsOnly = false }) {
   const tried = new Set()
   for (;;) {
     const status = await checkMachine(getConfig())
-    const next = status.items.find((item) => item.state !== 'ok' && item.installable && !tried.has(item.id))
+    onStatus(status)
+    const next = status.items.find(
+      (item) => item.state !== 'ok' && item.installable && !tried.has(item.id) && (item.basic || !basicsOnly)
+    )
     if (!next) return status
     tried.add(next.id)
     onProgress({ id: next.id, phase: 'instalando', detail: '' })
@@ -280,4 +271,4 @@ async function installMissing({ getConfig, onProgress }) {
   }
 }
 
-module.exports = { blenderVersion, checkMachine, checkOpencode, installItem, installMissing, supportedBlender }
+module.exports = { blenderVersion, checkMachine, installMissing, isReady, supportedBlender }

@@ -15,10 +15,10 @@ export default function SetupBox({ setup, step }) {
     setError('')
     setFailed({})
     try {
-      const result = await (kind === 'install'
-        ? window.meshloom.setupInstall()
-        : window.meshloom.setupCheck())
-      if (kind === 'install' && !result?.ok) setError(result?.error || 'Falha ao instalar.')
+      const result = await (kind === 'check'
+        ? window.meshloom.setupCheck()
+        : window.meshloom.setupInstall(kind === 'basics'))
+      if (kind !== 'check' && !result?.ok) setError(result?.error || 'Falha ao instalar.')
     } catch (reason) {
       setError(String(reason?.message || reason))
     } finally {
@@ -29,6 +29,10 @@ export default function SetupBox({ setup, step }) {
   const items = setup?.items || []
   const missing = items.filter((item) => item.state !== 'ok')
   const fixable = missing.filter((item) => item.installable)
+  const basics = fixable.filter((item) => item.basic)
+  // Só vale oferecer a escolha quando falta dos dois lados.
+  const split = basics.some((item) => item.id !== 'rhubarb') && basics.length < fixable.length
+  const installing = busy === 'basics' || busy === 'install'
   const pill = !setup
     ? { label: 'conferindo…', tone: '' }
     : !setup.ready
@@ -56,7 +60,7 @@ export default function SetupBox({ setup, step }) {
 
       <div className="mesh-grid">
         {items.map((item) => {
-          const running = busy === 'install' && step?.id === item.id && step.phase === 'instalando'
+          const running = installing && step?.id === item.id && step.phase === 'instalando'
           const value = running ? step.detail || 'instalando…' : item.detail
           return (
             <div key={item.id} className={`mesh-row${item.state === 'ok' ? '' : ' is-warn'}`}>
@@ -74,20 +78,36 @@ export default function SetupBox({ setup, step }) {
       ))}
       {error && <div className="field-error">{error}</div>}
 
+      {setup?.ready && !installing && items.some((item) => item.id === 'ollama' && item.state !== 'ok') && (
+        <div className="field-note">
+          Já dá para modelar: feche este quadro e clique em <b>OpenCode</b>, no topo. O modelo é grátis e não pede
+          login.
+        </div>
+      )}
+
       {fixable.length > 0 && (
         <>
-          <button
-            type="button"
-            className="btn-solid"
-            onClick={() => act('install')}
-            disabled={Boolean(busy)}
-          >
-            {busy === 'install' ? <i className="mini-spinner" /> : <Icon name="play" size={11} />}
-            Instalar o que falta
-          </button>
+          <div className="setup-actions">
+            {split && (
+              <button type="button" className="btn-solid" onClick={() => act('basics')} disabled={Boolean(busy)}>
+                {busy === 'basics' ? <i className="mini-spinner" /> : <Icon name="play" size={11} />}
+                Instalar o básico
+              </button>
+            )}
+            <button
+              type="button"
+              className={split ? 'btn-ghost' : 'btn-solid'}
+              onClick={() => act('install')}
+              disabled={Boolean(busy)}
+            >
+              {busy === 'install' ? <i className="mini-spinner" /> : !split && <Icon name="play" size={11} />}
+              {split ? 'Instalar tudo, com IA local' : 'Instalar o que falta'}
+            </button>
+          </div>
           <div className="field-note">
-            Baixa das fontes oficiais ({fixable.map((item) => item.label).join(', ')}) e aceita as
-            licenças desses programas em seu nome. O Windows pode pedir permissão.
+            {split && 'O básico baixa menos de 1 GB e modela com um modelo grátis pela internet. A IA local baixa mais uns 12 GB e pede uma boa placa de vídeo. '}
+            Tudo vem das fontes oficiais ({fixable.map((item) => item.label).join(', ')}); ao clicar, você aceita as
+            licenças desses programas.
           </div>
         </>
       )}

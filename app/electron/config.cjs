@@ -2,6 +2,7 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { listOpencodeModels } = require('./opencode.cjs')
+const { programPath } = require('./programs.cjs')
 
 const DIR = path.join(os.homedir(), '.meshloom')
 const CONFIG_PATH = path.join(DIR, 'config.json')
@@ -43,11 +44,12 @@ function findBlender() {
   try {
     versions = fs.readdirSync(root).filter((name) => /^Blender [5-9]\.\d+$/.test(name))
   } catch {
-    return ''
+    // Sem Blender em Arquivos de Programas: resta o que o Meshloom baixou.
   }
   // 5.2 é a versão testada; depois dela, a mais nova que houver.
   versions.sort((a, b) => b.endsWith(' 5.2') - a.endsWith(' 5.2') || b.localeCompare(a, 'en', { numeric: true }))
-  return versions.map((name) => path.join(root, name, 'blender.exe')).find((exe) => fs.existsSync(exe)) || ''
+  const installed = versions.map((name) => path.join(root, name, 'blender.exe'))
+  return [...installed, programPath('blender', 'blender.exe')].find((exe) => fs.existsSync(exe)) || ''
 }
 
 function readFile() {

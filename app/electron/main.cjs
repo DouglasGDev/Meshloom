@@ -596,7 +596,7 @@ function setupIpc() {
 
   ipcMain.handle('setup:check', () => refreshSetup())
 
-  ipcMain.handle('setup:install', async () => {
+  ipcMain.handle('setup:install', async (_event, basicsOnly) => {
     if (installing) return { ok: false, error: 'A instalação já está rodando.' }
     installing = true
     try {
@@ -605,7 +605,16 @@ function setupIpc() {
           config = loadConfig()
           return config
         },
-        onProgress: (step) => emit({ type: 'setup.progress', data: step }),
+        basicsOnly: Boolean(basicsOnly),
+        onStatus: (status) => emit({ type: 'setup.status', data: (setupStatus = status) }),
+        onProgress: (step) => {
+          emit({ type: 'setup.progress', data: step })
+          // Blender chegou: o espelho liga já, sem esperar os downloads que faltam.
+          if (step.id !== 'blender' || step.phase !== 'pronto') return
+          config = loadConfig()
+          emit({ type: 'settings.updated', data: publicConfig(config) })
+          if (!bridge.connected) startEngine()
+        },
       })
       emit({ type: 'setup.status', data: setupStatus })
       emit({ type: 'settings.updated', data: publicConfig(config) })

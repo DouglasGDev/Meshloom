@@ -32,3 +32,6 @@ exports/
 
 # Rhubarb: 60 MB que o app baixa sozinho
 app/electron/bin/
+
+# Instalador gerado por npm run dist
+app/release/

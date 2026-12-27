@@ -2442,7 +2442,7 @@ class Agent {
 
     const exe = findOpencode()
     if (!exe) {
-      report('llm', 'O OpenCode não está instalado.', 'Abra Ajustes e clique em "Instalar o que falta".')
+      report('llm', 'O OpenCode não está instalado.', 'Abra Ajustes e instale pelo quadro "esta máquina".')
       return end('error')
     }
     if (!this.bridge.connected && !(await this.bridge.waitForConnection(20000))) {

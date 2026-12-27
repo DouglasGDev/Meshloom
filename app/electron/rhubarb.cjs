@@ -3,9 +3,13 @@ const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
 const { MPEGDecoder } = require('mpg123-decoder')
+const { programPath } = require('./programs.cjs')
 
+// Clones antigos têm o Rhubarb dentro do app; o que se baixa hoje vai para a pasta de programas.
+const OLD_DIR = path.join(__dirname, 'bin', 'rhubarb')
 const BIN_DIR =
-  process.env.MESHLOOM_RHUBARB_DIR || path.join(__dirname, 'bin', 'rhubarb')
+  process.env.MESHLOOM_RHUBARB_DIR ||
+  (fs.existsSync(path.join(OLD_DIR, 'rhubarb.exe')) ? OLD_DIR : programPath('rhubarb'))
 const RHUBARB_EXE = path.join(BIN_DIR, 'rhubarb.exe')
 const MAX_BYTES = 40 * 1024 * 1024
 const MAX_CUES = 2000
@@ -86,7 +90,7 @@ function runRhubarb(args, timeoutMs) {
         new LipSyncError(
           'LIP_SYNC_UNAVAILABLE',
           `O Rhubarb não pôde ser iniciado: ${error.message}`,
-          'Em Ajustes, clique em Instalar o que falta.'
+          'Instale pelo quadro "esta máquina", em Ajustes.'
         )
       )
       return
@@ -114,7 +118,7 @@ function runRhubarb(args, timeoutMs) {
         new LipSyncError(
           'LIP_SYNC_UNAVAILABLE',
           `O Rhubarb não pôde ser executado: ${error.message}`,
-          'Em Ajustes, clique em Instalar o que falta.'
+          'Instale pelo quadro "esta máquina", em Ajustes.'
         )
       )
     })
@@ -206,7 +210,7 @@ async function analyzeSpeech({ audioPath, timeoutMs } = {}) {
     throw new LipSyncError(
       'LIP_SYNC_UNAVAILABLE',
       'O Rhubarb Lip Sync não está instalado neste app.',
-      'Em Ajustes, clique em Instalar o que falta.'
+      'Instale pelo quadro "esta máquina", em Ajustes.'
     )
   }
   const extension = path.extname(absolute).toLowerCase()

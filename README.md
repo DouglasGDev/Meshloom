@@ -10,7 +10,21 @@ Não é um gerador que devolve um arquivo no fim. O agente cria peça por peça 
 
 ## Comece em um minuto
 
-Você precisa do Windows (testado no 11), do [Node.js 22.12 ou mais novo](https://nodejs.org) e do Git.
+**Baixe o [instalador para Windows](https://github.com/DouglasGDev/Meshloom/releases/latest)**, abra e pronto. Não pede administrador, nem Blender ou Node instalados. Testado no Windows 11 de 64 bits.
+
+Como o instalador ainda não tem assinatura digital paga, o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações** e em **Executar assim mesmo**.
+
+Na primeira vez, o app mostra o que falta na máquina e instala com um clique:
+
+- **Instalar o básico** (menos de 1 GB para baixar): Blender e OpenCode, com um modelo grátis pela internet.
+- **Instalar tudo, com IA local** (mais uns 12 GB): também o Ollama e os modelos que rodam na sua placa de vídeo.
+
+O Blender trabalha escondido: você não precisa abrir nem saber usar.
+
+<details>
+<summary><b>Prefere rodar pelo código?</b></summary>
+
+Precisa do [Node.js 22.12 ou mais novo](https://nodejs.org) e do Git.
 
 ```bash
 git clone https://github.com/DouglasGDev/Meshloom.git
@@ -18,7 +32,9 @@ cd Meshloom/app
 npm start
 ```
 
-É só isso. O `npm start` instala as dependências e abre o app. Ele confere o que falta na máquina (Blender, motor de IA), e o botão **Instalar o que falta** baixa tudo das fontes oficiais. O Blender trabalha escondido: você não precisa abrir nem saber usar.
+O `npm start` instala as dependências, atualiza as que mudaram num `git pull` e abre o app. `npm run dist` gera o instalador em `app/release/`.
+
+</details>
 
 Depois, escolha quem vai modelar:
 
@@ -29,6 +45,8 @@ Depois, escolha quem vai modelar:
 | **Sua chave** | Ajustes → `openai` | qualquer API compatível com a da OpenAI |
 
 No OpenCode, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O OpenCode pode mudar os modelos grátis e o limite de uso quando quiser.
+
+Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impressão 3D), FBX, OBJ e `.blend`, na pasta `.meshloom\exports` do seu usuário.
 
 ## O que ele faz
 
@@ -112,14 +130,14 @@ Electron (React 19)  ──  Agent Runtime  ──  Provider (Ollama/OpenAI)
 
 ## Ver o loop real (P0)
 
-Requer Blender 5.x (testado em 5.2.2 LTS), [Ollama](https://ollama.com) (0.40.13) com `qwen3-vl:4b-instruct` no loop e `qwen3-vl:8b-instruct` na revisão visual — os padrões de [`app/electron/config.cjs`](app/electron/config.cjs) — e Node `^20.19.0 || >=22.12.0` (exigência do Vite 8; testado com Node 24). Qualquer outro modelo funciona; sem a capability `vision` no `/api/show`, o app desliga a visão e avisa em vez de fingir que vê.
+Requer Blender 5.x (testado em 5.2.2 LTS), [Ollama](https://ollama.com) (0.40.13) com `qwen3-vl:4b-instruct` no loop e `qwen3-vl:8b-instruct` na revisão visual — os padrões de [`app/electron/config.cjs`](app/electron/config.cjs) — e Node `>=22.12.0` (exigência do Electron 45; testado com Node 24). Qualquer outro modelo funciona; sem a capability `vision` no `/api/show`, o app desliga a visão e avisa em vez de fingir que vê.
 
 ```bash
 cd app
 npm start
 ```
 
-`npm start` instala as dependências do Node que faltarem, compila o renderer e abre o Electron. O resto o app confere sozinho no quadro **esta máquina**, em Ajustes: Blender, o motor do provedor escolhido (Ollama e seus modelos, ou OpenCode) e o Rhubarb. Faltando algo essencial, os Ajustes abrem nesse quadro, e **Instalar o que falta** baixa das fontes oficiais.
+`npm start` instala as dependências do Node que faltarem, compila o renderer e abre o Electron. O resto o app confere sozinho no quadro **esta máquina**, em Ajustes: Blender, o motor do provedor escolhido (Ollama e seus modelos, ou OpenCode) e o Rhubarb. Faltando algo essencial, os Ajustes abrem nesse quadro e instalam com um clique, das fontes oficiais.
 
 O Blender roda **sem janela**: o app sobe o motor em segundo plano, mostra o espelho ao vivo e salva a cena em `~/.meshloom/session.blend`, de onde ela volta na próxima abertura. Para mexer com a mão, clique em **Blender 5.x** no topo: a mesma cena abre na janela do Blender, e ao fechá-la o motor sem janela volta.
 
@@ -309,4 +327,4 @@ O que falta do produto: gateway multi-provedor completo (hoje Ollama nativo + Op
 
 ## Licença
 
-MIT — veja [LICENSE](LICENSE). Os modelos e texturas baixados em tempo de execução são CC0 do Poly Haven e mantêm a licença da fonte. O app embute o Rhubarb Lip Sync 1.14.0 (MIT, licença completa em [`app/electron/bin/rhubarb/LICENSE.md`](app/electron/bin/rhubarb/LICENSE.md)); o busto humano em [`blender/meshloom_addon/assets/face/`](blender/meshloom_addon/assets/face) vem do Human Base Meshes do Blender Studio, CC0. O checkpoint de foto→malha (`hunyuan3d-dit-v2_fp16.safetensors`) **não é distribuído pelo Meshloom**: o usuário baixa do ComfyUI/Hugging Face ao clicar em baixar peso, e vem sob a licença `tencent-hunyuan-community` (lida na API do Hugging Face em 2026-11-04) — quem usa o `generate_mesh` precisa ler e aceitar os termos da Tencent. O BiRefNet do recorte opcional tem a licença própria do repositório dele.
+MIT — veja [LICENSE](LICENSE). Os modelos e texturas baixados em tempo de execução são CC0 do Poly Haven e mantêm a licença da fonte. O app baixa o Rhubarb Lip Sync 1.14.0 (MIT, com a licença completa junto); o busto humano em [`blender/meshloom_addon/assets/face/`](blender/meshloom_addon/assets/face) vem do Human Base Meshes do Blender Studio, CC0. O checkpoint de foto→malha (`hunyuan3d-dit-v2_fp16.safetensors`) **não é distribuído pelo Meshloom**: o usuário baixa do ComfyUI/Hugging Face ao clicar em baixar peso, e vem sob a licença `tencent-hunyuan-community` (lida na API do Hugging Face em 2026-11-04) — quem usa o `generate_mesh` precisa ler e aceitar os termos da Tencent. O BiRefNet do recorte opcional tem a licença própria do repositório dele.

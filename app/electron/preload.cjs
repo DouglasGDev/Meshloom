@@ -65,7 +65,7 @@ contextBridge.exposeInMainWorld('meshloom', {
     }
   },
   setupCheck: () => ipcRenderer.invoke('setup:check'),
-  setupInstall: () => ipcRenderer.invoke('setup:install'),
+  setupInstall: (basicsOnly) => ipcRenderer.invoke('setup:install', basicsOnly),
   sceneOrbit: (args) => ipcRenderer.invoke('scene:orbit', args),
   scenePick: (args) => ipcRenderer.invoke('scene:pick', args),
   sceneDragBegin: (args) => ipcRenderer.invoke('scene:drag-begin', args),

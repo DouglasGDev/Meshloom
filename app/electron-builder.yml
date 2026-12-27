@@ -1,0 +1,39 @@
+# Instalador do Windows: npm run dist → release/Meshloom-Instalador-<versão>.exe
+appId: dev.meshloom.app
+productName: Meshloom
+copyright: MIT
+directories:
+  output: release
+  buildResources: build
+# O node-pty já traz binário pronto; recompilar pediria Visual Studio.
+npmRebuild: false
+files:
+  - electron/**
+  - '!electron/bin/**'
+  - dist/**
+  - skills/**
+  - package.json
+  # O Vite já embutiu estes em dist/.
+  - '!node_modules/{react,react-dom,scheduler,@xterm}/**'
+  - '!node_modules/node-pty/{deps,src,third_party,scripts}/**'
+  - '!node_modules/node-pty/prebuilds/{darwin,linux}*/**'
+  - '!node_modules/node-pty/prebuilds/win32-arm64/**'
+  - '!**/*.{pdb,map}'
+# O Blender lê o addon do disco, então ele fica fora do asar, em resources/blender.
+extraResources:
+  - from: ../blender
+    to: blender
+    filter: ['bootstrap.py', 'meshloom_addon/**', '!**/__pycache__/**']
+  - from: ../LICENSE
+    to: LICENSE.txt
+win:
+  target: [{ target: nsis, arch: [x64] }]
+  icon: build/icon.ico
+nsis:
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
+  createDesktopShortcut: true
+  installerLanguages: [pt_BR, en_US]
+  artifactName: Meshloom-Instalador-${version}.${ext}
+publish: null
