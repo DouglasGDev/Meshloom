@@ -86,7 +86,7 @@ function runRhubarb(args, timeoutMs) {
         new LipSyncError(
           'LIP_SYNC_UNAVAILABLE',
           `O Rhubarb não pôde ser iniciado: ${error.message}`,
-          'Reinstale o app completo, incluindo electron/bin/rhubarb/rhubarb.exe.'
+          'Em Ajustes, clique em Instalar o que falta.'
         )
       )
       return
@@ -114,7 +114,7 @@ function runRhubarb(args, timeoutMs) {
         new LipSyncError(
           'LIP_SYNC_UNAVAILABLE',
           `O Rhubarb não pôde ser executado: ${error.message}`,
-          'Reinstale o app completo, incluindo electron/bin/rhubarb/rhubarb.exe.'
+          'Em Ajustes, clique em Instalar o que falta.'
         )
       )
     })
@@ -206,7 +206,7 @@ async function analyzeSpeech({ audioPath, timeoutMs } = {}) {
     throw new LipSyncError(
       'LIP_SYNC_UNAVAILABLE',
       'O Rhubarb Lip Sync não está instalado neste app.',
-      'Reinstale o app completo, incluindo electron/bin/rhubarb/rhubarb.exe.'
+      'Em Ajustes, clique em Instalar o que falta.'
     )
   }
   const extension = path.extname(absolute).toLowerCase()

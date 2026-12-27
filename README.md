@@ -4,7 +4,7 @@
 
 ![O Meshloom montando e animando um robô: a conversa à esquerda, o Blender ao vivo à direita](docs/media/app.gif)
 
-<sub>Gravação do app, acelerada. Pedido: "Modele um robozinho de brinquedo e anime ele acenando". Quem modela é um modelo grátis do OpenCode, sem login.</sub>
+<sub>Gravação do app, acelerada. Pedido: "Modele um robozinho de brinquedo e anime ele acenando. Confira em iso e deixe a animação tocando em loop no final." Quem modela é um modelo grátis do OpenCode, sem login.</sub>
 
 Não é um gerador que devolve um arquivo no fim. O agente cria peça por peça no Blender de verdade, narra o que faz, olha o resultado e corrige. O que sai é malha editável, com nome, material, esqueleto e animação, pronta para exportar em `.glb`, `.stl`, `.fbx`, `.obj` ou `.blend`.
 
@@ -25,7 +25,7 @@ Depois, escolha quem vai modelar:
 | Opção | Como | Bom para |
 |---|---|---|
 | **OpenCode, grátis** | botão **OpenCode** no topo: o terminal abre dentro do app, sem login | começar já, mesmo sem placa de vídeo forte |
-| **Modelo local** | escreva no chat; usa o Ollama | nada sai da sua máquina |
+| **Modelo local** | escreva no chat; usa o Ollama | a conversa e a cena não saem da sua máquina |
 | **Sua chave** | Ajustes → `openai` | qualquer API compatível com a da OpenAI |
 
 No OpenCode, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O OpenCode pode mudar os modelos grátis e o limite de uso quando quiser.

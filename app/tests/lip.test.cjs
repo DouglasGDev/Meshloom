@@ -1,5 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
 
 const { frameCues, runLipSyncTool, rhubarbAvailable } = require('../electron/lip.cjs')
 const { analyzeSpeech, pcm16Wav, RHUBARB_EXE } = require('../electron/rhubarb.cjs')
@@ -359,8 +360,12 @@ test('catálogo anuncia rosto, poses, inspeção e lip_sync', () => {
   assert.equal(appToolKind('add_face'), null)
 })
 
-test('lip_sync só aparece com rosto e Rhubarb disponíveis', () => {
-  assert.equal(rhubarbAvailable(), true, RHUBARB_EXE)
+test('lip_sync só aparece com rosto e Rhubarb disponíveis', (t) => {
+  // O Rhubarb não vem no clone: o teste simula a máquina com e sem ele.
+  let installed = true
+  const realExists = fs.existsSync
+  t.mock.method(fs, 'existsSync', (file) => (file === RHUBARB_EXE ? installed : realExists(file)))
+  assert.equal(rhubarbAvailable(), true)
   const withFace = agentWith(['scene_digest', 'add_face', 'lip_sync_face'])
     .getTools()
     .map((tool) => tool.function.name)
@@ -369,6 +374,11 @@ test('lip_sync só aparece com rosto e Rhubarb disponíveis', () => {
     .getTools()
     .map((tool) => tool.function.name)
   assert.ok(!withoutFace.includes('lip_sync'))
+  installed = false
+  const withoutRhubarb = agentWith(['scene_digest', 'add_face', 'lip_sync_face'])
+    .getTools()
+    .map((tool) => tool.function.name)
+  assert.ok(!withoutRhubarb.includes('lip_sync'))
 })
 
 test('prompt ensina o pipeline de rosto e fala quando as tools existem', () => {
