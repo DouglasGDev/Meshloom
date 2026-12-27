@@ -1,7 +1,7 @@
 {
   "name": "meshloom-app",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Meshloom: peça em português e veja a IA modelar no Blender",
   "author": "DouglasGDev",

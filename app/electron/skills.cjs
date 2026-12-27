@@ -65,14 +65,17 @@ function hits(text, trigger) {
 function skillsForText(text, skills = loadSkills()) {
   const value = plain(text)
   const scored = skills
-    .map((skill) => ({ skill, score: skill.triggers.filter((trigger) => hits(value, trigger)).length }))
+    .map((skill) => {
+      const found = skill.triggers.filter((trigger) => hits(value, trigger))
+      return { skill, score: found.length, first: Math.min(...found.map((trigger) => value.indexOf(trigger))) }
+    })
     .filter((item) => item.score)
   const special = scored.filter((item) => item.skill.name !== FALLBACK)
   const motion = special.filter((item) => item.skill.name.startsWith('animar-'))
   // "anime uma pessoa andando": a caminhada já basta, o genérico só repetiria.
   const moves = motion.length > 1 ? motion.filter((item) => item.skill.name !== 'animar-objeto') : motion
   const rest = special.filter((item) => !item.skill.name.startsWith('animar-'))
-  const order = (list) => list.sort((a, b) => b.score - a.score)
+  const order = (list) => list.sort((a, b) => b.score - a.score || a.first - b.first) // empate: o assunto vem primeiro na frase
   const picked = [...order(moves).slice(0, 1), ...order(rest), ...order(moves).slice(1)]
   return (picked.length ? picked : scored).slice(0, AUTO_LIMIT).map((item) => item.skill)
 }
@@ -87,6 +90,15 @@ function skillIndex(prefix = '') {
     'Não releia uma habilidade que já está na conversa. Bloco tools: cada linha é uma tool e seus argumentos. ' +
     'Bloco python: mande inteiro para python_exec, mudando só os nomes e números.\n' +
     skills.map((skill) => `- ${skill.name}: ${skill.description}`).join('\n')
+  )
+}
+
+function shortSkillIndex() {
+  const names = loadSkills().map((skill) => skill.name)
+  return (
+    'HABILIDADES\n- Receitas já testadas no Blender. Leia a que combina com use_skill {"name":"..."} e siga, trocando medidas, nomes e cores: ' +
+    names.join(', ') +
+    '. A que já está na conversa não se relê. Bloco tools: cada linha é uma tool com os argumentos.'
   )
 }
 
@@ -115,4 +127,4 @@ function skillPacks(name) {
   return skill ? skill.packs : []
 }
 
-module.exports = { SKILLS_DIR, hits, loadSkills, parseSkill, runSkillTool, skillIndex, skillPacks, skillsForText }
+module.exports = { SKILLS_DIR, hits, loadSkills, parseSkill, runSkillTool, shortSkillIndex, skillIndex, skillPacks, skillsForText }

@@ -32,9 +32,39 @@ const PACKS = {
     test: /(\banima(?:l|is)\b|\bbich(?:o|inho)s?\b|criatura|dinossauro|tiranossauro|t-?rex\b|pterod|cachorr|\bc[ãa](?:o|es)\b|\bgat[oa]s?\b|cavalo|[ée]gua\b|\bvacas?\b|\bbois?\b|coelh|beija-?flor|\baves?\b|p[áa]ssaro|gaivota|galinha|\bgalos?\b|\bpeixes?\b|lagart|joaninha|borboleta|camelo|dromed|caranguejo|\bveados?\b|\bcervos?\b|golfinho|tubar[ãa]o|tubar[õo]es|elefante|\bsapos?\b|girafa|\bcabras?\b|\bporcos?\b|coruja|\barara|papagaio|pinguim|pinguins|\bursos?\b|rinoceronte|ovelha|\bcobras?\b|aranha|estrela-?do-?mar|jabuti|tartaruga|\blobos?\b|\ble[ãa]o|\ble[õo]es|leoa|on[çc]a|raposa|\bratos?\b|crocodilo|jacar[ée]|baleia|\borcas?\b|arraia|\braia|[áa]gua-?viva|abelha|escorpi|pav[ãa]o|corvo|morcego|\bdogs?\b|\bcats?\b|\bhorse|\banimals?\b)/i,
   },
   modular: {
-    label: 'peças modulares, casa, cidade e kits prontos',
-    tools: ['add_module', 'snap_to', 'build_house', 'build_layout', 'find_part', 'add_part'],
-    test: /(\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas?\b|estrada|castelo|muralha|\btorres?\b|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bsala\b|quarto|cozinha|banheiro|escrit[óo]rio|\blojas?\b|restaurante|garagem|fazenda|halloween|cemit[ée]rio|m[óo]dul|\bpe[çc]as?\b|\bkits?\b|\bparedes?\b|telhado|escada|\bportas?\b|port[ãa]o|janela|colunas?\b|cerca|sacada|varanda|m[óo]ve(?:l|is)\b|cadeira|\bmesas?\b|sof[áa]|\bcamas?\b|estante|arm[áa]rio|bancada|c[ôo]moda|poltrona|engrenage|parafuso|\bporcas?\b|\btubo|\bcanos?\b|\bmolas?\b|corrente|esteira|f[áa]brica|ind[úu]stria|industrial|m[áa]quina|\bmotor|pist[ãa]o|treli[çc]a|andaime|cont[êe]iner|container|caixote|barril|palete|\bpainel|antena|h[ée]lice|\basas?\b|\brodas?\b|\btrilhos?\b|\btrem\b|tanque|\bsilo|sci-?fi|espacial|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon|furniture|\bgears?\b|modular)/i,
+    label: 'peças modulares, móveis, máquinas e natureza',
+    tools: ['add_module', 'edit_module', 'snap_to'],
+    test: /([áa]rvore|floresta|\bmatas?\b|bosque|jardim|jardins|arbusto|\bmoitas?\b|\bflor(?:es)?\b|girassol|tulipa|\bgrama|gramado|capim|\bplantas?\b|\bpedras?\b|\brochas?\b|montanha|\bmorros?\b|colina|\bdunas?\b|deserto|vulc[ãa]o|terreno|paisagem|\bpraias?\b|\blagos?\b|\blagoa|coqueiro|palmeira|pinheiro|natureza|\btree|forest|landscape|\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas?\b|estrada|castelo|muralha|\btorres?\b|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bsala\b|quarto|cozinha|banheiro|escrit[óo]rio|\blojas?\b|restaurante|garagem|fazenda|halloween|cemit[ée]rio|m[óo]dul|\bpe[çc]as?\b|\bkits?\b|\bparedes?\b|telhado|escada|\bportas?\b|port[ãa]o|janela|colunas?\b|cerca|sacada|varanda|m[óo]ve(?:l|is)\b|cadeira|\bmesas?\b|sof[áa]|\bcamas?\b|estante|arm[áa]rio|bancada|c[ôo]moda|poltrona|engrenage|parafuso|\bporcas?\b|\btubo|\bcanos?\b|\bmolas?\b|corrente|esteira|f[áa]brica|ind[úu]stria|industrial|m[áa]quina|\bmotor|pist[ãa]o|treli[çc]a|andaime|cont[êe]iner|container|caixote|barril|palete|\bpainel|antena|h[ée]lice|\basas?\b|\brodas?\b|\btrilhos?\b|\btrem\b|tanque|\bsilo|sci-?fi|espacial|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon|furniture|\bgears?\b|modular)/i,
+  },
+  buildings: {
+    label: 'casa pela planta, cidade e cenário pelo mapa',
+    tools: ['build_house', 'build_layout', 'add_module', 'snap_to'],
+    test: /(\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas\b|estradas\b|castelo|muralha|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bquartos\b|fazenda|floresta|bosque|estacionamento|f[áa]brica|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon)/i,
+  },
+  kits: {
+    label: 'peças prontas em desenho de jogo',
+    tools: ['find_part', 'add_part'],
+    test: /(\bkits?\b|desenho de jogo|para (?:um |o )?jogo|\bfases?\b|masmorra|calabou[çc]o|halloween|cemit[ée]rio|restaurante|hamb[úu]rguer|comida|tesouro|\bba[úu]\b|esqueleto|vila medieval|\bcidade|base espacial|dungeon|\bgames?\b)/i,
+  },
+  vehicles: {
+    label: 'carros, caminhões, ônibus e motos',
+    tools: ['add_vehicle', 'edit_vehicle', 'drive_vehicle'],
+    test: /(\bcarr(?:o|os|inho|inhos|[ãa]o)\b|autom[óo]ve|ve[íi]culo|\bsed[ãa]\b|\bsedan\b|\bhatch\b|\bsuvs?\b|picape|pickup|caminhonete|caminh[ãa]o|caminh[õo]es|carreta|[ôo]nibus|\bvans?\b|furg[ãa]o|\bjipes?\b|\bjeep\b|\bt[áa]xis?\b|viatura|ambul[âa]ncia|\bmotos?\b|motoc|motoqueir|motociclet|scooter|lambreta|vespa\b|\bcars?\b|\btruck|\bbus\b|motorcycle|vehicle|estacionamento|garagem|tr[âa]nsito|\bcorrida de)/i,
+  },
+  sound: {
+    label: 'sons da cena',
+    tools: ['find_sound', 'add_sound', 'edit_sound', 'add_motion_sound'],
+    test: /(\bsom\b|\bsons\b|sonor|sonoplast|barulho|ru[íi]do|[áa]udio|efeitos? sonoro|buzina|\bronco|\blatid|\bmiad|\bpassos\b|\btrovão|trov[õo]es|\bvolume\b|\bmudo\b|sound|\bsfx\b)/i,
+  },
+  internet: {
+    label: 'texturas e modelos prontos da internet',
+    tools: ['find_texture', 'download_texture', 'web_search', 'web_fetch', 'find_model', 'download_model', 'uv_unwrap'],
+    test: /(internet|pesquis|\bbusque|\bbuscar|\bprocur|\bbaix(?:e|ar|a)\b|textura|poly ?haven|\bsites?\b|\blinks?\b|https?:|realista|realismo|fotorreal|\bmarca\b|texture|download|realistic)/i,
+  },
+  output: {
+    label: 'low poly e vídeo',
+    tools: ['make_low_poly', 'export_video'],
+    test: /(low.?poly|poucos? pol[íi]gonos?|facetad|v[íi]deos?\b|\bmp4\b|\bfilme|\bclipe\b|\btrailer|para (?:um |o )?jogo|\bgames?\b|unity|unreal|godot|roblox)/i,
   },
   motion: {
     label: 'animação e física',
@@ -50,7 +80,7 @@ const PACKS = {
   voice: {
     label: 'voz e áudio',
     tools: ['generate_voice', 'list_voices', 'add_audio', 'lip_sync', 'lip_sync_face'],
-    test: /(\bvoz\b|\bvozes\b|\bfal(?:a|as|ar|ando|e|em)\b|narra[çcrd]|narrador|dubl|[áa]udio|\bsom\b|\bdiz(?:er|endo)?\b|sotaque|\bvoice\b|\bspeech\b|\btts\b)/i,
+    test: /(\bvoz\b|\bvozes\b|\bfal(?:a|as|ar|ando|e|em)\b|narra[çcrd]|narrador|dubl|[áa]udio|\bdiz(?:er|endo)?\b|sotaque|\bvoice\b|\bspeech\b|\btts\b)/i,
   },
   photo: {
     label: 'foto vira malha',
@@ -62,6 +92,40 @@ const PACKS = {
 const PACK_OF = new Map()
 for (const [pack, { tools }] of Object.entries(PACKS)) {
   for (const tool of tools) PACK_OF.set(tool, [...(PACK_OF.get(tool) || []), pack])
+}
+
+// Manual curto para janela pequena: a primeira frase diz o que a tool faz, o resto o erro ensina.
+const LONG_MANUALS = new Set(['add_module', 'add_vehicle', 'build_house', 'build_layout', 'add_shape'])
+
+function clip(text, limit) {
+  const value = String(text || '')
+  if (value.length <= limit) return value
+  const cut = value.slice(0, limit)
+  const stop = Math.max(cut.lastIndexOf('. '), cut.lastIndexOf('; '), cut.lastIndexOf(': '))
+  return stop > limit * 0.5 ? cut.slice(0, stop + 1) : cut.slice(0, cut.lastIndexOf(' '))
+}
+
+function slimSchema(node, limit) {
+  if (Array.isArray(node)) return node.map((item) => slimSchema(item, limit))
+  if (!node || typeof node !== 'object') return node
+  const out = {}
+  for (const [key, value] of Object.entries(node)) {
+    out[key] = key === 'description' && typeof value === 'string' ? clip(value, limit) : slimSchema(value, limit)
+  }
+  return out
+}
+
+const slimmed = new WeakMap()
+function slimTool(tool) {
+  if (!slimmed.has(tool)) {
+    const { name, description, parameters } = tool.function
+    const long = LONG_MANUALS.has(name)
+    slimmed.set(tool, {
+      ...tool,
+      function: { name, description: long ? description : clip(description, 230), parameters: slimSchema(parameters, long ? 400 : 80) },
+    })
+  }
+  return slimmed.get(tool)
 }
 
 // "não mexa no rosto" ativa o pacote do mesmo jeito: sobrar tool custa tokens, faltar custa
@@ -80,9 +144,11 @@ function packsForScene(data) {
   for (const obj of data.objects || []) {
     if (obj.armature || obj.shape_keys || obj.shape_key_action) packs.add('people')
     if (obj.action || obj.rigid_body) packs.add('motion')
+    if (obj.module === 'veiculo' || obj.module === 'peca_de_veiculo') packs.add('vehicles')
+    else if (obj.module) packs.add('modular')
   }
   const audio = data.audio
-  if (Array.isArray(audio) ? audio.length : audio && (audio.strips || []).length) packs.add('voice')
+  if (Array.isArray(audio) ? audio.length : audio && (audio.strips || []).length) packs.add('voice').add('sound')
   return packs
 }
 
@@ -98,4 +164,4 @@ function dormantPacks(active, availableNames) {
   )
 }
 
-module.exports = { PACKS, PACK_OF, packsForText, packsForScene, toolActive, dormantPacks }
+module.exports = { PACKS, PACK_OF, slimTool, packsForText, packsForScene, toolActive, dormantPacks }

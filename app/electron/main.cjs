@@ -51,6 +51,15 @@ let config = null
 let sessionInfo = null
 let sceneSync = null
 let playbackLive = null
+const PANEL_TOOLS = new Set([
+  'edit_module',
+  'edit_vehicle',
+  'edit_human',
+  'edit_sound',
+  'set_transform',
+  'delete_object',
+  'duplicate_object',
+])
 let lastSyncedRev = 0
 let lastSyncAt = 0
 let syncTimer = null
@@ -490,6 +499,46 @@ function setupIpc() {
       return result
     } catch (error) {
       return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  // Painel Ajustar: a ficha da peça escolhida e a edição à mão, com as mesmas tools da IA.
+  ipcMain.handle('scene:form', async (_event, name) => {
+    if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
+    try {
+      return await bridge.call('object_form', { object: String(name || '') }, 8000)
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  ipcMain.handle('scene:edit', async (_event, request) => {
+    if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
+    const { tool, args } = request && typeof request === 'object' ? request : {}
+    if (!PANEL_TOOLS.has(tool)) return { ok: false, error: 'Ajuste não permitido pelo painel.' }
+    try {
+      const result = await bridge.call(tool, args || {}, 90000)
+      if (result && result.ok) scheduleSceneSync(0)
+      return result
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  // Som da cena já mixado, para tocar junto com o espelho.
+  ipcMain.handle('scene:sound', async (_event, known) => {
+    if (!bridge || !bridge.connected) return null
+    try {
+      const result = await bridge.call('scene_sound', {}, 60000)
+      const data = result && result.ok ? result.data : null
+      if (!data || !data.path) return null
+      const info = { id: data.id, fps: data.fps, frameStart: data.frame_start }
+      if (data.id === known) return info
+      const file = path.resolve(data.path)
+      if (!file.startsWith(path.resolve(AUDIO_DIR) + path.sep)) return null
+      return { ...info, bytes: fs.readFileSync(file) }
+    } catch {
+      return null
     }
   })
 

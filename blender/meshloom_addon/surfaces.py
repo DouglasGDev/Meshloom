@@ -149,6 +149,43 @@ def _cloth(rng, c):
     return c * (0.86 + 0.20 * weave + 0.06 * _noise(rng, 20))[..., None], weave * 0.0004
 
 
+def _bark(rng, c):
+    furrow = _noise(rng, 40, (1.0, 6.0))
+    ridge = np.clip(np.abs(furrow) * 3.2, 0, 1)
+    fine = _noise(rng, 130, (1, 3))
+    return c * (0.55 + 0.55 * ridge + 0.16 * fine)[..., None], ridge * 0.012 + fine * 0.0015
+
+
+def _white_bark(rng, c):
+    dash = np.clip((_noise(rng, 26, (0.5, 5.0)[::-1]) - 0.30) * 5, 0, 1)
+    fine = _noise(rng, 90, (1, 3))
+    return c * (0.96 + 0.05 * fine)[..., None] * (1 - 0.80 * dash)[..., None], -dash * 0.002
+
+
+def _leafy(rng, c):
+    # Cada folha lê um ponto: manchas largas dão tons diferentes de folha para folha.
+    a, b = _noise(rng, 26), _noise(rng, 9)
+    warm = np.clip(a * 1.6, -1, 1)
+    return c * np.stack([1 + 0.42 * warm + 0.18 * b, 1 + 0.26 * warm + 0.16 * b, 1 + 0.10 * warm], 2), np.zeros((SIZE, SIZE))
+
+
+def _rock(rng, c):
+    a, b, d = _noise(rng, 5), _noise(rng, 22), _noise(rng, 110)
+    moss = np.clip((_noise(rng, 6) - 0.30) * 3, 0, 1)[..., None] * 0.35
+    rgb = c * (0.92 + 0.22 * a + 0.20 * b + 0.18 * d)[..., None]
+    return rgb * (1 - moss) + np.array([0.33, 0.38, 0.24]) * (1 + 0.3 * d)[..., None] * moss, b * 0.02 + d * 0.006
+
+
+def _sand(rng, c):
+    n, rip = _noise(rng, 200), _noise(rng, 16, (0.8, 3.0))
+    return c * (1 + 0.10 * n + 0.07 * rip)[..., None], rip * 0.02 + n * 0.002
+
+
+def _water(rng, c):
+    n = _noise(rng, 12) + 0.5 * _noise(rng, 34)
+    return np.broadcast_to(c, (SIZE, SIZE, 3)) * (1 + 0.06 * n)[..., None], n * 0.018
+
+
 # nome: (gerador ou None, tamanho em m [u, v], cor, rugosidade, metal, extras)
 SURFACES = {
     "tijolo": (_brick, (1.0, 0.96), "#A4553A", 0.9, 0, {}),
@@ -177,6 +214,22 @@ SURFACES = {
     "plastico": (None, (1, 1), "#D9DADC", 0.35, 0, {}),
     "borracha": (None, (1, 1), "#1E1F21", 0.85, 0, {}),
     "vidro": (None, (1, 1), "#D5E6EA", 0.03, 0, {"alpha": 0.22}),
+    "vidro_escuro": (None, (1, 1), "#0A0D0F", 0.03, 0, {"alpha": 0.72}),
+    "lataria": (None, (1, 1), "#B3121D", 0.32, 0.25, {"coat": 1.0}),
+    "preto_brilhante": (None, (1, 1), "#0B0C0E", 0.12, 0, {"coat": 0.6}),
+    "plastico_preto": (None, (1, 1), "#17181A", 0.6, 0, {}),
+    "cromado": (None, (1, 1), "#D9DCE0", 0.08, 1, {}),
+    "lanterna": (None, (1, 1), "#A30B12", 0.12, 0, {"glow": 0.35, "coat": 1.0}),
+    "farol": (None, (1, 1), "#F4F8FF", 0.2, 0, {"glow": 3.0}),
+    "casca": (_bark, (0.9, 1.6), "#6B4F3A", 0.95, 0, {}),
+    "casca_clara": (_white_bark, (0.7, 0.9), "#E8E4DA", 0.75, 0, {}),
+    "folha": (_leafy, (1.0, 1.0), "#4E7F33", 0.55, 0, {"thin": 0.35}),
+    "petala": (_leafy, (1.0, 1.0), "#F1D9E2", 0.6, 0, {"flat": 0.55, "thin": 0.3}),
+    "rocha": (_rock, (2.4, 2.4), "#8B8780", 0.93, 0, {}),
+    "areia": (_sand, (3.0, 3.0), "#D9BE8C", 1.0, 0, {}),
+    "neve": (_sand, (4.0, 4.0), "#F3F6FA", 0.7, 0, {"flat": 0.6}),
+    "agua": (_water, (4.0, 4.0), "#1D5C6B", 0.05, 0, {"alpha": 0.86}),
+    "lava": (None, (1, 1), "#FF5A14", 0.8, 0, {"glow": 7.0}),
     "luz": (None, (1, 1), "#FFE3B0", 0.5, 0, {"glow": 6.0}),
     "luz_vermelha": (None, (1, 1), "#FF3524", 0.5, 0, {"glow": 5.0}),
     "luz_azul": (None, (1, 1), "#3FA9FF", 0.5, 0, {"glow": 5.0}),
@@ -204,6 +257,16 @@ def size_of(kind):
 
 def has_grain(mat):
     return (mat[0] if isinstance(mat, tuple) else mat).startswith("madeira")
+
+
+def flat(kind, color=None):
+    """Mesma superfície em cor chapada, para low poly. Vidro, luz e metal guardam o jeito deles."""
+    make, _, base, _, metal, extra = SURFACES[kind]
+    if kind in ("vidro", "vidro_escuro"):
+        return material("plastico", color or ("#9CC4D4" if kind == "vidro" else "#2C3A44"))
+    if "glow" in extra and extra["glow"] > 1 or (metal and make is None):
+        return material(kind, color)
+    return material("plastico", color or base)
 
 
 def material(kind, color=None):
@@ -234,6 +297,10 @@ def material(kind, color=None):
         bsdf.inputs["Alpha"].default_value = extra["alpha"]
         mat.surface_render_method = "BLENDED"
         linear = (*linear[:3], 0.3)
+    if "thin" in extra:  # folha deixa passar luz
+        bsdf.inputs["Subsurface Weight"].default_value = extra["thin"]
+        bsdf.inputs["Subsurface Radius"].default_value = (0.02, 0.03, 0.01)
+        bsdf.inputs["Subsurface Scale"].default_value = 0.05
     if "glow" in extra:
         bsdf.inputs["Emission Color"].default_value = linear
         bsdf.inputs["Emission Strength"].default_value = extra["glow"]

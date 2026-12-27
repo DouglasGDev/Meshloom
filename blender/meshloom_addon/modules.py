@@ -8,14 +8,16 @@ import json
 import math
 import os
 import re
+import zlib
 
 import bpy
+import numpy as np
 from mathutils import Matrix, Vector
 
-from . import buildkit, modules_build, modules_things, scene, surfaces, tools
+from . import buildkit, modules_build, modules_nature, modules_things, scene, surfaces, tools
 
-KINDS = {**modules_build.KINDS, **modules_things.KINDS}
-STYLES = {**modules_build.STYLES, **modules_things.STYLES}
+KINDS = {**modules_build.KINDS, **modules_things.KINDS, **modules_nature.KINDS}
+STYLES = {**modules_build.STYLES, **modules_things.STYLES, **modules_nature.STYLES}
 MAX_VERTS = 400000
 # Metal polido fino precisa de poucos milímetros; terreno passa de cem.
 MIN_SIZE, MAX_SIZE = 0.001, 1000.0
@@ -33,6 +35,7 @@ class Params:
         args = args or {}
         fn, size, styles, main, side, _ = KINDS[kind]
         self.fn = fn
+        self.low = bool(args.get("low_poly"))
         self.style = args.get("style") or (styles[0] if styles else "")
         own = STYLES.get((kind, self.style), (None, None, None))
         size, main, side = own[0] or size, own[1] or main, own[2] or side
@@ -85,7 +88,7 @@ def _openings(raw, width, height):
 
 PIECE_KEYS = {
     "kind", "style", "width_m", "depth_m", "height_m", "material", "color", "second_material", "second_color",
-    "detail_material", "detail_color", "count", "openings", "open_deg", "overhang_m", "rail", "path_m",
+    "detail_material", "detail_color", "count", "openings", "open_deg", "overhang_m", "rail", "path_m", "low_poly",
 }
 # Material do detalhe quando só a cor dele é pedida; fora daqui, é o da peça.
 SECOND = {
@@ -142,12 +145,13 @@ def _params(args):
 
 
 # Medida única escala a peça toda; nas outras (parede, mesa, estante) cada medida é independente.
-SCALED = {"roda", "engrenagem", "parafuso", "porca", "mola", "helice", "antena", "motor", "pistao", "luminaria", "cadeira"}
+SCALED = {"roda", "engrenagem", "parafuso", "porca", "mola", "helice", "antena", "motor", "pistao", "luminaria", "cadeira"} | modules_nature.SCALED
 
 
 def _build(a):
-    b = buildkit.Build()
-    a.fn(b, a)
+    with buildkit.low_poly(a.low):
+        b = buildkit.Build()
+        a.fn(b, a)
     if len(b.verts) > MAX_VERTS:
         raise _error(f"A peça passou de {MAX_VERTS} vértices.", "Diminua a medida ou count; repita com repeat.")
     if not b.faces:
@@ -228,16 +232,7 @@ def _size_text(obj):
     return " × ".join(tools._fmt(v) for v in obj.dimensions) + " m"
 
 
-def tool_add_module(args):
-    args = {k: v for k, v in args.items() if v is not None}
-    tools._reject_unknown(args, PIECE_KEYS | PLACE_KEYS, 'Ex.: {"name":"SN_Mesa","kind":"mesa","width_m":1.6}.')
-    name = _free(args.get("name"))
-    kind, a = _params(args)
-    location = tools._vec(args.get("location_m", [0, 0, 0]), "location_m")
-    rotation = _turn(args.get("rotation_deg"))
-    repeat = args.get("repeat")
-    if args.get("attach") and isinstance(args["attach"], dict):
-        tools._lookup(args["attach"].get("to"))
+def _repeated(kind, a, repeat):
     b = _build(a)
     if repeat is not None:
         if not isinstance(repeat, dict) or not isinstance(repeat.get("count"), list) or len(repeat["count"]) != 3:
@@ -253,10 +248,30 @@ def tool_add_module(args):
         b.repeat(counts, step)
         shift = Matrix.Translation([-step[0] * (counts[0] - 1) / 2, -step[1] * (counts[1] - 1) / 2, 0])
         b.verts = [shift @ v for v in b.verts]
+    return b
+
+
+def _piece_mesh(name, spec):
+    kind, a = _params({k: v for k, v in spec.items() if k != "repeat"})
+    return _repeated(kind, a, spec.get("repeat")).mesh(name)
+
+
+def tool_add_module(args):
+    args = {k: v for k, v in args.items() if v is not None}
+    tools._reject_unknown(args, PIECE_KEYS | PLACE_KEYS, 'Ex.: {"name":"SN_Mesa","kind":"mesa","width_m":1.6}.')
+    name = _free(args.get("name"))
+    kind, a = _params(args)
+    location = tools._vec(args.get("location_m", [0, 0, 0]), "location_m")
+    rotation = _turn(args.get("rotation_deg"))
+    repeat = args.get("repeat")
+    if args.get("attach") and isinstance(args["attach"], dict):
+        tools._lookup(args["attach"].get("to"))
+    b = _repeated(kind, a, repeat)
     before = scene.snapshot_state()
     obj = _new(name, b, location)
     obj.rotation_euler = [math.radians(v) for v in rotation]
     obj["meshloom_module"] = kind
+    _remember(obj, args)
     if args.get("attach") is not None:
         try:
             _snap(obj, args["attach"])
@@ -285,6 +300,56 @@ def tool_add_module(args):
         data["module_m"], data["pitch_radius_m"] = round(m, 6), round(m * (a.n or 20) / 2, 6)
         text += f" Módulo {m * 1000:.3g} mm; o centro da vizinha fica à soma dos raios primitivos (este: {data['pitch_radius_m']} m)."
     return _finish(before, [obj], text, data)
+
+
+def _remember(obj, args):
+    """A receita fica na peça: dá para reajustar depois, e saber se alguém editou a malha."""
+    obj["meshloom_spec"] = json.dumps({k: v for k, v in args.items() if k in PIECE_KEYS or k == "repeat"})
+    obj["meshloom_print"] = mesh_print(obj)
+
+
+def mesh_print(obj):
+    """Impressão da peça: muda se a malha foi editada ou o material trocado."""
+    mesh = obj.data
+    co = np.empty(len(mesh.vertices) * 3, np.float32)
+    mesh.vertices.foreach_get("co", co)
+    return f"{len(mesh.polygons)}:{zlib.crc32(np.round(co, 4).tobytes() + '|'.join(m.name if m else '' for m in mesh.materials).encode())}"
+
+
+def tool_edit_module(args):
+    """Refaz a peça com outra medida, estilo ou cor, sem mudar lugar, nome, animação nem filhos."""
+    args = dict(args)
+    tools._reject_unknown(args, PIECE_KEYS | {"object", "repeat", "reset"}, 'Ex.: {"object":"SN_Mesa","width_m":1.8,"color":"#5A3822"}.')
+    obj = tools._lookup(args.pop("object", None))
+    reset = bool(args.pop("reset", False))
+    if "meshloom_spec" not in obj:
+        raise error_not_module(obj)
+    if obj.get("meshloom_print") != mesh_print(obj) and not reset:
+        raise _error(f"{obj.name} foi editada à mão (malha ou material); refazer apagaria isso.", "Passe reset true para refazer do molde, ou ajuste com set_transform e assign_material.", "EDITED_BY_HAND")
+    spec = json.loads(obj["meshloom_spec"])
+    if args.get("kind") and args["kind"] != spec["kind"]:
+        spec = {"kind": args["kind"]}
+    if args.get("style") and args["style"] != spec.get("style"):  # estilo novo traz as medidas dele
+        same = {k: spec.pop(k) for k in ("width_m", "depth_m", "height_m") if k in spec}
+        if not (spec["kind"], args["style"]) in STYLES:
+            spec.update(same)
+    spec.update(args)
+    spec = {k: v for k, v in spec.items() if v is not None}  # null volta ao padrão
+    mesh = _piece_mesh(obj.name, spec)
+    before = scene.snapshot_state()
+    old = obj.data
+    obj.data = mesh
+    if old.users == 0:
+        bpy.data.meshes.remove(old)
+    obj["meshloom_module"] = spec["kind"]
+    _remember(obj, spec)
+    changed = ", ".join(sorted(args)) or "molde"
+    return _finish(before, [obj], f"{obj.name}: {spec['kind']} refeita ({changed}), {_size_text(obj)}, {scene.triangles(obj)} tris. Lugar e animação mantidos.", {"name": obj.name, "spec": spec})
+
+
+def error_not_module(obj):
+    hint = "Veículo: edit_vehicle. Pessoa: edit_human. Outra peça: set_transform, assign_material, mesh_edit."
+    return _error(f"{obj.name} não veio do add_module.", hint)
 
 
 JOINED = {"parede", "piso", "muralha", "cerca", "rua", "guarda_corpo", "trilho", "viga", "container", "arco", "painel", "bancada", "armario", "estante"}
@@ -953,6 +1018,7 @@ def _source_mesh(spec, cell):
 
 HANDLERS = {
     "add_module": tool_add_module,
+    "edit_module": tool_edit_module,
     "snap_to": tool_snap_to,
     "build_house": tool_build_house,
     "build_layout": tool_build_layout,
@@ -960,10 +1026,12 @@ HANDLERS = {
 MUTATING = set(HANDLERS)
 
 
-def _load_schemas():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "modules_schemas.json")
+def load_schemas(name):
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), f"{name}_schemas.json")
+    if not os.path.isfile(path):  # manual_pecas.py ainda vai gerar
+        return []
     with open(path, encoding="utf-8") as fh:
         return [{"type": "function", "function": item} for item in json.load(fh)]
 
 
-SCHEMAS = _load_schemas()
+SCHEMAS = load_schemas("modules")

@@ -16,7 +16,7 @@ Como o instalador ainda não tem assinatura digital paga, o Windows pode mostrar
 
 Na primeira vez, o app mostra o que falta na máquina e instala com um clique:
 
-- **Instalar o básico** (menos de 1 GB para baixar): Blender, OpenCode com um modelo grátis pela internet e o acervo de pessoas e animais.
+- **Instalar o básico** (menos de 1 GB para baixar): Blender, OpenCode com um modelo grátis pela internet, o acervo de pessoas e animais, as peças prontas e os sons.
 - **Instalar tudo, com IA local** (mais uns 12 GB): também o Ollama e os modelos que rodam na sua placa de vídeo.
 
 O Blender trabalha escondido: você não precisa abrir nem saber usar.
@@ -87,13 +87,51 @@ Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impress�
 
 </details>
 
+### Carros e motos
+
+![Esportivo, viatura, picape, motos e scooter](docs/media/veiculos.jpg)
+
+"Um esportivo preto que bate a porta e arranca." Quinze modelos em tamanho real: sedã, hatch, SUV, esportivo, picape, jipe, clássico, van, ônibus, caminhão, quatro tipos de moto e scooter.
+
+- **Tudo em peças:** portas, capô e porta-malas abrem, rodas giram e o guidão vira. Dá para animar ou trocar cada uma.
+- **Monte o seu:** cor, rodas, faróis, grade e 22 acessórios, de rack e asa a sirene, baú e alforje.
+
+### Natureza, luz e low poly
+
+![Lago com montanha nevada ao fundo e cena de estrada em low poly](docs/media/natureza.jpg)
+
+- **Natureza:** árvores de 8 tipos com folha e casca, arbusto, flor, capim, pedra, montanha, dunas e lago. Cada número de semente dá uma planta diferente.
+- **Luz pronta:** dia, manhã, fim de tarde, noite, interior e três estúdios, já no tamanho da cena.
+- **Low poly:** qualquer peça tem versão leve e facetada, para jogo. Pessoa, animal e modelo importado também convertem, e a animação continua.
+
+### Som que segue a animação
+
+A IA lê o que acontece na cena e põe o som no quadro certo: partida, motor que sobe com a velocidade e troca de marcha, freada, porta batendo, passo a cada pé no chão, latido, bola quicando. Com câmera, o carro que passa muda de lado e de tom.
+
+São 409 gravações livres em 50 classes, de moto e trem a chuva e multidão, e você pode usar um arquivo seu. O som toca no app junto com a animação e sai no vídeo: peça "exporte em vídeo".
+
+### Mexa em qualquer peça
+
+![Painel Ajustar com as opções do carro ao lado do Blender ao vivo](docs/media/ajustar.jpg)
+
+Clique numa peça e abra a aba **Ajustar**: medida, cor, material, estilo, posição, rodas, acessórios, volume do som. O que você mexe à mão fica, mesmo quando a IA muda outra parte.
+
+<details>
+<summary><b>Limites e créditos de veículos e sons</b></summary>
+
+- Trem, avião, barco e trator não têm modelo pronto: a IA monta com peças.
+- Os veículos são desenhos nossos, sem marca. As imagens foram montadas por script com as mesmas ferramentas que a IA usa.
+- O motor é gerado na hora, para acompanhar a velocidade da cena. As outras gravações são CC0, do Freesound, pelo conjunto [FSD50K](https://zenodo.org/records/4060432); quem gravou está em `CREDITOS.md`, na pasta `sons`.
+
+</details>
+
 ### Peças modulares
 
 ![Casa com varanda, apartamento mobiliado, castelo e fábrica](docs/media/pecas.jpg)
 
 "Uma casa de dois quartos com varanda." "Um castelo com quatro torres." "Uma linha de produção." A IA monta com peças que já se encaixam, em medida real e com textura.
 
-- **48 peças com medida, estilo, material e cor à escolha:** parede, telhado, escada, móvel, bancada, rua, torre, engrenagem, tubo, roda, esteira, contêiner e outras.
+- **56 peças com medida, estilo, material e cor à escolha:** parede, telhado, escada, móvel, bancada, rua, torre, engrenagem, tubo, roda, esteira, contêiner e outras.
 - **Casa pela planta:** cada letra é um cômodo; paredes, portas, janelas, pisos e telhado saem prontos.
 - **Cidade, castelo ou fase de jogo pelo mapa:** ruas e muralhas se ligam sozinhas, com curva e cruzamento.
 - **854 peças prontas em estilo de jogo:** cidade, masmorra, restaurante, base espacial, halloween e vila medieval.
@@ -110,8 +148,8 @@ As quatro cenas foram montadas por script com as mesmas ferramentas que a IA usa
 
 As receitas são as **habilidades** do Meshloom, em [`app/skills`](app/skills): medidas reais, método e um exemplo testado no Blender. A que combina com o pedido entra sozinha na conversa, e o modelo abre as outras quando precisa.
 
-- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, ambiente, casa e cidade, peças modulares, personagem, rosto e cabelo, animal, robô, material e luz.
-- **Animar:** objeto com peso, dobradiça e mecanismo, loop, caminhada, gesto, câmera.
+- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, low poly, ambiente, casa e cidade, peças modulares, personagem, rosto e cabelo, animal, robô, material e luz.
+- **Animar:** objeto com peso, dobradiça e mecanismo, loop, caminhada, gesto, câmera, sonoplastia.
 
 Para ensinar algo novo, crie uma pasta com um `SKILL.md`; o formato está em [Desenvolvimento](docs/08-development.md).
 
@@ -221,7 +259,7 @@ blender --background --factory-startup --python blender/tests/test_living.py
 blender --background --factory-startup --python blender/tests/test_modules.py
 ```
 
-São 18 arquivos e 1405 checks em 2026-12-27 (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 20 arquivos e 1628 checks em 2026-12-27 (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

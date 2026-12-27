@@ -55,6 +55,13 @@ const SOURCES = {
     root: 'pecas',
     needGb: 0.2,
   },
+  // Sons CC0 do FSD50K, cortados e nivelados por blender/acervo/sons.py.
+  sons: {
+    url: 'https://github.com/DouglasGDev/Meshloom/releases/download/sons-1/sons-1.zip',
+    hash: 'eceac66b2d59d36780b2fcd990ca55853724bf38d1f7bcafad91f7423b92fa38',
+    root: 'sons',
+    needGb: 0.2,
+  },
   ollama: {
     url: 'https://github.com/ollama/ollama/releases/download/v0.40.26/OllamaSetup.exe',
     hash: 'c9863bd8abebee1edc956b10513ee80e553e8a9e23c23b3b2ba342e9d4ffcd66',
@@ -63,9 +70,10 @@ const SOURCES = {
 }
 
 // Com estes o app já modela, pelo modelo grátis do OpenCode. O resto é a IA local.
-const BASICS = ['blender', 'opencode', 'rhubarb', 'acervo', 'pecas']
+const BASICS = ['blender', 'opencode', 'rhubarb', 'acervo', 'pecas', 'sons']
 const ACERVO_MARK = 'acervo-1.txt'
 const PECAS_MARK = 'pecas-1.txt'
+const SONS_MARK = 'sons-1.txt'
 
 function blenderVersion(text) {
   const match = /Blender (\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text || ''))
@@ -193,6 +201,18 @@ function checkPecas() {
   }
 }
 
+function checkSons() {
+  const ok = fs.existsSync(path.join(process.env.MESHLOOM_SONS_DIR || programPath('sons'), SONS_MARK))
+  return {
+    id: 'sons',
+    label: 'Biblioteca de sons',
+    required: false,
+    installable: WINDOWS,
+    state: ok ? 'ok' : 'missing',
+    detail: ok ? 'instalado' : 'sem ela a animação fica muda; um arquivo seu continua entrando',
+  }
+}
+
 // Pronto = tem Blender e pelo menos um caminho até um modelo: o provedor escolhido ou o OpenCode.
 function isReady(items) {
   const ok = (id) => items.some((item) => item.id === id && item.state === 'ok')
@@ -207,6 +227,7 @@ async function checkMachine(config) {
       checkRhubarb(),
       checkAcervo(),
       checkPecas(),
+      checkSons(),
       config.provider === 'ollama' ? checkOllama(config) : [],
     ])
   )
@@ -290,6 +311,7 @@ function installItem(id, config, onLine) {
   if (id === 'rhubarb') return installRhubarb(onLine)
   if (id === 'acervo') return installArchive('acervo', SOURCES.acervo, ACERVO_MARK, onLine)
   if (id === 'pecas') return installArchive('pecas', SOURCES.pecas, PECAS_MARK, onLine)
+  if (id === 'sons') return installArchive('sons', SOURCES.sons, SONS_MARK, onLine)
   if (id.startsWith('model:') && wantedModels(config).includes(id.slice(6))) return pullModel(config, id.slice(6), onLine)
   throw new Error('Item desconhecido: ' + id)
 }

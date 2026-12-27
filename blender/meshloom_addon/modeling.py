@@ -985,6 +985,9 @@ def tool_duplicate_object(args):
     )
     source = _mesh_object(args.get("object"))
     mode = args.get("mode")
+    whole = "meshloom_vehicle" in source
+    if whole and mode == "mirror":
+        raise _error("Veículo não se espelha: a placa e o volante sairiam trocados.", "Use mode linear ou radial.")
     if mode not in {"mirror", "radial", "linear"}:
         raise _error(
             "mode precisa ser mirror, radial ou linear.",
@@ -1046,6 +1049,11 @@ def tool_duplicate_object(args):
     names = []
     index = 2
     for transform in transforms:
+        if whole:
+            from . import vehicles
+
+            names.append(vehicles.copy_vehicle(source, transform @ world).name)
+            continue
         while bpy.data.objects.get(f"{base}_{index}") is not None:
             index += 1
         copy = source.copy()
@@ -1153,7 +1161,7 @@ def tool_export_model(args):
         raise _error(f"format precisa ser um de {', '.join(EXPORT_FORMATS)}.")
     names = args.get("objects")
     if names is None:
-        chosen = [o for o in scene.meshloom_objects() if o.type in {"MESH", "ARMATURE", "EMPTY", "CURVES"}]
+        chosen = [o for o in scene.meshloom_objects() if o.type in {"MESH", "ARMATURE", "EMPTY", "CURVES"} and not o.get("meshloom_env")]  # o fundo do estúdio não é peça
     else:
         if not isinstance(names, list) or not names:
             raise _error("objects precisa ser uma lista de nomes SN_*.")
@@ -1163,6 +1171,8 @@ def tool_export_model(args):
 
         for o in list(chosen):
             top = people.person_rig(o) if "meshloom_human" in o or "meshloom_look" in o else animals.animal_root(o)
+            if top is None and o.children:  # carro com as rodas, mapa com as peças
+                top = o
             if top is not None:
                 chosen += [c for c in (top, *top.children_recursive) if c not in chosen and not c.hide_render]
     if not any(o.type == "MESH" for o in chosen):
@@ -1179,7 +1189,7 @@ def tool_export_model(args):
         )
     names_out = [o.name for o in chosen]
     ribbons_out, hair_left = len(ribbons), fmt == "stl" and had_hair
-    selected = [o for o in bpy.context.view_layer.objects if o.select_get()]
+    selected = [o for o in bpy.context.view_layer.objects if o is not None and o.select_get()]
     active = bpy.context.view_layer.objects.active
     # O exportador percorre todos os quadros de todos os clipes. O cabelo já virou fita: simular
     # os fios a cada quadro só faria a exportação passar de segundos para minutos.

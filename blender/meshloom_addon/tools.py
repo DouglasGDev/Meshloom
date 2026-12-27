@@ -172,6 +172,8 @@ def _fmt(value):
 
 
 def _vec(values, label, positive=False, allow_zero=True):
+    if label == "rotation_deg" and isinstance(values, (int, float)) and not isinstance(values, bool):
+        values = [0, 0, values]  # um número só é giro em Z, como nas peças modulares
     if not isinstance(values, (list, tuple)) or len(values) != 3:
         raise ToolError("INVALID_PARAM", f"{label} precisa ser uma lista de 3 números.")
     out = []
@@ -780,6 +782,12 @@ def tool_delete_object(args):
         changed = scene.diff_state(before, scene.snapshot_state())
         scene.bump()
         return {"summary": f"{name} removido com {len(gone) - 1} partes (roupa, cabelo, esqueleto).", "data": {"removed": gone}, "changed": changed}
+    if "meshloom_vehicle" in obj:  # veículo sai inteiro, com as peças e o som dele
+        gone = vehicles.remove_vehicle(obj)
+        bpy.context.view_layer.update()
+        changed = scene.diff_state(before, scene.snapshot_state())
+        scene.bump()
+        return {"summary": f"{name} removido com {len(gone) - 1} peças.", "data": {"removed": gone}, "changed": changed}
     children = [child.name for child in obj.children]
     for child_name in children:
         _parent(bpy.data.objects[child_name], None)
@@ -3116,8 +3124,8 @@ def tool_add_audio(args):
     editor, strips = _audio_strips(sc)
     if strips is None:
         if editor is None:
-            editor = sc.sequence_editor_create()
-        strips = getattr(editor, "strips", None) or getattr(editor, "sequences", None)
+            sc.sequence_editor_create()
+        editor, strips = _audio_strips(sc)
     if strips is None:
         raise ToolError(
             "UNSUPPORTED",
@@ -10063,9 +10071,9 @@ SCHEMAS = [
 
 
 # Fica no fim porque modeling usa os helpers daqui (_lookup, _vec, ToolError...).
-from . import animals, modeling, modules, parts, people  # noqa: E402
+from . import animals, modeling, modules, parts, people, sounds, stage, vehicles  # noqa: E402
 
-for _module in (modeling, people, animals, modules, parts):
+for _module in (modeling, people, animals, modules, parts, vehicles, sounds, stage):
     HANDLERS.update(_module.HANDLERS)
     MUTATING.update(_module.MUTATING)
     SCHEMAS.extend(getattr(_module, "SCHEMAS", []))  # os de parts vêm no arquivo de modules

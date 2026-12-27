@@ -230,6 +230,7 @@ Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um prov
 | Rhubarb | zip 1.14.0 do GitHub do projeto |
 | Pessoas e animais | zip `acervo-1` das releases deste repositório (§6.4) |
 | Kits de peças prontas | zip `pecas-1` das releases deste repositório (§6.5) |
+| Biblioteca de sons | zip `sons-1` das releases deste repositório (§6.6) |
 | Ollama | instalador 0.40.26 do GitHub do projeto, em modo silencioso; instalado e desligado, só liga |
 | Modelos | `POST /api/pull` do Ollama |
 
@@ -270,6 +271,10 @@ Para publicar outro, suba o número, crie a release `acervo-<n>` **sem** marcá-
 ### 6.5 Kits de peças prontas
 
 Um zip de 12 MB, fora do git, com 854 peças de 8 kits [KayKit](https://github.com/KayKit-Game-Assets) (CC0), a licença de cada um e `pecas.json`, com arquivo, escala e medida. [`pecas.py`](../blender/acervo/pecas.py) monta a pasta a partir dos `.zip` do GitHub e mede cada peça no Blender; compacte-a como `pecas/`. Publicar segue a regra do acervo: release `pecas-<n>`, `url`, `hash` e `PECAS_MARK`. Em desenvolvimento, `MESHLOOM_PECAS_DIR` aponta para outra pasta.
+
+### 6.6 Biblioteca de sons
+
+Um zip de 21 MB, fora do git, com 409 gravações CC0, `sons.json` e os créditos. [`sons_lista.txt`](../blender/acervo/sons_lista.txt) é a curadoria (classe/evento, contínuo ou não, duração, palavras de busca e ids do FSD50K) e [`sons.py`](../blender/acervo/sons.py) baixa, recusa o que não for CC0, corta o silêncio, nivela, emenda os contínuos e cataloga. Publicar segue a regra do acervo: release `sons-<n>`, `url`, `hash` e `SONS_MARK`. Em desenvolvimento, `MESHLOOM_SONS_DIR` aponta para outra pasta.
 
 ## 7. Topologia e protocolo
 

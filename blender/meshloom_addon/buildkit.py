@@ -9,6 +9,22 @@ from mathutils import Matrix, Vector
 from . import surfaces
 
 
+LOW = [False]
+
+
+class low_poly:
+    """Dentro deste bloco toda peça nasce facetada, com poucos lados e cor chapada."""
+
+    def __init__(self, on=True):
+        self.on = bool(on)
+
+    def __enter__(self):
+        self.before, LOW[0] = LOW[0], self.on
+
+    def __exit__(self, *_):
+        LOW[0] = self.before
+
+
 class Build:
     """Acumula faces por material. Tudo em metros, base da peça em z=0, frente para -Y."""
 
@@ -16,6 +32,7 @@ class Build:
         self.verts, self.faces, self.uvs, self.slots, self.smooth = [], [], [], [], []
         self.materials = []
         self.matrix = Matrix.Identity(4)
+        self.low = LOW[0]
         self.world_uv = False  # casa: a textura segue sem emenda de uma parede para a outra
 
     # -- apoio
@@ -33,6 +50,7 @@ class Build:
     def add(self, points, faces, mat, smooth=False, grain=None, uvs=None):
         """grain: direção do veio; a textura corre por ela em cada face plana."""
         slot = self.slot(mat)
+        smooth = smooth and not self.low
         w, h = surfaces.size_of(self.materials[slot][0])
         points = [Vector(p) for p in points]
         flip = self.matrix.determinant() < 0
@@ -67,6 +85,22 @@ class Build:
             self.slots.append(slot)
             self.smooth.append(smooth)
 
+    def skin(self, points, groups, smooth=True):
+        """Pele contínua com vários materiais: {material: faces}. Os vértices são de todos, sem emenda na luz."""
+        smooth = smooth and not self.low
+        base = len(self.verts)
+        flip = self.matrix.determinant() < 0
+        self.verts.extend(self.matrix @ Vector(p) for p in points)
+        for mat, faces in groups.items():
+            slot = self.slot(mat)
+            w, h = surfaces.size_of(self.materials[slot][0])
+            for face in faces:
+                order = face[::-1] if flip else face
+                self.faces.append([base + i for i in order])
+                self.uvs.append([(points[i][0] / w, (points[i][1] + points[i][2]) / h) for i in order])
+                self.slots.append(slot)
+                self.smooth.append(smooth)
+
     # -- sólidos
 
     def box(self, x0, x1, y0, y1, z0, z1, mat, bevel=0.0):
@@ -78,7 +112,7 @@ class Build:
         grain[size.index(max(size))] = 1
         if not surfaces.has_grain(mat):  # tijolo e pedra ficam sempre deitados
             grain = None
-        b = min(bevel, min(size) * 0.3)
+        b = 0.0 if self.low else min(bevel, min(size) * 0.3)
         lo, hi = (x0, y0, z0), (x1, y1, z1)
         if b < 1e-4:
             p = [(x, y, z) for z in (z0, z1) for y in (y0, y1) for x in (x0, x1)]
@@ -128,6 +162,8 @@ class Build:
 
     def cyl(self, a, b, r0, mat, r1=None, seg=20, caps=True, smooth=True):
         a, b = Vector(a), Vector(b)
+        if self.low:
+            seg = max(3, min(seg, 5 if r0 < 0.02 else 7 if r0 < 0.12 else 10))
         r1 = r0 if r1 is None else r1
         axis = b - a
         length = axis.length
@@ -151,6 +187,11 @@ class Build:
 
     def lathe(self, profile, mat, seg=28, smooth=True, close=False):
         """Perfil [(raio, z)] de baixo para cima girado em Z; raio 0 fecha no eixo."""
+        if self.low:
+            seg = max(4, min(seg, 12 if max(r for r, _ in profile) > 0.1 else 8))
+            if len(profile) > 7 and not close:  # guarda as pontas e os pontos mais salientes
+                keep = sorted({0, len(profile) - 1, *(round(i * (len(profile) - 1) / 6) for i in range(7))})
+                profile = [profile[i] for i in keep]
         p, rings = [], []
         for r, z in profile:
             if r < 1e-6:
@@ -187,7 +228,7 @@ class Build:
 
     def ball(self, centre, r, mat, squash=1.0, seg=20):
         c = Vector(centre)
-        n = max(6, seg // 2)
+        n = 4 if self.low else max(6, seg // 2)
         with self.at(Matrix.Translation(c)):
             self.lathe([(r * math.sin(math.pi * i / n), -r * squash * math.cos(math.pi * i / n)) for i in range(n + 1)], mat, seg)
 
@@ -239,7 +280,7 @@ class Build:
         layer = mesh.uv_layers.new(name="UVMap")
         layer.data.foreach_set("uv", np.array([c for f in self.uvs for uv in f for c in uv], np.float32))
         for kind, color in self.materials:
-            mesh.materials.append(surfaces.material(kind, color))
+            mesh.materials.append(surfaces.flat(kind, color) if self.low else surfaces.material(kind, color))
         mesh.polygons.foreach_set("material_index", self.slots)
         mesh.polygons.foreach_set("use_smooth", self.smooth)
         mesh.update()

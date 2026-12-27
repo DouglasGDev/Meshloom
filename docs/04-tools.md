@@ -1463,7 +1463,7 @@ Schema em [`modules_schemas.json`](../blender/meshloom_addon/modules_schemas.jso
 
 | Tool | O que faz |
 |---|---|
-| `add_module` | uma das 48 peças paramétricas, com medida, estilo, material e cor; `openings` abre vãos na parede, `repeat` faz fileira ou grade, `attach` encosta em outra peça |
+| `add_module` | uma das 56 peças paramétricas, com medida, estilo, material e cor; `openings` abre vãos na parede, `repeat` faz fileira ou grade, `attach` encosta em outra peça |
 | `snap_to` | encosta um objeto existente em outro, de qualquer lado, sem sobrepor |
 | `build_house` | casa ou prédio pela planta em texto: paredes, portas ligando todos os cômodos à rua, janelas, pisos, laje e um telhado por bloco; a varanda fica aberta, com guarda-corpo e passagem, e a parede atrás dela é fachada |
 | `build_layout` | cenário por mapa e legenda; rua, trilho, muralha, parede, cerca e guarda-corpo escolhem reta, curva, T ou cruzamento pelos vizinhos; as cópias dividem a malha |
@@ -1475,3 +1475,25 @@ Schema em [`modules_schemas.json`](../blender/meshloom_addon/modules_schemas.jso
 - **Kit do usuário** ([`parts.py`](../blender/meshloom_addon/parts.py)): o `.zip` é aberto só com malha e textura, sem sair da pasta, com limite de quantidade e tamanho. `.blend` fica de fora porque pode levar script.
 
 [`blender/tests/test_modules.py`](../blender/tests/test_modules.py) monta cada peça em cada estilo e confere medida, faces do avesso, encaixe, vãos, cobertura do telhado, caminho até a rua e continuidade das ruas.
+
+## 21. Implementado: veículos, natureza, som, luz e ajuste à mão
+
+Schema em [`catalog_schemas.json`](../blender/meshloom_addon/catalog_schemas.json), gerado pelo mesmo [`manual_pecas.py`](../blender/acervo/manual_pecas.py).
+
+| Tool | O que faz |
+|---|---|
+| `add_vehicle` / `edit_vehicle` | 15 modelos em peças filhas de uma raiz; `edit_vehicle` troca só o pedido e guarda o que o usuário mexeu |
+| `edit_module` | refaz uma peça do `add_module` no lugar, com outra medida, estilo ou cor |
+| `set_environment` | céu, interior ou estúdio no tamanho da cena; substitui a luz anterior |
+| `make_low_poly` | refaz veículo e módulo na versão leve; simplifica pessoa, animal e malha importada |
+| `find_sound` / `add_sound` / `edit_sound` | biblioteca CC0 e arquivos do usuário na linha do tempo |
+| `add_motion_sound` | lê a animação de um objeto e monta a faixa de som dele |
+| `export_video` | MP4 com som, renderizado noutro Blender escondido |
+
+- **Carroceria** ([`bodywork.py`](../blender/meshloom_addon/bodywork.py)): uma casca contínua por curvas ao longo do carro, recortada por campos de distância (vidro, porta, farol, grade, caixa de roda). [`cars.py`](../blender/meshloom_addon/cars.py) tem a tabela de modelos: carro novo é uma linha em `MODELS`. [`bikes.py`](../blender/meshloom_addon/bikes.py) faz o mesmo para motos, com a direção no eixo inclinado do garfo.
+- **Receita e mão do usuário**: a raiz guarda a receita; cada peça guarda como saiu do molde. Peça movida mantém o lugar, peça com malha ou material trocado é mantida e avisada; `reset` refaz tudo. Módulo editado à mão responde `EDITED_BY_HAND`.
+- **Low poly** (`buildkit.low_poly`): a mesma função da peça, com menos lados, sem chanfro e com cor chapada. Decimar um carro pronto destruía roda e grade.
+- **Motor** ([`engine_sound.py`](../blender/meshloom_addon/engine_sound.py)): explosões de cada cilindro no compasso do virabrequim, pelo câmbio e pela carga que saem da velocidade da cena. Gravação pronta não acerta o quadro da troca de marcha.
+- **Painel Ajustar**: `object_form` devolve os campos da peça e o app edita pelas mesmas tools, com lista fechada em [`main.cjs`](../app/electron/main.cjs). `scene_sound` entrega a mixagem, que o app toca em sincronia com o quadro.
+
+Testes: [`test_vehicles.py`](../blender/tests/test_vehicles.py) e [`test_sound_stage.py`](../blender/tests/test_sound_stage.py). Os de som pulam sem a biblioteca.

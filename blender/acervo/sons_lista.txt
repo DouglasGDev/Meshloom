@@ -1,0 +1,195 @@
+# classe/evento | L = contínuo (emenda em laço), U = uma vez só | segundos no máximo | busca | ids do FSD50K (só CC0)
+carro/partida|U|5|ligar motor, dar partida, ignição|138099d 46918d 57939d 405322d 401554d
+carro/desligar|U|4|desligar motor|157335d
+carro/marcha_lenta|L|8|motor ligado parado, ralenti|369053d 401552d 390786d 390788d
+carro/marcha_lenta_dentro|L|8|motor parado visto de dentro|401550d
+carro/acelerar|U|8|acelerar, arrancar|152660d 339137d 339703d
+carro/acelerar_dentro|U|8|acelerar visto de dentro|152661d 401547d
+carro/acelerar_parado|U|6|acelerada, ronco|112076d 127980d 127981d
+carro/passando|U|8|carro passando na rua|233465d 233467d 237336d 241722d 237339d
+carro/passando_eletrico|U|8|carro elétrico passando|170421d
+carro/corrida|U|8|carro de corrida passando, rali|265992d 339136d 350674d 278189e
+carro/porta_abrir|U|3|abrir porta do carro|118248d 86229d 50697d
+carro/porta_bater|U|3|fechar, bater porta do carro|173009d 36834d 36835d 369051d 32415d 335092d
+carro/porta_abrir_fechar|U|5|abrir e fechar porta do carro|411526d 387983d 170575d
+carro/porta_malas_abrir|U|4|abrir porta-malas|344602e
+carro/porta_malas_fechar|U|4|fechar porta-malas, tampa traseira|322923d 35115e
+carro/capo_abrir|U|4|abrir capô|86233d
+carro/capo_fechar|U|4|fechar capô|379377d
+carro/buzina|U|3|buzina|125520d 164625d 164627d 170243d 118807e
+carro/freada|U|4|freada, cantada de pneu, derrapar|233558e 124597d
+carro/freio_de_mao|U|3|freio de mão|173007d
+carro/embreagem|U|3|embreagem, pedal, câmbio|123016d
+carro/vidro_eletrico|U|4|vidro elétrico|50890d 162536d
+carro/limpador|L|6|limpador de para-brisa|50903d 237381d
+carro/chuva_dentro|L|8|chuva no carro|181896e
+moto/partida|U|6|ligar a moto|338129d 370340d 412435d 23218d
+moto/partida_esportiva|U|6|ligar moto esportiva|211668e 211667e
+moto/marcha_lenta|L|8|moto ligada parada|432304d 119455e
+moto/acelerar|U|8|moto acelerando|338126d 338127d 245694d
+moto/passando|U|8|moto passando|157803d 251965d 275588d 405019d
+moto/corrida|U|8|moto de corrida|245795d
+moto/falhando|U|5|moto que não pega|54512e
+caminhao/partida|U|7|ligar caminhão|405062d
+caminhao/marcha_lenta|L|8|caminhão parado ligado|268526d
+caminhao/andando|L|8|caminhão andando|134898d 389712d
+caminhao/passando|U|8|caminhão passando|162891d 162895d
+caminhao/freio_a_ar|U|3|freio a ar, descarga de ar|131171d 393663d
+caminhao/re|L|5|bipe de ré|196567d 197166d
+onibus/porta_abrir|U|4|porta do ônibus abrindo|379372d
+onibus/porta_fechar|U|4|porta do ônibus fechando|379374d 110135d
+onibus/motor|L|8|motor de ônibus|54909d 379379d
+onibus/passando|U|8|ônibus passando, chegando|264309d 372898d 360743d
+onibus/ar|U|3|descarga de ar do ônibus|379368d
+trator/motor|L|8|trator, máquina pesada|340652d 340681d
+trator/desligar|U|5|trator desligando|340658d 340716d
+trem/passando|U|10|trem passando|103025d 141272d 254778d
+trem/buzina|U|6|buzina de trem|141273d
+aviao/passando|U|10|avião, jato passando|189446d 251958d 251962d
+aviao/helice|L|8|avião a hélice|184723d
+aviao/decolagem|U|10|avião decolando|187708d
+helicoptero/voando|L|8|helicóptero|187678d 184412d
+helicoptero/passando|U|10|helicóptero passando|322179e 420442d
+barco/motor|L|8|navio, barco a motor|163117d
+barco/buzina|U|8|buzina de navio|261847d 253580d
+bicicleta/pedalar|L|6|bicicleta andando, roda livre|262603d 188035e
+bicicleta/corrente|U|4|corrente de bicicleta|156193d 156192d
+bicicleta/campainha|U|3|campainha de bicicleta|@Bicycle_bell
+skate/andando|L|6|skate|105055d 105059d
+sirene/policia|L|8|sirene de polícia|268221d 156868d 159753d
+sirene/ambulancia|L|8|sirene de ambulância|184623d 203720d
+rua/transito|L|10|trânsito, avenida|211512d 184609d 212197d
+pessoa/passo_concreto|U|1.2|um passo no concreto, calçada|166509d
+pessoa/passos_concreto|L|6|andar no concreto, calçada|219673e 371015d
+pessoa/passos_piso|L|6|andar em piso frio, tênis|138060d 138095d
+pessoa/passos_madeira|L|6|andar na madeira, assoalho|119132d 119914d
+pessoa/passo_terra|U|1.2|um passo na terra, cascalho|166510d 223154d
+pessoa/passos_cascalho|L|6|andar no cascalho, terra|398778d 267499e 422743d
+pessoa/passo_grama|U|1.2|um passo na grama|274679d
+pessoa/passos_grama|L|6|andar na grama|335176d 319206d
+pessoa/passos_folhas|L|6|andar em folhas secas|259697d
+pessoa/passos_neve|L|6|andar na neve|187381d 231852e 382275d
+pessoa/passos_escada|L|6|subir, descer escada|266528e 354061d
+pessoa/salto_alto|L|6|salto alto|153282d 391920e
+pessoa/correr|L|6|correr|108537e 174936e 170501d
+pessoa/palmas|U|3|bater palma|125415d 151848d 146353d
+pessoa/estalar_dedos|U|1.5|estalar os dedos|109399d 137104d
+pessoa/riso_homem|U|5|homem rindo, gargalhada|119459d 131400d 131403d
+pessoa/riso_mulher|U|5|mulher rindo|118487d 143251d
+pessoa/riso_crianca|U|5|criança rindo|203528d 209210d
+pessoa/riso_malvado|U|5|risada maligna|134720d 137203d
+pessoa/choro|U|6|choro, soluço|172738e 154427d
+pessoa/choro_bebe|U|6|bebê chorando|151085d
+pessoa/grito|U|4|grito|104031d 110139d 104028d
+pessoa/tosse|U|3|tosse|125418d 142603d 148224d
+pessoa/espirro|U|3|espirro|120793d 142601d 150231e
+pessoa/suspiro|U|3|suspiro|154456d 215380d 242625d
+pessoa/ronco|L|8|ronco dormindo|180148d 108522d
+pessoa/respirar|U|4|respiração|10000d 10090d
+pessoa/mastigar|U|5|comer, mastigar|168249d 169188d
+pessoa/digitar|L|6|digitar, teclado|152887d 146771e
+pessoa/roupa|U|3|roupa, zíper|125422d 108458e
+publico/aplauso|U|8|aplausos|108510d 138111d
+publico/torcida|U|8|torcida, comemoração|139971d 346685d 274510d
+publico/conversa|L|10|gente conversando, restaurante|260122d 340358e
+cachorro/latido|U|3|latido|118961d 118962d 118963d 155309d
+cachorro/rosnado|U|4|rosnado|388245d 208032d
+cachorro/choro|U|4|ganido, choro de cachorro|118966d 118967d
+cachorro/uivo|U|6|uivo de cachorro, lobo|115357d 155315d
+lobo/uivo|U|6|uivo de lobo|155322d 115423d
+gato/miado|U|3|miado|110011d 138044d 156643d
+gato/ronronar|L|6|ronronar|118959d 126150d
+cavalo/relincho|U|4|relincho|149024d
+cavalo/trote|L|6|cavalo andando, trote|345656d 159498e
+cavalo/galope|L|6|galope|197212d 175356d
+vaca/mugido|U|5|mugido, boi|132751d
+ovelha/balido|U|4|ovelha, cordeiro|266688d 28326d
+cabra/balido|U|4|cabra, bode|200333d 273911d 188182d
+porco/grunhido|U|4|porco|130783d 215049d
+galinha/cacarejo|U|5|galinha|118960d 155145d 200330d
+galo/canto|U|5|galo cantando|149189e 200334d 154957d
+ganso/grasnado|U|4|ganso|233099d 233106d
+peru/canto|U|4|peru|233120d
+pato/grasnado|U|5|pato|332423d 244718d
+passaro/canto|L|8|passarinho, pássaro cantando|131303d 148155d
+corvo/canto|U|5|corvo|250095d 250094d 129264d
+gaivota/grito|U|5|gaivota|166709d 174892d
+coruja/pio|U|5|coruja|164651d 398734d
+aguia/grito|U|5|águia|39338d
+passaro/asas|U|3|bater de asas|164476d 240476d
+sapo/coaxar|L|6|sapo, rã|251938d 262001d
+grilo/canto|L|8|grilo, noite|129678d 146033d
+abelha/zumbido|L|6|abelha|201613d 103047d
+mosca/zumbido|L|5|mosca, mosquito|188708d
+leao/rosnado|U|5|leão, tigre, onça|270383d
+macaco/grito|U|5|macaco|332724d 219816d
+rinoceronte/bramido|U|5|rinoceronte, elefante|350413d 350415d
+rato/guincho|U|3|rato|143125d 217767d
+cobra/silvo|U|4|cobra|241562d 343927d
+dinossauro/rosnado|U|5|dinossauro|154637d 154636d
+dragao/rugido|U|5|dragão|185069d 320345d
+monstro/rugido|U|5|monstro|326743d 20208d 261149d
+casa/porta_abrir|U|4|abrir porta|119834e 334585d 107640d
+casa/porta_fechar|U|3|fechar porta|201990d 335764d 213395d
+casa/porta_bater|U|3|bater a porta com força|237791d
+casa/porta_ranger|U|4|porta rangendo|104526d 119534e
+casa/portao|U|5|portão enferrujado|394673d 399453d
+casa/fechadura|U|3|chave na fechadura, maçaneta|235661d 128178e
+casa/batidas_porta|U|4|bater na porta, toc toc|144510d 114254e 104000d
+casa/campainha|U|4|campainha|110165d 203944d
+casa/gaveta|U|4|gaveta|109312d 119909d
+casa/armario|U|4|armário, guarda-roupa|133823e 108471e
+casa/interruptor|U|2|interruptor de luz|249931d
+casa/elevador|U|5|elevador|153292d
+casa/torneira|L|6|torneira|152848d 153243e
+casa/descarga|U|8|descarga|125546d 161874d
+casa/chuveiro|L|8|chuveiro|102701d 119145d
+casa/relogio|L|6|relógio, tique-taque|199066d 238679d
+casa/telefone|U|6|telefone tocando|164690d 144084d
+casa/louca|U|4|louça, prato, talher|125065d 157150e
+casa/copo_brinde|U|3|brinde, taça|119133d 104815d
+casa/servir_liquido|U|6|servir água, bebida|144200e 119113e
+casa/fritar|L|8|fritar|156973d 194806e
+casa/ferver|L|8|água fervendo|137229d 135866d
+casa/microondas|L|6|micro-ondas|144178e
+casa/chaves|U|3|molho de chaves|125535d 137252d
+casa/papel|U|3|amassar papel|114299d 108449e
+casa/moeda|U|3|moeda caindo|131935d 112813e
+casa/despertador|L|5|despertador, alarme|182351d 102435d
+natureza/chuva|L|10|chuva|137022d 157433e 134957d
+natureza/trovao|U|8|trovão, raio|128343d 127862d 237412d
+natureza/vento|L|10|vento|113173e 256862d 151853d
+natureza/mar|L|10|mar, ondas, praia|123816e 168944e
+natureza/riacho|L|8|riacho, rio|146008d 119501e
+natureza/gotas|L|5|goteira, pingos|119938d 166955d
+natureza/fogo|L|8|fogueira, fogo|234550d 147252d
+natureza/arvore_caindo|U|6|árvore rachando, caindo|354104d 354095d
+natureza/pedra_caindo|U|4|pedra caindo|381155d 381156d
+acao/explosao|U|6|explosão|145788d 132929d 113746d
+acao/explosao_longe|U|6|explosão distante|132861d
+acao/tiro|U|3|tiro|128293d 128296d
+acao/tiro_silenciado|U|2|tiro com silenciador|100465d
+acao/impacto|U|2.5|pancada, queda, batida|101362d 267921d
+acao/impacto_metal|U|2.5|pancada no metal|164561d 164220d
+acao/madeira_quebrando|U|2.5|madeira quebrando, galho|109359d 144890d 319231d
+acao/vidro_quebrando|U|4|vidro quebrando|115916d 118198d 156578d
+acao/whoosh|U|2|movimento rápido, vento de golpe|263595e 268226e 192053d
+acao/espada|U|3|espada|37596d 380488d
+acao/chicote|U|2|chicote|191766e 149897d
+acao/splash|U|4|queda na água|151280e 364700e
+acao/bola|U|3|bola quicando|330523e
+acao/fogos|U|8|fogos de artifício|@Fireworks
+maquina/furadeira|U|5|furadeira|127538d 147019d
+maquina/serra_eletrica|U|5|serra elétrica, serra de fita|119437e 119764d
+maquina/motosserra|U|6|motosserra|396463e 340623d
+maquina/serrote|U|5|serrar madeira|118031d
+maquina/martelo|U|3|martelo|125531d 17012e
+maquina/fabrica|L|8|fábrica, máquina|136730d 209215d 232882d
+maquina/engrenagem|L|6|engrenagem|336328d 155391d
+maquina/mecanismo|U|4|mecanismo, robô|136762d 136767d
+maquina/impressora|U|6|impressora|143290d 145265d
+maquina/camera|U|2|câmera, foto|119903d 118201d
+maquina/beep|U|2|bipe, computador|197713d
+maquina/alarme|L|6|alarme|198408d 198409d
+maquina/compressor|U|6|compressor de ar|426817d
+sino/igreja|U|8|sino de igreja|219047d

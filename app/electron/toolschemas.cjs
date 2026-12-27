@@ -1724,7 +1724,7 @@ const TOOLS = [
 const { loadSkills } = require('./skills.cjs')
 
 // Modelagem: o addon e o app leem o MESMO arquivo, então schema e handler não divergem.
-const MODELING_SCHEMAS = ['modeling', 'people', 'animals', 'modules'].flatMap((name) =>
+const MODELING_SCHEMAS = ['modeling', 'people', 'animals', 'modules', 'catalog'].flatMap((name) =>
   require(`../../blender/meshloom_addon/${name}_schemas.json`)
 )
 TOOLS.splice(

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
 import { fmtDuration, fmtInt } from '../lib/format.js'
 import { playbackView } from '../state.js'
+import { useSceneSound } from '../lib/sceneSound.js'
 
 const SEEK_MS = 55
 
@@ -9,6 +10,8 @@ export default function Timeline({ state, onError }) {
   const view = playbackView(state)
   const [requested, setRequested] = useState(null)
   const [loop, setLoop] = useState(true)
+  const [muted, setMuted] = useState(false)
+  useSceneSound(state.playback, muted)
   const [scrub, setScrub] = useState(null)
   const seek = useRef({ frame: null, timer: 0 })
 
@@ -146,6 +149,16 @@ export default function Timeline({ state, onError }) {
         aria-pressed={loop}
       >
         <Icon name="repeat" size={12} />
+      </button>
+      <button
+        type="button"
+        className={`tl-key tl-loop${muted ? '' : ' is-on'}`}
+        onClick={() => setMuted(!muted)}
+        title={muted ? 'Ligar o som' : 'Silenciar'}
+        aria-label={muted ? 'Ligar o som' : 'Silenciar'}
+        aria-pressed={!muted}
+      >
+        <Icon name={muted ? 'mute' : 'sound'} size={12} />
       </button>
     </div>
   )

@@ -3,7 +3,7 @@ const path = require('node:path')
 const { streamChat, warmOllamaModel } = require('./provider.cjs')
 const { modelCapabilities, VISION_NUM_CTX, VISION_KEEP_ALIVE } = require('./config.cjs')
 const { TOOLS } = require('./toolschemas.cjs')
-const { PACK_OF, dormantPacks, packsForScene, packsForText, toolActive } = require('./toolpacks.cjs')
+const { PACK_OF, dormantPacks, packsForScene, packsForText, slimTool, toolActive } = require('./toolpacks.cjs')
 const { runTextureTool } = require('./textures.cjs')
 const { runModelTool } = require('./models.cjs')
 const { runMeshTool, discover, statusBrief } = require('./meshgen.cjs')
@@ -163,6 +163,16 @@ const TIMEOUTS = {
   // A primeira busca abre os .zip que o usuário pôs na pasta kits.
   find_part: 60000,
   add_part: 60000,
+  edit_module: 60000,
+  add_vehicle: 60000,
+  edit_vehicle: 60000,
+  drive_vehicle: 180000,
+  find_sound: 15000,
+  add_sound: 60000,
+  add_motion_sound: 180000,
+  set_environment: 30000,
+  make_low_poly: 120000,
+  export_video: 60000,
 }
 
 function makeId(prefix) {
@@ -1660,6 +1670,7 @@ const OBJECT_CREATORS = new Set([
   'add_human',
   'add_animal',
   'add_module',
+  'add_vehicle',
   'build_house',
   'build_layout',
   'add_part',
@@ -1963,9 +1974,11 @@ class Agent {
     const loopVision = await this.visionCapable(config.model, config)
     const connected = Boolean(this.bridge && this.bridge.connected)
     await this.warmMeshStatus(config)
-    const tools = this.activeTools()
+    const compact = this.compactFor(config)
+    const tools = compact ? this.activeTools().map(slimTool) : this.activeTools()
     const system = connected
       ? buildSystemPrompt({
+          compact,
           config,
           tools: tools.map((tool) => tool.function.name),
           dormant: this.dormantPacks(),
@@ -2218,6 +2231,11 @@ class Agent {
   // getTools continua sendo a lista completa do que existe nesta instalação.
   activeTools() {
     return this.getTools().filter((tool) => toolActive(tool.function.name, this.packs))
+  }
+
+  // Modelo local com janela curta recebe o manual enxuto.
+  compactFor(config) {
+    return config.provider === 'ollama' && (Number(config.numCtx) || 32768) <= 40960
   }
 
   dormantPacks() {
@@ -2772,11 +2790,13 @@ class Agent {
         await this.openSkillsForTurn(['use_skill'])
       }
       this.wakePacks(packsForScene(digest.data))
-      const tools = this.activeTools()
+      const compact = this.compactFor(config)
+      const tools = compact ? this.activeTools().map(slimTool) : this.activeTools()
       const toolNamesList = tools.map((tool) => tool.function.name)
       const toolsKey = toolNamesList.join(',')
       const toolNames = new Set(toolNamesList)
       const system = buildSystemPrompt({
+        compact,
         config,
         tools: toolNamesList,
         dormant: this.dormantPacks(),

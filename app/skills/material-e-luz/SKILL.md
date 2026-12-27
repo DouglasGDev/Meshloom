@@ -9,20 +9,19 @@ metadata:
 
 Material: nunca preto #000000 nem branco #FFFFFF (use #141414 e #F1EEE8). O que separa um do outro é a roughness: esmalte 0,15; plástico 0,4; madeira 0,5; tecido 0,9; metal polido 0,2. Duas cores dominantes e um acento.
 
-Luz: três luzes de papéis diferentes. A principal vem de lado e do alto, grande (sombra macia); o preenchimento é 1/4 dela; o contraluz é estreito e recorta a borda. Energia da principal: cerca de 30 × distância² em watts. Objeto dobrou de tamanho e a luz de distância: energia ×4.
+Luz: `set_environment` monta a luz inteira no tamanho da cena. dia, manha, por_do_sol, nublado e noite para fora; interior para cômodo com janela; estudio para produto; estudio_escuro para carro, joia e metal; estudio_colorido com `background_color` para peça divertida. Escuro ou estourado? Mexa em `exposure` (0.3 por vez), não crie luz nova.
+
+Luz à mão só quando o pedido foge disso: a principal vem de lado e do alto, grande; o preenchimento é 1/4 dela; o contraluz recorta a borda. Energia da principal: cerca de 30 × distância² em watts.
 
 Câmera: 50 a 85 mm em produto (24 a 32 em ambiente), a uma distância de 4 a 5 vezes o maior lado, 15 a 25 graus acima. O objeto ocupa uns 70% do quadro.
 
-Estúdio para um objeto de até 0,3 m (multiplique posições e `size_m` por k e energias por k² para outro tamanho):
+Peça pronta na bancada, do material ao quadro:
 
 ```tools
-create_material {"name":"SN_Mat_Fundo","base_color":"#CFC8BC","preset":"custom","roughness":0.95}
-add_shape {"kind":"extrude","name":"SN_FundoInfinito","material":"SN_Mat_Fundo","axis":"x","depth_m":5,"smooth":true,"outline":[[-1.6,0],[0.5,0],[0.8,0.04],[1.0,0.2],[1.1,0.5],[1.1,2.2],[1.13,2.2],[1.13,0.5],[1.03,0.17],[0.82,0.0],[0.5,-0.03],[-1.6,-0.03]]}
-add_light {"name":"SN_Key","type":"area","location_m":[-0.7,-0.7,0.9],"look_at":[0,0,0.08],"energy":22,"size_m":0.6,"color":"#FFF1E0"}
-add_light {"name":"SN_Fill","type":"area","location_m":[0.9,-0.8,0.5],"look_at":[0,0,0.08],"energy":6,"size_m":0.9,"color":"#E3ECFF"}
-add_light {"name":"SN_Rim","type":"area","location_m":[0.5,0.7,0.8],"look_at":[0,0,0.1],"energy":14,"size_m":0.3}
-add_camera {"name":"SN_Camera","location_m":[0.42,-0.75,0.36],"look_at":[0,0,0.07],"lens_mm":70}
-configure_scene {"world_color":"#B9C2CC","world_strength":0.35}
+create_material {"name":"SN_Mat_Esmalte","base_color":"#2F6F73","preset":"custom","roughness":0.18,"coat":1}
+add_shape {"kind":"lathe","name":"SN_Vaso","material":"SN_Mat_Esmalte","smooth":true,"segments":96,"profile":[[0,0],[0.055,0],[0.062,0.012],[0.085,0.09],[0.074,0.16],[0.038,0.205],[0.042,0.235],[0.036,0.235],[0.032,0.205],[0.066,0.155],[0.076,0.09],[0.05,0.015],[0,0.012]]}
+set_environment {"preset":"estudio","background_color":"#CFC8BC"}
+add_camera {"name":"SN_Camera","location_m":[0.42,-0.85,0.36],"look_at":[0,0,0.115],"lens_mm":70}
 ```
 
-Depois `render_camera`. Olhe a imagem: silhueta recortada do fundo, sombra no chão, nenhuma área estourada. Ajuste com `set_light`, sem criar luz nova.
+Depois `render_camera`. Olhe a imagem: silhueta recortada do fundo, sombra no chão, nenhuma área estourada.

@@ -102,9 +102,11 @@ declared = {item["name"]: item for item in manual}
 check("manual e handlers batem", set(declared) == set(M.HANDLERS) | set(P.HANDLERS))
 check("manual lista todas as peças", declared["add_module"]["parameters"]["properties"]["kind"]["enum"] == list(M.KINDS), "rode blender/acervo/manual_pecas.py")
 check("manual lista todos os materiais", declared["add_module"]["parameters"]["properties"]["material"]["enum"] == list(surfaces.SURFACES))
-check("manual lista todos os estilos", set(declared["add_module"]["parameters"]["properties"]["style"]["enum"]) == {s for k in M.KINDS.values() for s in k[2]})
+check("manual lista todos os estilos", all(f"{k} ({'/'.join(v[2])}" in declared["add_module"]["description"] for k, v in M.KINDS.items() if v[2]))
 FLOATING = {"sacada", "telhado"}  # presos no alto: o Z é o do encaixe
 for kind, (_, _, styles, *_rest) in M.KINDS.items():
+    if kind in M.modules_nature.KINDS:  # test_vehicles.py cuida da natureza
+        continue
     for style in styles or ("",):
         clean()
         args = {"name": "SN_Peca", "kind": kind}

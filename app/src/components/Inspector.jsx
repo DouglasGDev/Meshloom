@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import Icon from './Icons.jsx'
+import AdjustTab from './AdjustTab.jsx'
 import { clip, decodeRate, fmtInt, fmtMs, fmtRate, fmtTime, fmtVec, prettyJson, shortId } from '../lib/format.js'
 import { sceneView } from '../state.js'
 
 const TABS = [
   { id: 'scene', label: 'Cena' },
+  { id: 'adjust', label: 'Ajustar' },
   { id: 'context', label: 'Contexto' },
   { id: 'events', label: 'Eventos' },
 ]
@@ -260,6 +262,7 @@ export default function Inspector({ state, onClose }) {
   const scene = sceneView(state)
   const counts = {
     scene: scene?.objectCount ?? 0,
+    adjust: scene?.selection?.length ?? 0,
     context: state.context?.history?.length ?? 0,
     events: state.feed.length,
   }
@@ -289,6 +292,7 @@ export default function Inspector({ state, onClose }) {
       </div>
       <div className={`panel-scroll ins-${tab}`}>
         {tab === 'scene' && <SceneTab state={state} />}
+        {tab === 'adjust' && <AdjustTab state={state} />}
         {tab === 'context' && <ContextTab state={state} />}
         {tab === 'events' && <EventsTab state={state} />}
       </div>

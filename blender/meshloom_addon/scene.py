@@ -294,6 +294,8 @@ def object_state(obj):
         frame_range = action.frame_range
         state["action"] = action.name
         state["action_range"] = [round(frame_range[0], 1), round(frame_range[1], 1)]
+    if obj.get("meshloom_module"):
+        state["module"] = obj["meshloom_module"]
     if obj.rigid_body is not None:
         state["rigid_body"] = obj.rigid_body.type
         state["mass_kg"] = round(obj.rigid_body.mass, 3)
@@ -493,6 +495,10 @@ def purge_actions(actions):
 
 def snapshot_state():
     return {obj.name: object_state(obj) for obj in [obj for obj in meshloom_objects() if "meshloom_part" not in obj]}
+
+
+def empty_changes():
+    return {"added": [], "modified": [], "removed": []}
 
 
 def diff_state(before, after):

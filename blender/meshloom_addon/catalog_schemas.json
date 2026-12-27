@@ -1,0 +1,626 @@
+[
+  {
+    "name": "add_vehicle",
+    "description": "Carro, utilitário, ônibus, caminhão, moto ou scooter detalhado e em tamanho real, montado em peças separadas: carroceria, portas, capô, rodas, faróis, bancos, motor. Frente para -Y. Primeira escolha para qualquer veículo terrestre. As peças são filhas SN_Nome_RodaDE, SN_Nome_PortaDD...: anime cada uma por conta própria; mover a raiz leva tudo.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sedan",
+            "hatch",
+            "suv",
+            "esportivo",
+            "picape",
+            "jipe",
+            "classico",
+            "van",
+            "onibus",
+            "caminhao",
+            "moto",
+            "moto_esportiva",
+            "moto_custom",
+            "moto_trail",
+            "scooter"
+          ],
+          "description": "Modelo"
+        },
+        "color": {
+          "type": "string",
+          "description": "#RRGGBB da lataria"
+        },
+        "second_color": {
+          "type": "string",
+          "description": "#RRGGBB: teto, listras, detalhe da moto ou baú"
+        },
+        "wheels": {
+          "type": "string",
+          "enum": [
+            "esportiva",
+            "raiada",
+            "classica",
+            "aco",
+            "offroad"
+          ],
+          "description": "Roda; moto usa esportiva ou raiada"
+        },
+        "wheel_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "lights": {
+          "type": "string",
+          "enum": [
+            "led",
+            "fino",
+            "redondo",
+            "quadrado"
+          ],
+          "description": "Farol"
+        },
+        "grille": {
+          "type": "string",
+          "enum": [
+            "colmeia",
+            "barras",
+            "vertical",
+            "sem"
+          ],
+          "description": "Grade do carro"
+        },
+        "extras": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Carro: rack (bagageiro no teto), aerofolio (lábio na traseira), asa (asa de corrida), estribo (degrau lateral), sirene (barra de luz da polícia), taxi (luminoso de táxi), farol_milha (faróis de milha no teto), santantonio (arco da caçamba), estepe (estepe atrás), quebra_mato (protetor dianteiro), escapamento_duplo (duas ponteiras), parachoque_cromado (lâminas cromadas), listras (duas faixas no capô e no teto), capota (tampa da caçamba), snorkel (tomada de ar alta). Moto: bau (baú atrás), alforje (bolsas laterais), para_brisa (bolha alta), protetor_motor (barras laterais), sissy_bar (encosto do garupa), protetor_mao (proteção das mãos), listras (faixa no tanque)."
+        },
+        "body": {
+          "type": "string",
+          "enum": [
+            "bau",
+            "cacamba",
+            "tanque",
+            "plataforma"
+          ],
+          "description": "Só caminhão"
+        },
+        "open": {
+          "type": "object",
+          "description": "Graus de abertura: {\"portas\":50,\"capo\":45,\"porta_malas\":60}. Também porta_frente_esquerda e afins, porta_lateral (van), guidao (-45 a 45)"
+        },
+        "scale": {
+          "type": "number",
+          "description": "Multiplica o tamanho real"
+        },
+        "low_poly": {
+          "type": "boolean",
+          "description": "true: versão facetada leve, para jogo"
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro no chão"
+        },
+        "rotation_deg": {
+          "description": "Giro em Z, ou [x,y,z]",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "attach": {
+          "type": "object",
+          "description": "Encosta em outra peça sem calcular coordenada: {\"to\":\"SN_Mesa\",\"side\":\"top\"}. front é -Y. align start/center/end no lado; gap_m folga; shift_m ajuste fino.",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "side"
+          ],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "front",
+                "back",
+                "top",
+                "bottom"
+              ]
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "gap_m": {
+              "type": "number"
+            },
+            "shift_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "edit_vehicle",
+    "description": "Troca peças de um veículo pronto: modelo, cor, rodas, faróis, acessórios, abertura de porta. Só o que for pedido muda; peça que o usuário moveu ou editou à mão fica como está.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome do veículo ou de uma peça dele"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sedan",
+            "hatch",
+            "suv",
+            "esportivo",
+            "picape",
+            "jipe",
+            "classico",
+            "van",
+            "onibus",
+            "caminhao",
+            "moto",
+            "moto_esportiva",
+            "moto_custom",
+            "moto_trail",
+            "scooter"
+          ]
+        },
+        "color": {
+          "type": "string"
+        },
+        "second_color": {
+          "type": "string"
+        },
+        "wheels": {
+          "type": "string",
+          "enum": [
+            "esportiva",
+            "raiada",
+            "classica",
+            "aco",
+            "offroad"
+          ]
+        },
+        "wheel_color": {
+          "type": "string"
+        },
+        "lights": {
+          "type": "string",
+          "enum": [
+            "led",
+            "fino",
+            "redondo",
+            "quadrado"
+          ]
+        },
+        "grille": {
+          "type": "string",
+          "enum": [
+            "colmeia",
+            "barras",
+            "vertical",
+            "sem"
+          ]
+        },
+        "extras": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "body": {
+          "type": "string",
+          "enum": [
+            "bau",
+            "cacamba",
+            "tanque",
+            "plataforma"
+          ]
+        },
+        "open": {
+          "type": "object"
+        },
+        "scale": {
+          "type": "number"
+        },
+        "low_poly": {
+          "type": "boolean"
+        },
+        "reset": {
+          "type": "boolean",
+          "description": "Refaz do molde, inclusive o que foi editado à mão"
+        }
+      }
+    }
+  },
+  {
+    "name": "drive_vehicle",
+    "description": "Anima um veículo do add_vehicle andando: arranca, faz curva, freia, com as rodas girando no passo do chão, a moto deitando e o som do motor já no lugar. Uma chamada resolve; não use keyframe_object para isso.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "distance_m": {
+          "type": "number",
+          "description": "Metros; padrão 50. Negativo é ré"
+        },
+        "turn_deg": {
+          "type": "number",
+          "description": "Curva total; positivo vira para a esquerda do motorista"
+        },
+        "frame_start": {
+          "type": "integer"
+        },
+        "frame_end": {
+          "type": "integer"
+        },
+        "from_stop": {
+          "type": "boolean",
+          "description": "Sai do parado; padrão true"
+        },
+        "to_stop": {
+          "type": "boolean",
+          "description": "Freia no fim; padrão false"
+        },
+        "door": {
+          "type": "boolean",
+          "description": "Antes, a porta do motorista bate"
+        },
+        "sound": {
+          "type": "boolean",
+          "description": "Padrão true"
+        }
+      }
+    }
+  },
+  {
+    "name": "find_sound",
+    "description": "Procura na biblioteca de sons livres: carro, moto, caminhão, trem, avião, passos por piso, risada, choro, 30 animais, casa, chuva, vento, explosão, máquina. Busca em português. Devolve o id classe/evento.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Ex.: porta do carro batendo"
+        },
+        "limit": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  {
+    "name": "add_motion_sound",
+    "description": "Sonoriza sozinho um objeto já animado, no quadro certo. Veículo: partida, motor que acompanha a velocidade com troca de marcha, freada, portas e capô abrindo e batendo. Pessoa: passo a cada pé que toca o chão. Animal: andar e voz. Objeto que cai: batida. Com câmera na cena, o som passa de um lado para o outro. Chame de novo se a animação mudar.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "floor": {
+          "type": "string",
+          "enum": [
+            "concreto",
+            "piso",
+            "madeira",
+            "cascalho",
+            "grama",
+            "folhas",
+            "neve",
+            "escada",
+            "salto"
+          ],
+          "description": "Piso dos passos"
+        },
+        "impact": {
+          "type": "string",
+          "enum": [
+            "leve",
+            "metal",
+            "madeira",
+            "vidro",
+            "bola",
+            "pedra",
+            "agua",
+            "moeda"
+          ],
+          "description": "Som da batida de objeto solto"
+        },
+        "engine": {
+          "type": "boolean",
+          "description": "false tira o motor; true liga até parado"
+        },
+        "start": {
+          "type": "boolean",
+          "description": "Partida no começo; padrão true"
+        },
+        "stop": {
+          "type": "boolean",
+          "description": "Desliga quando para"
+        },
+        "horn_frames": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Quadros com buzina"
+        },
+        "voice": {
+          "type": "boolean",
+          "description": "Voz do animal; padrão true"
+        },
+        "listen": {
+          "type": "boolean",
+          "description": "Ouvir da câmera; padrão true"
+        },
+        "volume": {
+          "type": "number",
+          "description": "0 a 2"
+        }
+      }
+    }
+  },
+  {
+    "name": "add_sound",
+    "description": "Põe um som num quadro: da biblioteca (sound) ou um arquivo do usuário (path). Som contínuo repete sem emenda até until_frame ou o fim da cena.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sound": {
+          "type": "string",
+          "description": "id do find_sound; com _2 no fim escolhe a versão"
+        },
+        "path": {
+          "type": "string",
+          "description": "Arquivo .wav, .mp3, .ogg ou .flac do usuário"
+        },
+        "name": {
+          "type": "string",
+          "description": "SN_Nome da faixa"
+        },
+        "frame": {
+          "type": "integer"
+        },
+        "until_frame": {
+          "type": "integer"
+        },
+        "volume": {
+          "type": "number",
+          "description": "0 a 2; fundo 0.2 a 0.4"
+        },
+        "speed": {
+          "type": "number",
+          "description": "0.25 a 4: mais rápido e agudo"
+        },
+        "fade_in_s": {
+          "type": "number",
+          "description": "s"
+        },
+        "fade_out_s": {
+          "type": "number",
+          "description": "s"
+        }
+      }
+    }
+  },
+  {
+    "name": "edit_sound",
+    "description": "Muda volume ou quadro de uma faixa de som, silencia ou apaga.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome da faixa"
+        },
+        "frame": {
+          "type": "integer"
+        },
+        "volume": {
+          "type": "number",
+          "description": "0 a 2"
+        },
+        "mute": {
+          "type": "boolean"
+        },
+        "delete": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "set_environment",
+    "description": "Luz pronta da cena inteira, já no tamanho dela, com reflexo e luz indireta. Céu para exterior, interior para cômodo com janela, estúdio com fundo infinito para peça isolada (estudio_escuro valoriza carro e metal). Chame depois de modelar e antes do render; chamar de novo troca tudo.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "preset"
+      ],
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": [
+            "dia",
+            "manha",
+            "por_do_sol",
+            "nublado",
+            "noite",
+            "interior",
+            "estudio",
+            "estudio_escuro",
+            "estudio_colorido"
+          ],
+          "description": "Ambiente"
+        },
+        "sun_height_deg": {
+          "type": "number",
+          "description": "Altura do sol; baixo dá sombra comprida"
+        },
+        "sun_turn_deg": {
+          "type": "number",
+          "description": "De onde vem o sol; 0 é da frente"
+        },
+        "strength": {
+          "type": "number",
+          "description": "Multiplica a luz"
+        },
+        "exposure": {
+          "type": "number",
+          "description": "Clareia (+) ou escurece (-) a foto"
+        },
+        "background": {
+          "type": "boolean",
+          "description": "Estúdio sem o fundo infinito: false"
+        },
+        "background_color": {
+          "type": "string",
+          "description": "#RRGGBB do estúdio"
+        }
+      }
+    }
+  },
+  {
+    "name": "make_low_poly",
+    "description": "Transforma o que já está na cena em low poly facetado de cor chapada: pessoa, animal, modelo importado, veículo ou módulo. Esqueleto e animação continuam. Para peça nova, crie já com low_poly true.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "triangles": {
+          "type": "integer",
+          "description": "Alvo; padrão 1500. Pessoa pede 3000"
+        },
+        "colors": {
+          "type": "integer",
+          "description": "Cores da paleta; padrão 8"
+        },
+        "saturation": {
+          "type": "number",
+          "description": "1 mantém; 1.3 mais vivo"
+        }
+      }
+    }
+  },
+  {
+    "name": "export_video",
+    "description": "Grava a animação em MP4 pela câmera, com o som da cena, em segundo plano. Chame sem argumentos para ver o andamento.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Nome do arquivo"
+        },
+        "camera": {
+          "type": "string",
+          "description": "SN_Camera"
+        },
+        "width_px": {
+          "type": "integer"
+        },
+        "height_px": {
+          "type": "integer"
+        },
+        "frame_start": {
+          "type": "integer"
+        },
+        "frame_end": {
+          "type": "integer"
+        },
+        "quality": {
+          "type": "string",
+          "enum": [
+            "rascunho",
+            "normal",
+            "alta"
+          ],
+          "description": "Padrão normal"
+        },
+        "cancel": {
+          "type": "boolean",
+          "description": "Para o vídeo em andamento"
+        }
+      }
+    }
+  }
+]

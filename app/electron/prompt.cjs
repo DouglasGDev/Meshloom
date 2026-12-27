@@ -1,5 +1,5 @@
 const { PACKS } = require('./toolpacks.cjs')
-const { skillIndex } = require('./skills.cjs')
+const { shortSkillIndex, skillIndex } = require('./skills.cjs')
 
 function formatPlan(plan) {
   if (!plan || !plan.length) return 'sem plano ativo'
@@ -177,7 +177,21 @@ function sceneOf(digest) {
 // aqui pode depender do estado da cena (ver buildStatePrompt) nem do texto do
 // pedido — um byte que mude entre turnos joga fora o cache da conversa inteira.
 // O que mudou de verdade entre as medições fica documentado em docs/07-latency.md.
-function buildSystemPrompt({ config, tools, visionOn = true, dormant = [] }) {
+// Janela pequena (modelo local de 32 mil tokens): o manual inteiro ocupava 31 mil e o modelo
+// começava a trabalhar sem espaço. Os nomes dos parâmetros já vão nas schemas, e o índice das
+// habilidades cabe em uma linha.
+function buildSystemPrompt({ compact = false, ...options }) {
+  const full = fullSystemPrompt(options)
+  if (!compact) return full
+  return full
+    .replace(/PARÂMETROS DAS TOOLS[^\n]*\n[\s\S]*?\n\n(?=[A-ZÇÃÁÉÍÓÚ]{4})/, '')
+    .replace(/REFERÊNCIA VISUAL\n[\s\S]*?\n\n(?=[A-ZÇÃÁÉÍÓÚ]{4})/, '') // o brief da imagem já vem com o pedido
+    .replace(/^- (?:Exemplo de cadeira em blocos|O assento se apoia nas quatro|O encosto fica sobre o bordo).*\n/gm, '')
+    .replace(skillIndex(), shortSkillIndex())
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+function fullSystemPrompt({ config, tools, visionOn = true, dormant = [] }) {
   const available = toolSet(tools)
   const hasShapes = available.has('add_shape')
   const dormantSection = dormant.length
@@ -427,7 +441,26 @@ ${physicsSection}
 - Casa, prédio ou apartamento: build_house com a planta em texto. Cidade, castelo, masmorra ou qualquer cenário repetido: build_layout com o mapa e a legenda. Nunca parede por parede.
 - Encaixe com attach ou snap_to em vez de calcular coordenada; repetição igual é repeat ou build_layout, não vinte chamadas.
 - find_part + add_part trazem peça pronta em desenho de jogo; para realista, add_module ou find_model. Não misture os dois estilos sem pedido.
-- Módulo já vem com material: não crie outro, mude color ou material na própria chamada.`
+- Módulo já vem com material: não crie outro, mude color ou material na própria chamada.
+- Natureza também é add_module: arvore, arbusto, flor, capim, pedra, terreno, agua, tronco. Várias árvores iguais entregam o truque: mude count (semente) e altura.
+- Peça pronta se reajusta com edit_module, no lugar: nunca apague e recrie para mudar medida, estilo ou cor.`
+    : ''
+
+  const vehicleSection = available.has('add_vehicle')
+    ? `VEÍCULOS
+- Carro, moto, ônibus e caminhão são add_vehicle, nunca primitivas: vêm em tamanho real, com porta, capô, roda e banco em peças separadas. Mudança depois é edit_vehicle.
+- Andar, arrancar, fazer curva ou frear é drive_vehicle, uma chamada: já gira as rodas e põe o som. Porta à parte: keyframe_object na filha, girando em Z; capô e porta-malas em X.`
+    : ''
+
+  const soundSection = available.has('add_motion_sound')
+    ? `SONS
+- Animou? add_motion_sound no objeto põe motor, marcha, porta, passo, voz do bicho ou batida nos quadros certos. Faça por último; se a animação mudar, chame de novo.
+- Ambiente (chuva, rua, vento, plateia) e som avulso: find_sound e add_sound, com volume 0.2 a 0.4 no fundo. O id vem do find_sound, nunca de cabeça.`
+    : ''
+
+  const stageSection = available.has('set_environment')
+    ? `LUZ DA CENA
+- set_environment resolve a luz inteira num passo e no tamanho da cena: ceu para exterior, interior para cômodo, estudio ou estudio_escuro para peça isolada. Use antes de render_camera; add_light fica para efeito pontual.`
     : ''
 
   const hairSection = hasHair
@@ -598,6 +631,12 @@ ${faceSection}
 ${hairSection}
 
 ${modularSection}
+
+${vehicleSection}
+
+${soundSection}
+
+${stageSection}
 
 ${meshSection}
 

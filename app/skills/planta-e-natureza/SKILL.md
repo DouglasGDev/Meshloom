@@ -1,55 +1,40 @@
 ---
 name: planta-e-natureza
-description: Árvore, planta em vaso, flor, pedra e terreno com variação natural, sem cara de repetição.
+description: Árvore, flor, arbusto, grama, pedra, montanha, lago e paisagem inteira, com variação natural.
 metadata:
-  gatilhos: "árvore, planta, flor, folha, folhagem, galho, arbusto, grama, floresta, jardim, pedra, rocha, montanha, terreno, cacto, coqueiro, palmeira, natureza"
+  gatilhos: "árvore, planta, flor, folha, folhagem, galho, arbusto, grama, floresta, jardim, pedra, rocha, montanha, terreno, cacto, coqueiro, palmeira, natureza, paisagem, praia, lago"
 ---
 
 # Planta e natureza
 
-- Natureza não tem reta nem cópia exata: todo caule faz curva, e cada cópia muda ângulo, altura e tamanho.
-- Tronco e galho são sweep com `radius_m` em lista, grosso na base e fino na ponta. Galho nasce DENTRO do tronco e sobe 30 a 60 graus.
-- Copa: 5 a 9 volumes sobrepostos de tamanhos diferentes, assimétricos. Uma esfera só parece pirulito.
-- Folha é loft fino que abre no meio e fecha na ponta. Ela arqueia: sobe, dobra e cai.
-- Repita com duplicate_object radial e ângulo não redondo (137 graus é o das plantas de verdade), depois mude duas ou três com set_transform.
-- Use dois verdes, um mais claro nas partes novas.
+`add_module` tem tudo pronto, com casca, folha e pedra de verdade:
 
-Árvore:
+- `arvore`: carvalho, pinheiro, palmeira, betula, cipreste, seca, desenho. `detail_color` muda a folha (#C8641E é outono).
+- `arbusto`: natural, florido, topiaria, cerca_viva. `flor`: margarida, tulipa, girassol, com `count` flores. `capim`: gramado ou trigo.
+- `pedra`, `tronco` (tora ou toco), `terreno` (colinas, montanha, dunas, vulcao), `agua` (mar ou lago).
 
-```tools
-create_material {"name":"SN_Mat_Casca","base_color":"#5B4230","preset":"wood","roughness":0.9}
-create_material {"name":"SN_Mat_FolhaA","base_color":"#4C7A3A","preset":"custom","roughness":0.75}
-create_material {"name":"SN_Mat_FolhaB","base_color":"#6F9A45","preset":"custom","roughness":0.75}
-add_shape {"kind":"sweep","name":"SN_Tronco","material":"SN_Mat_Casca","path":[[0,0,0],[0.03,0.01,0.25],[-0.04,0.03,0.9],[0.05,-0.02,1.6],[0.02,0.02,2.3]],"radius_m":[0.24,0.16,0.12,0.09,0.04],"cap":"flat"}
-add_shape {"kind":"sweep","name":"SN_GalhoA","material":"SN_Mat_Casca","path":[[-0.02,0.02,1.05],[0.35,-0.1,1.4],[0.72,-0.15,1.85]],"radius_m":[0.07,0.05,0.025]}
-add_shape {"kind":"sweep","name":"SN_GalhoB","material":"SN_Mat_Casca","path":[[0.02,0,1.3],[-0.35,0.12,1.65],[-0.66,0.2,2.05]],"radius_m":[0.06,0.045,0.02]}
-add_primitive {"type":"sphere","name":"SN_CopaA","dimensions_m":[1.5,1.4,1.15],"location_m":[0.05,0,2.55]}
-add_primitive {"type":"sphere","name":"SN_CopaB","dimensions_m":[1.1,1.0,0.8],"location_m":[0.75,-0.18,2.08]}
-add_primitive {"type":"sphere","name":"SN_CopaC","dimensions_m":[1.05,1.1,0.85],"location_m":[-0.68,0.2,2.2]}
-add_primitive {"type":"sphere","name":"SN_CopaD","dimensions_m":[0.9,0.85,0.7],"location_m":[0.35,-0.35,2.95]}
-add_primitive {"type":"sphere","name":"SN_CopaE","dimensions_m":[0.8,0.8,0.62],"location_m":[-0.35,-0.35,2.72]}
-```
+Natureza não tem cópia igual: em cada árvore ou pedra mude `count` (é a semente do formato), altura e `rotation_deg`. Agrupe em números ímpares e deixe clareira. Floresta grande é `build_layout` com `random_turn`.
 
-```python
-# Folhagem: relevo irregular em cada copa, com semente própria para nenhuma sair igual.
-import bpy
-from mathutils import noise, Vector
-for i, letra in enumerate("ABCDE"):
-    ob = bpy.data.objects["SN_Copa" + letra]
-    m = ob.modifiers.new("Malha", "SUBSURF"); m.levels = m.render_levels = 1
-    bpy.context.view_layer.objects.active = ob
-    bpy.ops.object.modifier_apply(modifier=m.name)
-    for v in ob.data.vertices:
-        d = v.co.normalized()
-        v.co += d * (0.11 * noise.noise(v.co * 4 + Vector((i * 7, 0, 0))) + 0.05 * noise.noise(v.co * 13))
-```
+O terreno tem relevo: peça em cima dele precisa da altura do ponto. Use terreno baixo (`height_m` até 1) sob o assunto e relevo alto só no fundo.
+
+Grama de verdade pesa: um canteiro de 4 × 4 m onde a câmera vê, e `piso` com material grama no resto.
+
+Beira de lago:
 
 ```tools
-assign_material {"object":"SN_CopaA","material":"SN_Mat_FolhaA"}
-assign_material {"object":"SN_CopaB","material":"SN_Mat_FolhaA"}
-assign_material {"object":"SN_CopaC","material":"SN_Mat_FolhaA"}
-assign_material {"object":"SN_CopaD","material":"SN_Mat_FolhaB"}
-assign_material {"object":"SN_CopaE","material":"SN_Mat_FolhaB"}
+add_module {"name":"SN_Chao","kind":"piso","material":"grama","width_m":40,"depth_m":40,"height_m":0.1,"location_m":[0,0,-0.1]}
+add_module {"name":"SN_Serra","kind":"terreno","style":"montanha","width_m":110,"depth_m":60,"height_m":26,"location_m":[10,62,-1]}
+add_module {"name":"SN_Lago","kind":"agua","style":"lago","width_m":13,"depth_m":8,"location_m":[2,7,0.02]}
+add_module {"name":"SN_ArvoreA","kind":"arvore","style":"carvalho","count":3,"height_m":7.5,"location_m":[-5.5,4,0]}
+add_module {"name":"SN_ArvoreB","kind":"arvore","style":"betula","count":5,"height_m":8,"location_m":[-8,8,0],"rotation_deg":70}
+add_module {"name":"SN_ArvoreC","kind":"arvore","style":"pinheiro","count":2,"height_m":9,"location_m":[9.5,12,0]}
+add_module {"name":"SN_PedraA","kind":"pedra","count":4,"width_m":1.3,"location_m":[-2.6,2.6,0]}
+add_module {"name":"SN_PedraB","kind":"pedra","count":9,"width_m":0.6,"location_m":[-1.7,2.2,0],"rotation_deg":40}
+add_module {"name":"SN_Moita","kind":"arbusto","style":"florido","location_m":[-3.9,1.4,0]}
+add_module {"name":"SN_Capim","kind":"capim","width_m":6,"depth_m":3,"location_m":[0,-0.6,0]}
+add_module {"name":"SN_Tora","kind":"tronco","location_m":[2.6,0.6,0],"rotation_deg":24}
+add_camera {"name":"SN_Camera","location_m":[1.5,-7.5,1.7],"look_at":[0,4,1.9],"lens_mm":28}
+set_environment {"preset":"manha"}
 ```
 
-Pedra é a mesma ideia: esfera achatada com relevo de ruído maior (0,2 do raio) e base enterrada 10%.
+Som que combina: `add_sound` natureza/riacho e passaro/canto, volume 0,3.

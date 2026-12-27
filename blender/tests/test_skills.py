@@ -18,7 +18,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "blender"))
 os.environ["MESHLOOM_STATE_DIR"] = tempfile.mkdtemp(prefix="meshloom-test-")
 
-from meshloom_addon import parts, people, scene as state, tools
+from meshloom_addon import parts, people, scene as state, sounds, tools
+
+SOUNDS = os.path.isfile(os.path.join(sounds.library(), "sons.json"))
+NEED_SOUNDS = {"find_sound", "add_sound", "add_motion_sound"}
 
 ARGS = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 RENDER = ARGS[ARGS.index("--render") + 1] if "--render" in ARGS else ""
@@ -57,6 +60,9 @@ def run(name):
         if not kits and "kaykit_" in json.dumps(args):
             print("SKIP", name, tool, "sem os kits em", parts._library())
             continue
+        if not SOUNDS and tool in NEED_SOUNDS:
+            print("SKIP", name, tool, "sem os sons em", sounds.library())
+            continue
         try:
             tools.HANDLERS[tool](args)
             ok += 1
@@ -66,6 +72,8 @@ def run(name):
 
 
 def clean():
+    if bpy.context.scene.sequence_editor:
+        bpy.context.scene.sequence_editor_clear()
     for data in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.actions, bpy.data.armatures, bpy.data.lights, bpy.data.cameras, bpy.data.hair_curves):
         for item in list(data):
             data.remove(item)
@@ -209,7 +217,44 @@ def check_camera():
     check("câmera: anda e aproxima", (places[0] - places[2]).length > 0.8 and spots[2].z < spots[0].z * 0.9)
 
 
+def strips():
+    editor = bpy.context.scene.sequence_editor
+    return {s.name: s for s in editor.strips} if editor else {}
+
+
+def check_vehicle():
+    at(1)
+    open_door = max(abs(p.x) for p in points("SN_Carro_PortaDE"))
+    at(40)
+    shut = max(abs(p.x) for p in points("SN_Carro_PortaDE"))
+    check("veículo: porta fecha", open_door > shut + 0.4, f"{open_door:.2f} {shut:.2f}")
+    at(140)
+    a, wheel = bpy.data.objects["SN_Carro"].matrix_world.translation.y, bpy.data.objects["SN_Carro_RodaTD"].rotation_euler.x
+    at(170)
+    walked = a - bpy.data.objects["SN_Carro"].matrix_world.translation.y
+    turned = bpy.data.objects["SN_Carro_RodaTD"].rotation_euler.x - wheel
+    check("veículo: roda não patina", abs(turned * 0.335 - walked) < 0.03 * walked, f"{walked:.2f} m, roda {turned * 0.335:.2f} m")
+    check("veículo: tem som" if SOUNDS else "veículo: sem a biblioteca, sem som", ("SN_Som_Carro" in strips()) == SOUNDS)
+
+
+def check_sound():
+    if SOUNDS:
+        check("sonoplastia: bola e chuva", {"SN_Som_Bola", "SN_Som_Chuva"} <= set(strips()), list(strips()))
+
+
+def check_low():
+    for obj in bpy.data.objects:
+        if obj.type == "MESH" and obj.name.startswith("SN_Carro"):
+            if any(p.use_smooth for p in obj.data.polygons):
+                check("low poly: facetado", False, obj.name)
+    total = sum(len(o.data.loop_triangles) or len(o.data.polygons) for o in bpy.data.objects if o.type == "MESH" and not o.get("meshloom_env"))
+    check("low poly: cena leve", total < 12000, total)
+
+
 CHECKS = {
+    "veiculo": check_vehicle,
+    "sonoplastia": check_sound,
+    "low-poly": check_low,
     "louca-e-vidro": check_follow,
     "animar-objeto": check_ball,
     "animar-dobradica": check_hinge,
@@ -219,12 +264,12 @@ CHECKS = {
     "animar-camera": check_camera,
     "robo": check_robot,
 }
-GROUNDED = {"modelar-forma", "moveis", "louca-e-vidro", "produto-e-eletronico", "veiculo", "planta-e-natureza", "personagem", "robo"}
+GROUNDED = {"modelar-forma", "moveis", "louca-e-vidro", "produto-e-eletronico", "personagem", "robo"}
 FRAMES = {"robo": (1, 30, 38), "animar-objeto": (14, 26, 34, 48), "animar-dobradica": (1, 26, 47), "animar-caminhada": (1, 9, 17, 25), "animar-gesto": (1, 33, 41)}
 
 
 def render(name):
-    """Só para olhar: estúdio da própria habilidade material-e-luz, escalado ao tamanho da cena."""
+    """Só para olhar: a luz da receita, ou o estúdio pronto quando ela não traz."""
     scene = bpy.context.scene
     frames = FRAMES.get(name, (1,))
     at(frames[-1])
@@ -233,28 +278,13 @@ def render(name):
         low, high = [-0.2, -0.2, 0], [0.2, 0.2, 1.35]
     size = max(high[i] - low[i] for i in range(3))
     center = Vector([(low[i] + high[i]) / 2 for i in range(3)])
-    k = size / 0.2
-    if name == "material-e-luz":
-        return
-    if name not in ("ambiente", "animar-camera"):
-        for tool, args in recipe("material-e-luz"):
-            if tool in ("add_light", "add_shape"):
-                for key in ("location_m", "look_at"):
-                    if key in args:
-                        args[key] = [v * k for v in args[key]]
-                if "outline" in args:
-                    args["outline"] = [[v * k for v in p] for p in args["outline"]]
-                    args["depth_m"] = min(100, args["depth_m"] * k)
-                if "size_m" in args:
-                    args["size_m"] *= k
-                if "energy" in args:
-                    args["energy"] = min(100000.0, args["energy"] * k * k)
-            if tool == "add_camera":
-                side = Vector((1, -0.12, 0.12)) if name == "animar-caminhada" else Vector((0.5, -0.9, 0.36))
-                args["location_m"] = list(center + side.normalized() * size * 3.9)
-                args["look_at"] = list(center)
-                args["lens_mm"] = 60
-            tools.HANDLERS[tool](args)
+    calls = [tool for tool, _ in recipe(name)]
+    if "set_environment" in calls and "add_camera" in calls:
+        pass  # a receita já traz luz e câmera
+    elif name not in ("ambiente", "animar-camera"):
+        tools.HANDLERS["set_environment"]({"preset": "estudio"})
+        side = Vector((1, -0.12, 0.12)) if name == "animar-caminhada" else Vector((0.5, -0.9, 0.36))
+        tools.HANDLERS["add_camera"]({"name": "SN_Camera", "location_m": list(center + side.normalized() * size * 3.9), "look_at": list(center), "lens_mm": 60})
     elif name == "ambiente":
         tools.HANDLERS["add_camera"]({"name": "SN_Camera", "location_m": [1.6, -3.6, 1.5], "look_at": [-0.2, 0.9, 1.2], "lens_mm": 28})
     scene.render.resolution_x, scene.render.resolution_y = SIZE

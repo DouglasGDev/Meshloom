@@ -4,10 +4,12 @@ const { TOOLS } = require('../electron/toolschemas.cjs')
 const { buildSystemPrompt } = require('../electron/prompt.cjs')
 const { Agent, unknownToolHint } = require('../electron/agent.cjs')
 const {
+  PACKS,
   PACK_OF,
   dormantPacks,
   packsForScene,
   packsForText,
+  slimTool,
   toolActive,
 } = require('../electron/toolpacks.cjs')
 
@@ -59,7 +61,7 @@ test('o prompt do núcleo ensina modelagem e não mente sobre o que dorme', () =
   assert.match(system, /CAPACIDADES SOB DEMANDA[\s\S]*add_face/)
   assert.ok(!/não anunciou keyframe_object/.test(system), 'dormir não é faltar no addon')
   assert.ok(!tools.includes('add_face'))
-  const full = promptFor(['people', 'animals', 'modular', 'motion', 'voice', 'photo'])
+  const full = promptFor(Object.keys(PACKS))
   assert.equal(full.tools.length, names.length)
   assert.ok(!/CAPACIDADES SOB DEMANDA/.test(full.system))
   const size = (p) =>
@@ -74,6 +76,28 @@ test('gente e bicho acordam as ferramentas certas', () => {
   const people = promptFor(['people'])
   assert.ok(people.tools.includes('add_human') && people.tools.includes('edit_human'))
   assert.match(people.system, /realista: add_human/)
+})
+
+test('veículo, som, natureza e low poly acordam as ferramentas certas', () => {
+  const wakes = (text, pack) => assert.ok(packsForText(text).includes(pack), `${text}: ${packsForText(text)}`)
+  for (const text of ['um carro esportivo vermelho', 'faz uma moto', 'um caminhão de lixo', 'uma viatura']) wakes(text, 'vehicles')
+  for (const text of ['põe som de chuva', 'quero o barulho do motor', 'sonoriza os passos']) wakes(text, 'sound')
+  for (const text of ['uma floresta de pinheiros', 'montanha com neve', 'um jardim florido']) wakes(text, 'modular')
+  for (const text of ['deixa low poly', 'exporta um vídeo', 'personagem para jogo']) wakes(text, 'output')
+  for (const text of ['uma caneca azul', 'mova o cubo']) assert.deepEqual(packsForText(text), [], text)
+  assert.ok(packsForScene({ objects: [{ name: 'SN_Carro', module: 'veiculo' }] }).has('vehicles'))
+  const { tools, system } = promptFor(['vehicles', 'sound'])
+  assert.ok(tools.includes('add_vehicle') && tools.includes('add_motion_sound') && tools.includes('set_environment'))
+  assert.match(system, /VEÍCULOS/)
+  assert.match(system, /SONS/)
+  // Uma cena cheia tem de caber folgada na janela de 32 mil tokens do modelo local (2,6 caracteres por token).
+  const active = new Set(packsForText('Faz um carro preto na rua com duas arvores. Ele arranca. Bota som e luz de fim de tarde.'))
+  const list = TOOLS.filter((t) => toolActive(t.function.name, active)).map(slimTool)
+  const short = buildSystemPrompt({ compact: true, config: {}, tools: list.map((t) => t.function.name), dormant: dormantPacks(active, names) })
+  assert.ok(!/PARÂMETROS DAS TOOLS/.test(short) && /HABILIDADES/.test(short) && /CENA, CÂMERA/.test(short))
+  const size = short.length + JSON.stringify(list).length
+  assert.ok(size < 64000, `${size} caracteres`)
+  assert.deepEqual(slimTool(TOOLS[0]).function.parameters.required, TOOLS[0].function.parameters.required)
 })
 
 test('reset devolve a sessão ao núcleo', () => {
