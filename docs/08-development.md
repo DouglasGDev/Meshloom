@@ -229,6 +229,7 @@ Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um prov
 | OpenCode | executável 1.19.6 do registro do npm; sem AVX2, a versão *baseline* |
 | Rhubarb | zip 1.14.0 do GitHub do projeto |
 | Pessoas e animais | zip `acervo-1` das releases deste repositório (§6.4) |
+| Kits de peças prontas | zip `pecas-1` das releases deste repositório (§6.5) |
 | Ollama | instalador 0.40.26 do GitHub do projeto, em modo silencioso; instalado e desligado, só liga |
 | Modelos | `POST /api/pull` do Ollama |
 
@@ -265,6 +266,10 @@ Um zip de 211 MB, fora do git, com `gente/` (dados do MakeHuman, CC0), `bichos/`
 - `empacotar.py <pasta> <saida.zip> <número>` gera o zip e imprime o sha256.
 
 Para publicar outro, suba o número, crie a release `acervo-<n>` **sem** marcá-la como a mais recente (o README aponta para `releases/latest`) e troque `url`, `hash` e `ACERVO_MARK` em [`setup.cjs`](../app/electron/setup.cjs). O arquivo-marca muda de nome, então quem já tem o app recebe o aviso para baixar de novo.
+
+### 6.5 Kits de peças prontas
+
+Um zip de 12 MB, fora do git, com 854 peças de 8 kits [KayKit](https://github.com/KayKit-Game-Assets) (CC0), a licença de cada um e `pecas.json`, com arquivo, escala e medida. [`pecas.py`](../blender/acervo/pecas.py) monta a pasta a partir dos `.zip` do GitHub e mede cada peça no Blender; compacte-a como `pecas/`. Publicar segue a regra do acervo: release `pecas-<n>`, `url`, `hash` e `PECAS_MARK`. Em desenvolvimento, `MESHLOOM_PECAS_DIR` aponta para outra pasta.
 
 ## 7. Topologia e protocolo
 
@@ -489,6 +494,7 @@ O addon do Meshloom não é instalado como extensão: o `bootstrap.py` adiciona 
 | CMU Sphinx en-US | modelo acústico e dicionário do Rhubarb | variação da BSD 2-cláusula; incluído em `res/sphinx` |
 | `mpg123-decoder` | decodificação MP3 → WAV da fala | MIT |
 | MakeHuman / MPFB | corpo, rosto, roupa e pele do `add_human` | dados CC0; só os dados vão no acervo, nenhum código do MPFB |
+| Kits KayKit | `find_part` e `add_part` | CC0, de Kay Lousberg; `LICENSE.txt` em cada kit |
 | Animais do Objaverse/Sketchfab | `add_animal` | 58 CC BY 4.0 e 3 CC0; autor e link em `CREDITOS.md` e no resultado da tool |
 | Human Base Meshes (Blender Studio) | busto do `add_face` | CC0; asset embutido em `assets/face/head_realistic.blend` |
 | `ws` | WebSocket do Edge | MIT |

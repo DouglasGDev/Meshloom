@@ -1456,3 +1456,22 @@ Schemas em [`people_schemas.json`](../blender/meshloom_addon/people_schemas.json
 - **Crédito**: animal CC BY devolve autor e link no resultado, e o agente repassa.
 
 [`blender/tests/test_living.py`](../blender/tests/test_living.py) cobre as quatro. Precisa do acervo em `~/.meshloom/programas/acervo` ou em `MESHLOOM_ACERVO_DIR`; aceita seções: `pessoas fisica penteados1 penteados2 andar animais`.
+
+## 20. Implementado: peças modulares
+
+Schema em [`modules_schemas.json`](../blender/meshloom_addon/modules_schemas.json), gerado das tabelas de peças por [`manual_pecas.py`](../blender/acervo/manual_pecas.py); rode-o ao criar peça, estilo ou material (o teste acusa se esquecer).
+
+| Tool | O que faz |
+|---|---|
+| `add_module` | uma das 48 peças paramétricas, com medida, estilo, material e cor; `openings` abre vãos na parede, `repeat` faz fileira ou grade, `attach` encosta em outra peça |
+| `snap_to` | encosta um objeto existente em outro, de qualquer lado, sem sobrepor |
+| `build_house` | casa ou prédio pela planta em texto: paredes, portas ligando todos os cômodos à rua, janelas, pisos, laje e um telhado por bloco; a varanda fica aberta, com guarda-corpo e passagem, e a parede atrás dela é fachada |
+| `build_layout` | cenário por mapa e legenda; rua, trilho, muralha, parede, cerca e guarda-corpo escolhem reta, curva, T ou cruzamento pelos vizinhos; as cópias dividem a malha |
+| `find_part` | busca em português nos kits KayKit e na pasta `kits` do usuário |
+| `add_part` | põe a peça achada, com material, na escala do kit ou na altura pedida |
+
+- **Peças** ([`modules_build.py`](../blender/meshloom_addon/modules_build.py), [`modules_things.py`](../blender/meshloom_addon/modules_things.py)): origem no centro da base, frente para -Y. Peça nova é uma função e uma linha em `KINDS`; medida própria de um estilo vai em `STYLES`.
+- **Materiais** ([`surfaces.py`](../blender/meshloom_addon/surfaces.py)): 29, com textura gerada em numpy e UV em metros. São imagens, então vão no GLB.
+- **Kit do usuário** ([`parts.py`](../blender/meshloom_addon/parts.py)): o `.zip` é aberto só com malha e textura, sem sair da pasta, com limite de quantidade e tamanho. `.blend` fica de fora porque pode levar script.
+
+[`blender/tests/test_modules.py`](../blender/tests/test_modules.py) monta cada peça em cada estilo e confere medida, faces do avesso, encaixe, vãos, cobertura do telhado, caminho até a rua e continuidade das ruas.

@@ -12,7 +12,7 @@ Proporção manda mais que detalhe. Carro (m): 4,2 × 1,75 × 1,45; roda com 0,6
 1. Carroceria inferior: loft no eixo x, do para-choque traseiro ao dianteiro, baixa e larga. `size_m` é [largura em y, altura em z] e `center_m` sobe ou desce a seção.
 2. Cabine: outro loft, mais estreito, em vidro escuro, com teto na cor da carroceria.
 3. Caixa de roda: `boolean_op` com cilindro um pouco maior que o pneu, ANTES de pôr a roda.
-4. Roda: pneu e aro são dois lathes, deitados com `rotation_deg` [90,0,0]. Faça uma e espelhe em xy.
+4. Roda: `add_module` roda já vem com pneu, sulco e aro (`height_m` é o diâmetro, eixo em X; `rotation_deg` 90 num carro que aponta para +x). À mão, pneu e aro são dois lathes, deitados com `rotation_deg` [90,0,0]. Faça uma e espelhe em xy.
 5. Faróis, lanternas e para-choque fecham a leitura.
 
 Carro compacto (a frente aponta para +x):

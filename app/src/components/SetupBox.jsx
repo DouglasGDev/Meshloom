@@ -31,7 +31,7 @@ export default function SetupBox({ setup, step }) {
   const fixable = missing.filter((item) => item.installable)
   const basics = fixable.filter((item) => item.basic)
   // Só vale oferecer a escolha quando falta dos dois lados.
-  const split = basics.some((item) => item.id !== 'rhubarb' && item.id !== 'acervo') && basics.length < fixable.length
+  const split = basics.some((item) => !['rhubarb', 'acervo', 'pecas'].includes(item.id)) && basics.length < fixable.length
   const installing = busy === 'basics' || busy === 'install'
   const pill = !setup
     ? { label: 'conferindo…', tone: '' }

@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "blender"))
 os.environ["MESHLOOM_STATE_DIR"] = tempfile.mkdtemp(prefix="meshloom-test-")
 
-from meshloom_addon import people, scene as state, tools
+from meshloom_addon import parts, people, scene as state, tools
 
 ARGS = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 RENDER = ARGS[ARGS.index("--render") + 1] if "--render" in ARGS else ""
@@ -52,7 +52,11 @@ def run(name):
     if name in LIVING and not os.path.isdir(people.library_dir()):
         print("SKIP", name, "sem o acervo em", people.library_dir())
         return
+    kits = os.path.isfile(os.path.join(parts._library(), "pecas.json"))
     for tool, args in recipe(name):
+        if not kits and "kaykit_" in json.dumps(args):
+            print("SKIP", name, tool, "sem os kits em", parts._library())
+            continue
         try:
             tools.HANDLERS[tool](args)
             ok += 1
@@ -244,7 +248,7 @@ def render(name):
                 if "size_m" in args:
                     args["size_m"] *= k
                 if "energy" in args:
-                    args["energy"] *= k * k
+                    args["energy"] = min(100000.0, args["energy"] * k * k)
             if tool == "add_camera":
                 side = Vector((1, -0.12, 0.12)) if name == "animar-caminhada" else Vector((0.5, -0.9, 0.36))
                 args["location_m"] = list(center + side.normalized() * size * 3.9)

@@ -1,0 +1,266 @@
+"""Materiais das peças modulares: textura gerada aqui, em escala real, que sai no GLB.
+
+Cada superfície é uma imagem que se repete sem emenda (cor e relevo) e vale em metros: a UV
+das peças é medida, então tijolo tem tamanho de tijolo em qualquer parede.
+"""
+
+import re
+
+import bpy
+import numpy as np
+
+from . import tools
+
+SIZE = 512
+
+
+def _noise(rng, scale, stretch=(1.0, 1.0)):
+    """Ruído suave que emenda nas bordas: ruído branco filtrado em frequência."""
+    f = np.fft.fft2(rng.normal(size=(SIZE, SIZE)))
+    fy, fx = np.meshgrid(np.fft.fftfreq(SIZE) * SIZE, np.fft.fftfreq(SIZE) * SIZE, indexing="ij")
+    r2 = (fx * stretch[0]) ** 2 + (fy * stretch[1]) ** 2
+    out = np.real(np.fft.ifft2(f * np.exp(-r2 / (2 * scale**2))))
+    out -= out.mean()
+    return out / (np.abs(out).max() + 1e-9)
+
+
+def _grid():
+    y, x = np.meshgrid((np.arange(SIZE) + 0.5) / SIZE, (np.arange(SIZE) + 0.5) / SIZE, indexing="ij")
+    return x, y
+
+
+def _blocks(rng, cols, rows, joint, shift=0.5, wide=1.0):
+    """Fiadas de blocos: devolve (junta 0..1, tom por bloco)."""
+    x, y = _grid()
+    row = np.floor(y * rows).astype(int)
+    xs = x * cols + (row % 2) * shift
+    col = np.floor(xs).astype(int) % cols
+    tone = rng.random((rows, cols))[row, col]
+    fx, fy = xs % 1.0, (y * rows) % 1.0
+    edge = np.minimum(np.minimum(fx, 1 - fx) * wide * rows / cols, np.minimum(fy, 1 - fy)) / joint
+    return np.clip(1.5 - edge, 0, 1), tone
+
+
+def _wood(rng, rings=9.0):
+    x, y = _grid()
+    warp = _noise(rng, 3, (6, 1)) * 0.10 + _noise(rng, 10, (10, 1)) * 0.02
+    grain = 0.5 + 0.5 * np.sin((y + warp) * rings * 2 * np.pi)
+    fiber = _noise(rng, 130, (30, 1))
+    return grain, fiber
+
+
+def _brick(rng, c):
+    joint, tone = _blocks(rng, 4, 12, 0.10, wide=3.0)
+    speck = _noise(rng, 60)
+    rgb = c * (0.78 + 0.40 * tone + 0.16 * speck)[..., None]
+    rgb = rgb * (1 - joint[..., None]) + np.array([0.62, 0.59, 0.54]) * (0.9 + 0.1 * speck)[..., None] * joint[..., None]
+    return rgb, (1 - joint) * 0.008 + speck * 0.0012
+
+
+def _stone(rng, c):
+    joint, tone = _blocks(rng, 3, 6, 0.07, wide=1.7)
+    rough = _noise(rng, 14)
+    rgb = c * (0.74 + 0.42 * tone + 0.22 * rough)[..., None]
+    rgb = rgb * (1 - 0.55 * joint[..., None])
+    return rgb, (1 - joint) * 0.02 + rough * 0.006
+
+
+def _plaster(rng, c):
+    a, b = _noise(rng, 5), _noise(rng, 90)
+    return c * (1 + 0.035 * a + 0.02 * b)[..., None], b * 0.0006
+
+
+def _concrete(rng, c):
+    a, b, d = _noise(rng, 4), _noise(rng, 40), _noise(rng, 170)
+    pits = np.clip((d - 0.45) * 4, 0, 1)
+    return c * (1 + 0.14 * a + 0.08 * b - 0.35 * pits)[..., None], b * 0.0008 - pits * 0.002
+
+
+def _timber(rng, c):
+    grain, fiber = _wood(rng)
+    return c * (0.80 + 0.24 * grain + 0.20 * fiber)[..., None], fiber * 0.0005
+
+
+def _boards(rng, c):
+    joint, tone = _blocks(rng, 1, 8, 0.03, shift=0.37, wide=9.0)
+    grain, fiber = _wood(rng, 40.0)
+    return c * ((0.74 + 0.34 * tone + 0.12 * grain + 0.18 * fiber) * (1 - 0.7 * joint))[..., None], (1 - joint) * 0.003 + fiber * 0.0004
+
+
+def _roof_tile(rng, c):
+    # Telha capa-canal: onda na largura e degrau a cada fiada.
+    x, y = _grid()
+    row = np.floor(y * 3).astype(int)
+    fy = (y * 3) % 1.0
+    wave = np.abs(np.sin(x * 5 * np.pi))
+    tone = rng.random((3, 5))[row, np.floor(x * 5).astype(int) % 5]
+    rgb = c * ((0.55 + 0.45 * wave) * (0.80 + 0.32 * tone) * (0.62 + 0.38 * np.clip((1 - fy) * 9, 0, 1)) + 0.08 * _noise(rng, 40))[..., None]
+    return np.clip(rgb, 0, 1), wave * 0.045 + (1 - fy) * 0.022
+
+
+def _shingle(rng, c):
+    joint, tone = _blocks(rng, 5, 8, 0.05, wide=1.4)
+    x, y = _grid()
+    lap = (y * 8) % 1.0
+    return c * ((0.70 + 0.45 * tone + 0.14 * _noise(rng, 70)) * (1 - 0.6 * joint) * (0.7 + 0.3 * np.clip((1 - lap) * 7, 0, 1)))[..., None], (1 - joint) * 0.006 + (1 - lap) * 0.008
+
+
+def _tile(rng, c):
+    joint, tone = _blocks(rng, 4, 4, 0.025, shift=0.0)
+    rgb = c * (0.95 + 0.07 * tone)[..., None]
+    return rgb * (1 - joint[..., None]) + 0.66 * joint[..., None], (1 - joint) * 0.0025
+
+
+def _marble(rng, c):
+    n = _noise(rng, 4) * 2.2 + _noise(rng, 14) * 0.6
+    vein = np.exp(-np.abs(np.sin(n * 3.1)) * 14)
+    return c * (1 - 0.42 * vein + 0.03 * _noise(rng, 30))[..., None], np.zeros((SIZE, SIZE))
+
+
+def _metal(rng, c):
+    brush = _noise(rng, 150, (0.02, 1.0))
+    return c * (1 + 0.05 * brush)[..., None], brush * 0.00008
+
+
+def _rust(rng, c):
+    a, b = _noise(rng, 6), _noise(rng, 45)
+    m = np.clip((a + 0.5 * b) * 3 + 0.4, 0, 1)[..., None]
+    return c * (0.9 + 0.12 * b)[..., None] * (1 - m) + np.array([0.36, 0.17, 0.08]) * (1 + 0.45 * b)[..., None] * m, m[..., 0] * (0.0008 + 0.0008 * b)
+
+
+def _asphalt(rng, c):
+    n = _noise(rng, 190)
+    return c * (1 + 0.45 * n + 0.08 * _noise(rng, 4))[..., None], n * 0.003
+
+
+def _grass(rng, c):
+    n, m = _noise(rng, 150), _noise(rng, 7)
+    return c * np.stack([1 + 0.45 * n + 0.22 * m, 1 + 0.38 * n + 0.10 * m, 1 + 0.35 * n], 2), n * 0.012
+
+
+def _earth(rng, c):
+    n, m = _noise(rng, 70), _noise(rng, 8)
+    return c * (1 + 0.28 * n + 0.22 * m)[..., None], n * 0.008 + m * 0.01
+
+
+def _cloth(rng, c):
+    x, y = _grid()
+    weave = 0.5 + 0.25 * np.sin(x * 96 * 2 * np.pi) + 0.25 * np.sin(y * 96 * 2 * np.pi)
+    return c * (0.86 + 0.20 * weave + 0.06 * _noise(rng, 20))[..., None], weave * 0.0004
+
+
+# nome: (gerador ou None, tamanho em m [u, v], cor, rugosidade, metal, extras)
+SURFACES = {
+    "tijolo": (_brick, (1.0, 0.96), "#A4553A", 0.9, 0, {}),
+    "pedra": (_stone, (1.5, 1.3), "#8E8A80", 0.92, 0, {}),
+    "reboco": (_plaster, (2.0, 2.0), "#E9E4D8", 0.9, 0, {}),
+    "concreto": (_concrete, (2.0, 2.0), "#A3A19B", 0.88, 0, {}),
+    "madeira": (_timber, (1.2, 0.35), "#A9713F", 0.55, 0, {}),
+    "madeira_escura": (_timber, (1.2, 0.35), "#5A3822", 0.5, 0, {}),
+    "madeira_pintada": (_timber, (1.2, 0.35), "#F1EFE9", 0.45, 0, {"flat": 0.75}),
+    "assoalho": (_boards, (1.8, 0.96), "#A0693C", 0.42, 0, {}),
+    "telha": (_roof_tile, (1.0, 1.05), "#B4573A", 0.85, 0, {}),
+    "telha_plana": (_shingle, (1.25, 1.05), "#4E5156", 0.9, 0, {}),
+    "azulejo": (_tile, (0.8, 0.8), "#F2F3F1", 0.18, 0, {}),
+    "piso_ceramico": (_tile, (2.0, 2.0), "#CFC6B6", 0.3, 0, {}),
+    "marmore": (_marble, (1.6, 1.6), "#F0EEEA", 0.15, 0, {}),
+    "metal": (_metal, (0.6, 0.6), "#B9BDC2", 0.32, 1, {}),
+    "metal_escuro": (_metal, (0.6, 0.6), "#3A3D42", 0.42, 1, {}),
+    "metal_pintado": (_plaster, (1.0, 1.0), "#2F6DB5", 0.38, 0, {"coat": 0.4}),
+    "ferrugem": (_rust, (1.2, 1.2), "#7C6A5C", 0.85, 0.3, {}),
+    "latao": (_metal, (0.6, 0.6), "#C9A24B", 0.28, 1, {}),
+    "asfalto": (_asphalt, (2.0, 2.0), "#3B3C3E", 0.95, 0, {}),
+    "grama": (_grass, (2.5, 2.5), "#4F7A32", 0.98, 0, {}),
+    "terra": (_earth, (2.5, 2.5), "#7A5B3E", 1.0, 0, {}),
+    "tecido": (_cloth, (0.4, 0.4), "#6E7F8D", 0.95, 0, {"sheen": 0.3}),
+    "couro": (_plaster, (0.3, 0.3), "#5B3423", 0.45, 0, {}),
+    "plastico": (None, (1, 1), "#D9DADC", 0.35, 0, {}),
+    "borracha": (None, (1, 1), "#1E1F21", 0.85, 0, {}),
+    "vidro": (None, (1, 1), "#D5E6EA", 0.03, 0, {"alpha": 0.22}),
+    "luz": (None, (1, 1), "#FFE3B0", 0.5, 0, {"glow": 6.0}),
+    "luz_vermelha": (None, (1, 1), "#FF3524", 0.5, 0, {"glow": 5.0}),
+    "luz_azul": (None, (1, 1), "#3FA9FF", 0.5, 0, {"glow": 5.0}),
+}
+
+
+def _image(name, rgb, data=False):
+    old = bpy.data.images.get(name)
+    if old is not None:
+        return old
+    img = bpy.data.images.new(name, SIZE, SIZE, alpha=False)
+    if data:
+        img.colorspace_settings.name = "Non-Color"
+    px = np.ones((SIZE, SIZE, 4), np.float32)
+    px[:, :, :3] = np.clip(rgb, 0, 1)
+    img.pixels.foreach_set(px.ravel())
+    img.update()
+    img.pack()
+    return img
+
+
+def size_of(kind):
+    return SURFACES[kind][1]
+
+
+def has_grain(mat):
+    return (mat[0] if isinstance(mat, tuple) else mat).startswith("madeira")
+
+
+def material(kind, color=None):
+    """Material pronto, um por superfície e cor; a mesma chamada devolve o mesmo material."""
+    if kind not in SURFACES:
+        raise tools.ToolError("INVALID_PARAM", f"material não tem {kind!r}.", f"Use: {', '.join(SURFACES)}.")
+    make, (w, h), base, rough, metal, extra = SURFACES[kind]
+    if color is not None and not re.match(r"^#[0-9A-Fa-f]{6}$", str(color)):
+        raise tools.ToolError("INVALID_PARAM", "A cor precisa ser hex #RRGGBB.", 'Ex.: "#C2512F".')
+    color = (color or base).upper()
+    name = f"SN_Mat_{kind.title().replace('_', '')}_{color[1:]}"
+    found = bpy.data.materials.get(name)
+    if found is not None:
+        return found
+    linear = tools._hex_to_linear(color)
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    tree = mat.node_tree
+    bsdf = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = linear
+    bsdf.inputs["Roughness"].default_value = rough
+    bsdf.inputs["Metallic"].default_value = metal
+    if "coat" in extra:
+        bsdf.inputs["Coat Weight"].default_value = extra["coat"]
+    if "sheen" in extra:
+        bsdf.inputs["Sheen Weight"].default_value = extra["sheen"]
+    if "alpha" in extra:
+        bsdf.inputs["Alpha"].default_value = extra["alpha"]
+        mat.surface_render_method = "BLENDED"
+        linear = (*linear[:3], 0.3)
+    if "glow" in extra:
+        bsdf.inputs["Emission Color"].default_value = linear
+        bsdf.inputs["Emission Strength"].default_value = extra["glow"]
+    mat.diffuse_color, mat.roughness, mat.metallic = linear, rough, metal
+    if make is not None:
+        rng = np.random.default_rng(sum(map(ord, kind)))
+        srgb = np.array([int(color[i : i + 2], 16) / 255 for i in (1, 3, 5)])
+        rgb, height = make(rng, srgb)
+        if "flat" in extra:
+            rgb = rgb * (1 - extra["flat"]) + srgb * extra["flat"]
+        paint = tree.nodes.new("ShaderNodeTexImage")
+        paint.image = _image(f"SN_Tex_{kind}_{color[1:]}", rgb)
+        paint.location = (-420, 200)
+        tree.links.new(paint.outputs["Color"], bsdf.inputs["Base Color"])
+        if np.ptp(height) > 1e-6:
+            dx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * SIZE / (2 * w)
+            dy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * SIZE / (2 * h)
+            n = np.stack([-dx, -dy, np.ones_like(dx)], 2)
+            n /= np.linalg.norm(n, axis=2, keepdims=True)
+            relief = tree.nodes.new("ShaderNodeTexImage")
+            relief.image = _image(f"SN_Rel_{kind}", n * 0.5 + 0.5, data=True)
+            relief.location = (-680, -200)
+            bump = tree.nodes.new("ShaderNodeNormalMap")
+            bump.location = (-240, -200)
+            tree.links.new(relief.outputs["Color"], bump.inputs["Color"])
+            tree.links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        tree.nodes.active = paint
+    mat["meshloom_preset"], mat["meshloom_texture"] = "custom", "image" if make else "none"
+    mat["meshloom_base_color"], mat["meshloom_roughness"], mat["meshloom_metallic"] = color, rough, metal
+    return mat

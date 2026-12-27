@@ -1,0 +1,841 @@
+[
+  {
+    "name": "add_module",
+    "description": "Põe uma peça modular pronta, em medida real, com detalhe, textura e chanfro: parede, porta, telhado, escada, móvel, engrenagem, tubo, roda, contêiner... Primeira escolha quando existe o kind; add_shape fica para a forma que não existe aqui. Origem no centro da base; frente para -Y; Z de location_m é o chão da peça. Omita o que não quer mudar. Peças (estilos; L×P×A padrão em m): parede (3×0.15×2.7): parede com vãos em openings. piso (3×3×0.1): piso, laje ou calçada. porta (almofadada/lisa/vidro/rustica/dupla; 0.9×0.12×2.1): porta com batente; open_deg abre. janela (correr/fixa/quadriculada/veneziana/arco; 1.4×0.12×1.2): janela com vidro e peitoril. telhado (duas_aguas/quatro_aguas/uma_agua/plano; 6×5×1.6): telhado sobre a caixa L × P; Z é o topo da parede e o beiral desce dali. escada (macica/vazada/caracol; 1×4×2.8): escada; sobe para +Y; count = degraus. guarda_corpo (barras/vidro/balaustre; 2×0.1×1.05): corrimão, grade ou balaustrada. coluna (classica/lisa/quadrada; 0.4×0.4×3): coluna ou pilar. viga (i/u/madeira; 3×0.12×0.2): viga deitada em X. arco (redondo/ogival; 2.4×0.4×3): passagem em arco. cerca (estacas/ripas/ferro/tela/muro; 3×0.2×1.2): cerca, grade, alambrado ou muro. portao (3.4×0.3×2): portão de duas folhas com pilares; open_deg abre. sacada (barras/vidro/balaustre; 2.6×1.2×1.05): sacada que sai para -Y. toldo (2.4×1.1×0.8): toldo listrado de loja, sai para -Y. chamine (0.7×0.5×1.6): chaminé. muralha (6×1.2×5): muro de castelo com ameias. torre (ameias/telhado; 4×4×10): torre redonda de castelo. rua (reta/faixa/cruzamento/t/curva; 10×10×0.27): trecho de rua com calçada, corre em Y. poste (moderno/classico; 0.3×1.6×6): poste de luz. semaforo (0.35×0.3×3.4): semáforo; count 1 vermelho, 2 amarelo, 3 verde. placa (retangular/redonda/pare/triangular/losango; 0.6×0.05×2.4): placa de rua. estante (vazia/livros; 0.9×0.3×1.9): estante; count = prateleiras. armario (liso/classico/vidro/gaveteiro; 1.2×0.55×2.1): armário, guarda-roupa, cômoda ou balcão; count = portas ou gavetas. bancada (lisa/gavetas/pia/fogao; 1.8×0.6×0.9): bancada de cozinha com tampo. mesa (reta/palito/redonda/industrial/escrivaninha; 1.4×0.8×0.75): mesa. cadeira (ripas/estofada/banqueta/escritorio; 0.45×0.48×0.88): cadeira; frente para -Y. sofa (2.1×0.9×0.82): sofá ou poltrona; count = lugares. cama (1.6×2×1): cama com roupa de cama; cabeceira em +Y. luminaria (mesa/piso/pendente; 0.34×0.34×0.55): abajur, luminária de piso ou pendente. engrenagem (0.1×0.1×0.02): engrenagem de dentes evolventes, eixo Z; count = dentes. parafuso (sextavado/allen/fenda; 0.008×0.008×0.04): parafuso em pé, com rosca. porca (0.015×0.015×0.0065): porca sextavada. tubo (industrial/liso; 2×0.1×0.1): tubulação com flanges; path_m faz as curvas; H = diâmetro. trelica (deitada/em_pe; 3×0.3×0.3): treliça metálica. roda (carro/bicicleta/madeira; 0.21×0.64×0.64): roda em pé, eixo X; count = raios. mola (0.04×0.04×0.1): mola; count = voltas. corrente (1×0.03×0.03): corrente em X. esteira (3×0.7×0.85): esteira transportadora em X. pistao (0.08×0.08×0.6): cilindro hidráulico em pé; count = % estendido. tanque (em_pe/deitado; 1.4×1.4×2.6): tanque ou silo. motor (0.42×0.26×0.28): motor elétrico, eixo em +X. helice (1×1×0.16): hélice ou rotor, eixo Z; count = pás. asa (3×1.2×0.16): asa ou aleta, ponta em +X. painel (console/scifi/solar; 1.2×0.6×1): console de botões, parede sci-fi ou painel solar. antena (parabolica/torre; 1.2×1.2×2.4): antena. container (6.06×2.44×2.59): contêiner de carga. caixa (caixote/barril/tambor/papelao/palete; 0.6×0.6×0.6): caixote, barril, tambor, caixa de papelão ou palete. trilho (2.4×5×0.37): trilho de trem, corre em Y.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "parede",
+            "piso",
+            "porta",
+            "janela",
+            "telhado",
+            "escada",
+            "guarda_corpo",
+            "coluna",
+            "viga",
+            "arco",
+            "cerca",
+            "portao",
+            "sacada",
+            "toldo",
+            "chamine",
+            "muralha",
+            "torre",
+            "rua",
+            "poste",
+            "semaforo",
+            "placa",
+            "estante",
+            "armario",
+            "bancada",
+            "mesa",
+            "cadeira",
+            "sofa",
+            "cama",
+            "luminaria",
+            "engrenagem",
+            "parafuso",
+            "porca",
+            "tubo",
+            "trelica",
+            "roda",
+            "mola",
+            "corrente",
+            "esteira",
+            "pistao",
+            "tanque",
+            "motor",
+            "helice",
+            "asa",
+            "painel",
+            "antena",
+            "container",
+            "caixa",
+            "trilho"
+          ]
+        },
+        "style": {
+          "type": "string",
+          "enum": [
+            "allen",
+            "almofadada",
+            "ameias",
+            "arco",
+            "balaustre",
+            "banqueta",
+            "barras",
+            "barril",
+            "bicicleta",
+            "caixote",
+            "caracol",
+            "carro",
+            "classica",
+            "classico",
+            "console",
+            "correr",
+            "cruzamento",
+            "curva",
+            "deitada",
+            "deitado",
+            "duas_aguas",
+            "dupla",
+            "em_pe",
+            "escritorio",
+            "escrivaninha",
+            "estacas",
+            "estofada",
+            "faixa",
+            "fenda",
+            "ferro",
+            "fixa",
+            "fogao",
+            "gavetas",
+            "gaveteiro",
+            "i",
+            "industrial",
+            "lisa",
+            "liso",
+            "livros",
+            "losango",
+            "macica",
+            "madeira",
+            "mesa",
+            "moderno",
+            "muro",
+            "ogival",
+            "palete",
+            "palito",
+            "papelao",
+            "parabolica",
+            "pare",
+            "pendente",
+            "pia",
+            "piso",
+            "plano",
+            "quadrada",
+            "quadriculada",
+            "quatro_aguas",
+            "redonda",
+            "redondo",
+            "reta",
+            "retangular",
+            "ripas",
+            "rustica",
+            "scifi",
+            "sextavado",
+            "solar",
+            "t",
+            "tambor",
+            "tela",
+            "telhado",
+            "torre",
+            "triangular",
+            "u",
+            "uma_agua",
+            "vazada",
+            "vazia",
+            "veneziana",
+            "vidro"
+          ],
+          "description": "Só os do kind; sem ele, o primeiro da lista"
+        },
+        "width_m": {
+          "type": "number",
+          "description": "Largura em X. Roda, parafuso, engrenagem, cadeira e afins: uma medida só escala tudo"
+        },
+        "depth_m": {
+          "type": "number",
+          "description": "Profundidade em Y"
+        },
+        "height_m": {
+          "type": "number",
+          "description": "Altura em Z; no tubo é o diâmetro"
+        },
+        "material": {
+          "type": "string",
+          "enum": [
+            "tijolo",
+            "pedra",
+            "reboco",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "telha",
+            "telha_plana",
+            "azulejo",
+            "piso_ceramico",
+            "marmore",
+            "metal",
+            "metal_escuro",
+            "metal_pintado",
+            "ferrugem",
+            "latao",
+            "asfalto",
+            "grama",
+            "terra",
+            "tecido",
+            "couro",
+            "plastico",
+            "borracha",
+            "vidro",
+            "luz",
+            "luz_vermelha",
+            "luz_azul"
+          ]
+        },
+        "color": {
+          "type": "string",
+          "description": "#RRGGBB; sozinha, recolore o material da peça"
+        },
+        "detail_material": {
+          "type": "string",
+          "enum": [
+            "tijolo",
+            "pedra",
+            "reboco",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "telha",
+            "telha_plana",
+            "azulejo",
+            "piso_ceramico",
+            "marmore",
+            "metal",
+            "metal_escuro",
+            "metal_pintado",
+            "ferrugem",
+            "latao",
+            "asfalto",
+            "grama",
+            "terra",
+            "tecido",
+            "couro",
+            "plastico",
+            "borracha",
+            "vidro",
+            "luz",
+            "luz_vermelha",
+            "luz_azul"
+          ],
+          "description": "Batente, ferragem, calçada, apoio"
+        },
+        "detail_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "second_material": {
+          "type": "string",
+          "enum": [
+            "tijolo",
+            "pedra",
+            "reboco",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "telha",
+            "telha_plana",
+            "azulejo",
+            "piso_ceramico",
+            "marmore",
+            "metal",
+            "metal_escuro",
+            "metal_pintado",
+            "ferrugem",
+            "latao",
+            "asfalto",
+            "grama",
+            "terra",
+            "tecido",
+            "couro",
+            "plastico",
+            "borracha",
+            "vidro",
+            "luz",
+            "luz_vermelha",
+            "luz_azul"
+          ],
+          "description": "Verso da parede, tampo, estofado, colcha, oitão"
+        },
+        "second_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "count": {
+          "type": "integer",
+          "description": "Dentes, portas, prateleiras, degraus, lugares, pás, voltas... conforme o kind"
+        },
+        "openings": {
+          "type": "array",
+          "description": "Vãos da parede, x_m contado da ponta esquerda ao centro do vão",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "porta",
+                  "janela",
+                  "vao"
+                ]
+              },
+              "x_m": {
+                "type": "number"
+              },
+              "width_m": {
+                "type": "number"
+              },
+              "height_m": {
+                "type": "number"
+              },
+              "sill_m": {
+                "type": "number"
+              },
+              "style": {
+                "type": "string"
+              },
+              "open_deg": {
+                "type": "number"
+              }
+            }
+          }
+        },
+        "open_deg": {
+          "type": "number",
+          "description": "Abertura de porta e portão, 0 a 170"
+        },
+        "overhang_m": {
+          "type": "number",
+          "description": "Beiral do telhado"
+        },
+        "rail": {
+          "type": "boolean",
+          "description": "Escada com corrimão"
+        },
+        "path_m": {
+          "type": "array",
+          "description": "Tubo: pontos [x,y,z] do caminho",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro da base"
+        },
+        "rotation_deg": {
+          "description": "Giro em Z, ou [x,y,z]",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "attach": {
+          "type": "object",
+          "description": "Encosta em outra peça sem calcular coordenada: {\"to\":\"SN_Mesa\",\"side\":\"top\"}. front é -Y. align start/center/end no lado; gap_m folga; shift_m ajuste fino.",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "side"
+          ],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "front",
+                "back",
+                "top",
+                "bottom"
+              ]
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "gap_m": {
+              "type": "number"
+            },
+            "shift_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        },
+        "repeat": {
+          "type": "object",
+          "description": "Fileira ou grade numa peça só, emendada: {\"count\":[4,1,3]} faz 4 lado a lado e 3 andares",
+          "additionalProperties": false,
+          "required": [
+            "count"
+          ],
+          "properties": {
+            "count": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "gap_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "snap_to",
+    "description": "Encosta um objeto que já existe em outro, sem sobrepor nem deixar vão: em cima, embaixo ou de um dos lados. Serve para qualquer SN_*, não só módulo.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "to",
+        "side"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome que se move"
+        },
+        "to": {
+          "type": "string",
+          "description": "SN_Nome que fica parado"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "left",
+            "right",
+            "front",
+            "back",
+            "top",
+            "bottom"
+          ]
+        },
+        "align": {
+          "type": "string",
+          "enum": [
+            "start",
+            "center",
+            "end"
+          ]
+        },
+        "gap_m": {
+          "type": "number",
+          "description": "Folga; negativo entra na peça"
+        },
+        "shift_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Ajuste depois do encaixe"
+        }
+      }
+    }
+  },
+  {
+    "name": "build_house",
+    "description": "Constrói casa, prédio, loja ou apartamento a partir da planta desenhada em texto: cada letra é um cômodo, ponto é fora. Paredes com espessura, portas ligando os cômodos, janelas, pisos, laje e telhado saem prontos e encaixados. Letras com tipo próprio: S sala, Q quarto, C cozinha, B banheiro, H corredor, E escritório, G garagem, L loja, V varanda aberta. Dois quartos usam letras diferentes, com rooms. O retorno dá X e Y de cada cômodo para mobiliar com add_module.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "plan"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome; é a casa inteira"
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Linhas da planta, a primeira é o fundo (+Y) e a última a frente (-Y). Ex.: [\"QQQBB\",\"QQQHH\",\"SSSCC\",\"SSSCC\"]"
+        },
+        "cell_m": {
+          "type": "number",
+          "description": "Tamanho de cada letra em metros; padrão 1"
+        },
+        "wall_height_m": {
+          "type": "number",
+          "description": "Pé-direito; padrão 2,7"
+        },
+        "floors": {
+          "type": "integer",
+          "description": "Andares iguais, 1 a 30"
+        },
+        "rooms": {
+          "type": "object",
+          "description": "Letra → tipo, ou {type, floor, color}. Tipos: sala, quarto, cozinha, banheiro, corredor, escritorio, garagem, loja, varanda. Ex.: {\"R\":\"quarto\",\"S\":{\"type\":\"sala\",\"color\":\"#D8E2DC\"}}"
+        },
+        "doors": {
+          "type": "array",
+          "description": "Omita para ligar tudo sozinho. Ex.: [{\"between\":\"S.\",\"style\":\"dupla\",\"open_deg\":60},{\"between\":\"SC\"}]; ponto é a rua",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "between"
+            ],
+            "properties": {
+              "between": {
+                "type": "string"
+              },
+              "style": {
+                "type": "string",
+                "enum": [
+                  "almofadada",
+                  "lisa",
+                  "vidro",
+                  "rustica",
+                  "dupla"
+                ]
+              },
+              "width_m": {
+                "type": "number"
+              },
+              "open_deg": {
+                "type": "number"
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "front",
+                  "back",
+                  "left",
+                  "right"
+                ]
+              }
+            }
+          }
+        },
+        "windows": {
+          "type": "boolean",
+          "description": "Janelas automáticas; padrão true"
+        },
+        "window_style": {
+          "type": "string",
+          "enum": [
+            "correr",
+            "fixa",
+            "quadriculada",
+            "veneziana",
+            "arco"
+          ]
+        },
+        "door_style": {
+          "type": "string",
+          "enum": [
+            "almofadada",
+            "lisa",
+            "vidro",
+            "rustica",
+            "dupla"
+          ],
+          "description": "Porta da rua"
+        },
+        "wall_material": {
+          "type": "string",
+          "enum": [
+            "reboco",
+            "tijolo",
+            "pedra",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "metal_pintado"
+          ]
+        },
+        "wall_color": {
+          "type": "string",
+          "description": "#RRGGBB por fora"
+        },
+        "trim_color": {
+          "type": "string",
+          "description": "Caixilho e guarda-corpo"
+        },
+        "door_color": {
+          "type": "string",
+          "description": "Porta da rua"
+        },
+        "roof": {
+          "type": "string",
+          "enum": [
+            "duas_aguas",
+            "quatro_aguas",
+            "uma_agua",
+            "plano",
+            "nenhum"
+          ]
+        },
+        "roof_material": {
+          "type": "string",
+          "enum": [
+            "telha",
+            "telha_plana",
+            "metal",
+            "metal_pintado",
+            "madeira_escura",
+            "grama"
+          ]
+        },
+        "roof_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "roof_pitch_deg": {
+          "type": "number",
+          "description": "Inclinação; padrão 30"
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro da casa no chão"
+        }
+      }
+    }
+  },
+  {
+    "name": "build_layout",
+    "description": "Monta um cenário inteiro a partir de um mapa em texto: cidade, vila, castelo, masmorra, fábrica, estacionamento, floresta, fase de jogo. Cada caractere é uma célula e legend diz o que vai nela. rua, trilho, muralha, parede, cerca e guarda_corpo se ligam sozinhos aos vizinhos iguais: reta, curva, T e cruzamento. Cópias dividem a mesma malha, então cabem centenas.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "map",
+        "legend"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome que move tudo junto"
+        },
+        "map": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Linhas do mapa, a primeira é o fundo; ponto ou espaço é vazio"
+        },
+        "cell_m": {
+          "type": "number",
+          "description": "Lado da célula; rua 10, muralha 6, masmorra 3"
+        },
+        "legend": {
+          "type": "object",
+          "description": "Caractere → {kind, ...campos do add_module}, {object:\"SN_X\"} para copiar algo da cena ou {part:\"id do find_part\"}. Extras: rotation_deg; random_turn true (árvores, pedras); fit true ajusta à célula; on:\"g\" põe a peça g por baixo; face:\"#\" vira a frente para a vizinha #."
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro do mapa"
+        }
+      }
+    }
+  },
+  {
+    "name": "find_part",
+    "description": "Procura entre mais de 850 peças prontas de kits livres (cidade, masmorra, móveis, halloween, vila medieval, protótipo de jogo, restaurante, base espacial) e nos kits que o usuário pôs na pasta kits. Busca em português: barril, baú, carro de polícia, hambúrguer, árvore. Estilo de desenho simples de jogo. Devolve id e medida.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "query"
+      ],
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "O que procura; vazio lista"
+        },
+        "kit": {
+          "type": "string",
+          "description": "Só deste kit, ex.: kaykit_dungeon"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "1 a 60, padrão 20"
+        }
+      }
+    }
+  },
+  {
+    "name": "add_part",
+    "description": "Põe na cena uma peça achada no find_part, já com material, em tamanho real, com a origem no centro da base.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "part"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "part": {
+          "type": "string",
+          "description": "id do find_part"
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro da base"
+        },
+        "rotation_deg": {
+          "description": "Giro em Z, ou [x,y,z]",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "scale": {
+          "type": "number",
+          "description": "Multiplica o tamanho"
+        },
+        "height_m": {
+          "type": "number",
+          "description": "Altura final, no lugar de scale"
+        },
+        "attach": {
+          "type": "object",
+          "description": "Encosta em outra peça sem calcular coordenada: {\"to\":\"SN_Mesa\",\"side\":\"top\"}. front é -Y. align start/center/end no lado; gap_m folga; shift_m ajuste fino.",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "side"
+          ],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "front",
+                "back",
+                "top",
+                "bottom"
+              ]
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "gap_m": {
+              "type": "number"
+            },
+            "shift_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      }
+    }
+  }
+]

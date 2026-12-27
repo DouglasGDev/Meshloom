@@ -1,13 +1,15 @@
 ---
 name: ambiente
-description: Quarto, sala, casa, fachada e cenário com paredes, vãos de porta e janela, piso e luz de janela.
+description: Canto de sala, quarto ou loja feito à mão, para close, com paredes, vãos de porta e janela, piso e luz de janela.
 metadata:
-  gatilhos: "casa, sala, quarto, cozinha, banheiro, prédio, parede, janela, fachada, cenário, ambiente, cômodo, loja, escritório, corredor, interior, arquitetura, telhado"
+  gatilhos: "sala, quarto, cozinha, banheiro, parede, janela, fachada, cenário, ambiente, cômodo, escritório, corredor, interior, arquitetura"
 ---
 
 # Ambiente e arquitetura
 
 Medidas (m): pé-direito 2,6 a 2,8; parede 0,15; porta 0,80 × 2,10; janela 1,2 × 1,1 com peitoril a 0,95; rodapé 0,10; degrau 0,18 de altura por 0,28.
+
+Casa inteira, prédio ou vários cômodos: habilidade `casa-e-cidade` (`build_house`). Parede com porta e janela já prontas: `add_module` parede com `openings`. O que segue é para um canto só, visto de perto.
 
 - Mostre só duas ou três paredes: a câmera entra pelo lado aberto (-Y).
 - Vão é `boolean_op` com cubo atravessando a parede. Depois vêm batente e vidro.

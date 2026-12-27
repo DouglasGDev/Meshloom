@@ -817,7 +817,7 @@ def tool_add_human(args):
     tools._reject_unknown(
         args,
         HUMAN_KEYS,
-        'Ex.: {"name":"SN_Ana","gender":"female","age":32,"skin":"parda","hair":"longo_ondulado"}.',
+        'Ex.: {"name":"SN_Ana","gender":"female","age":32,"skin":"parda","hair":"longo","hair_texture":"ondulado"}.',
     )
     name = tools._check_name(args.get("name"))
     if len(name) > 40:

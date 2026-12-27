@@ -31,6 +31,11 @@ const PACKS = {
     tools: ['add_animal', 'animate_animal'],
     test: /(\banima(?:l|is)\b|\bbich(?:o|inho)s?\b|criatura|dinossauro|tiranossauro|t-?rex\b|pterod|cachorr|\bc[ãa](?:o|es)\b|\bgat[oa]s?\b|cavalo|[ée]gua\b|\bvacas?\b|\bbois?\b|coelh|beija-?flor|\baves?\b|p[áa]ssaro|gaivota|galinha|\bgalos?\b|\bpeixes?\b|lagart|joaninha|borboleta|camelo|dromed|caranguejo|\bveados?\b|\bcervos?\b|golfinho|tubar[ãa]o|tubar[õo]es|elefante|\bsapos?\b|girafa|\bcabras?\b|\bporcos?\b|coruja|\barara|papagaio|pinguim|pinguins|\bursos?\b|rinoceronte|ovelha|\bcobras?\b|aranha|estrela-?do-?mar|jabuti|tartaruga|\blobos?\b|\ble[ãa]o|\ble[õo]es|leoa|on[çc]a|raposa|\bratos?\b|crocodilo|jacar[ée]|baleia|\borcas?\b|arraia|\braia|[áa]gua-?viva|abelha|escorpi|pav[ãa]o|corvo|morcego|\bdogs?\b|\bcats?\b|\bhorse|\banimals?\b)/i,
   },
+  modular: {
+    label: 'peças modulares, casa, cidade e kits prontos',
+    tools: ['add_module', 'snap_to', 'build_house', 'build_layout', 'find_part', 'add_part'],
+    test: /(\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas?\b|estrada|castelo|muralha|\btorres?\b|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bsala\b|quarto|cozinha|banheiro|escrit[óo]rio|\blojas?\b|restaurante|garagem|fazenda|halloween|cemit[ée]rio|m[óo]dul|\bpe[çc]as?\b|\bkits?\b|\bparedes?\b|telhado|escada|\bportas?\b|port[ãa]o|janela|colunas?\b|cerca|sacada|varanda|m[óo]ve(?:l|is)\b|cadeira|\bmesas?\b|sof[áa]|\bcamas?\b|estante|arm[áa]rio|bancada|c[ôo]moda|poltrona|engrenage|parafuso|\bporcas?\b|\btubo|\bcanos?\b|\bmolas?\b|corrente|esteira|f[áa]brica|ind[úu]stria|industrial|m[áa]quina|\bmotor|pist[ãa]o|treli[çc]a|andaime|cont[êe]iner|container|caixote|barril|palete|\bpainel|antena|h[ée]lice|\basas?\b|\brodas?\b|\btrilhos?\b|\btrem\b|tanque|\bsilo|sci-?fi|espacial|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon|furniture|\bgears?\b|modular)/i,
+  },
   motion: {
     label: 'animação e física',
     tools: [

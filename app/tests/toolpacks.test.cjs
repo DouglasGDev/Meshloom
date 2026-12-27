@@ -32,7 +32,10 @@ test('as tools de modelagem estão no catálogo uma vez e sempre ativas', () => 
 })
 
 test('os pedidos reais do histórico acordam só o que precisam', () => {
-  assert.deepEqual(packsForText('Construa uma cadeira de jantar simples com assento, pernas e encosto.'), [])
+  assert.deepEqual(packsForText('Construa uma cadeira de jantar simples com assento, pernas e encosto.'), ['modular'])
+  for (const text of ['faz uma casa com 2 quartos', 'monta uma cidade', 'um castelo medieval', 'engrenagens girando', 'uma fase de jogo'])
+    assert.ok(packsForText(text).includes('modular'), text)
+  for (const text of ['uma caneca azul', 'mova o cubo', 'faz uma maçã', 'um robô simpático']) assert.ok(!packsForText(text).includes('modular'), text)
   assert.deepEqual(packsForText('faca uma lixeira disso aquelas latas de lixo metalicas'), [])
   assert.deepEqual(packsForText('Mova o cubo 10 cm para a direita'), [])
   assert.deepEqual(packsForText('faz um rosto entao, é possivel?'), ['people'])
@@ -56,7 +59,7 @@ test('o prompt do núcleo ensina modelagem e não mente sobre o que dorme', () =
   assert.match(system, /CAPACIDADES SOB DEMANDA[\s\S]*add_face/)
   assert.ok(!/não anunciou keyframe_object/.test(system), 'dormir não é faltar no addon')
   assert.ok(!tools.includes('add_face'))
-  const full = promptFor(['people', 'animals', 'motion', 'voice', 'photo'])
+  const full = promptFor(['people', 'animals', 'modular', 'motion', 'voice', 'photo'])
   assert.equal(full.tools.length, names.length)
   assert.ok(!/CAPACIDADES SOB DEMANDA/.test(full.system))
   const size = (p) =>
@@ -67,7 +70,7 @@ test('o prompt do núcleo ensina modelagem e não mente sobre o que dorme', () =
 test('gente e bicho acordam as ferramentas certas', () => {
   assert.deepEqual(packsForText('uma onça andando na floresta').includes('animals'), true)
   assert.deepEqual(packsForText('modele um tubarão').includes('animals'), true)
-  assert.deepEqual(packsForText('uma cadeira de balanço com caneca'), [])
+  assert.deepEqual(packsForText('uma cadeira de balanço com caneca'), ['modular'])
   const people = promptFor(['people'])
   assert.ok(people.tools.includes('add_human') && people.tools.includes('edit_human'))
   assert.match(people.system, /realista: add_human/)

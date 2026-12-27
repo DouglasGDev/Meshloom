@@ -44,7 +44,7 @@ Depois, escolha quem vai modelar:
 | **Modelo local** | escreva no chat; usa o Ollama | a conversa e a cena não saem da sua máquina |
 | **Sua chave** | Ajustes → `openai` | qualquer API compatível com a da OpenAI |
 
-No OpenCode, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O OpenCode pode mudar os modelos grátis e o limite de uso quando quiser.
+No OpenCode, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O uso grátis tem limite: depois de muito uso no mesmo dia, ele para no meio e pode levar horas para voltar. A cena fica salva, e dá para continuar depois ou trocar para o modelo local. O OpenCode pode mudar os modelos grátis e o limite quando quiser.
 
 Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impressão 3D), FBX, OBJ e `.blend`, na pasta `.meshloom\exports` do seu usuário.
 
@@ -87,11 +87,30 @@ Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impress�
 
 </details>
 
+### Peças modulares
+
+![Casa com varanda, apartamento mobiliado, castelo e fábrica](docs/media/pecas.jpg)
+
+"Uma casa de dois quartos com varanda." "Um castelo com quatro torres." "Uma linha de produção." A IA monta com peças que já se encaixam, em medida real e com textura.
+
+- **48 peças com medida, estilo, material e cor à escolha:** parede, telhado, escada, móvel, bancada, rua, torre, engrenagem, tubo, roda, esteira, contêiner e outras.
+- **Casa pela planta:** cada letra é um cômodo; paredes, portas, janelas, pisos e telhado saem prontos.
+- **Cidade, castelo ou fase de jogo pelo mapa:** ruas e muralhas se ligam sozinhas, com curva e cruzamento.
+- **854 peças prontas em estilo de jogo:** cidade, masmorra, restaurante, base espacial, halloween e vila medieval.
+- **Seus kits também:** solte uma pasta ou `.zip` com `.glb`, `.gltf`, `.fbx` ou `.obj` em `.meshloom\kits`, no seu usuário, e peça pelo nome.
+
+<details>
+<summary><b>Créditos</b></summary>
+
+As quatro cenas foram montadas por script com as mesmas ferramentas que a IA usa. As peças prontas são dos kits [KayKit](https://github.com/KayKit-Game-Assets), de Kay Lousberg (CC0). O cavalo é [Horse](https://sketchfab.com/3d-models/dbd3c65e8df94e6d80f5ca95ea0c6977), de Nicole Harris (CC BY 4.0).
+
+</details>
+
 ### Habilidades
 
 As receitas são as **habilidades** do Meshloom, em [`app/skills`](app/skills): medidas reais, método e um exemplo testado no Blender. A que combina com o pedido entra sozinha na conversa, e o modelo abre as outras quando precisa.
 
-- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, ambiente, personagem, rosto e cabelo, animal, robô, material e luz.
+- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, ambiente, casa e cidade, peças modulares, personagem, rosto e cabelo, animal, robô, material e luz.
 - **Animar:** objeto com peso, dobradiça e mecanismo, loop, caminhada, gesto, câmera.
 
 Para ensinar algo novo, crie uma pasta com um `SKILL.md`; o formato está em [Desenvolvimento](docs/08-development.md).
@@ -199,9 +218,10 @@ blender --background --factory-startup --python blender/tests/test_modeling.py
 blender --background --factory-startup --python blender/tests/test_mirror_link.py
 blender --background --factory-startup --python blender/tests/test_skills.py
 blender --background --factory-startup --python blender/tests/test_living.py
+blender --background --factory-startup --python blender/tests/test_modules.py
 ```
 
-São 17 arquivos e 1177 checks em 2026-12-27 (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 18 arquivos e 1405 checks em 2026-12-27 (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

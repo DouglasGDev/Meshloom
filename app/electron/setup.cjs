@@ -48,6 +48,13 @@ const SOURCES = {
     root: 'acervo',
     needGb: 0.8,
   },
+  // Kits KayKit (CC0), medidos e catalogados por blender/acervo/pecas.py.
+  pecas: {
+    url: 'https://github.com/DouglasGDev/Meshloom/releases/download/pecas-1/pecas-1.zip',
+    hash: 'bd4a1b2f60bd632c7520fea41cf1c19eb7473c0444f0c708bd6d06817662a3ea',
+    root: 'pecas',
+    needGb: 0.2,
+  },
   ollama: {
     url: 'https://github.com/ollama/ollama/releases/download/v0.40.26/OllamaSetup.exe',
     hash: 'c9863bd8abebee1edc956b10513ee80e553e8a9e23c23b3b2ba342e9d4ffcd66',
@@ -56,8 +63,9 @@ const SOURCES = {
 }
 
 // Com estes o app já modela, pelo modelo grátis do OpenCode. O resto é a IA local.
-const BASICS = ['blender', 'opencode', 'rhubarb', 'acervo']
+const BASICS = ['blender', 'opencode', 'rhubarb', 'acervo', 'pecas']
 const ACERVO_MARK = 'acervo-1.txt'
+const PECAS_MARK = 'pecas-1.txt'
 
 function blenderVersion(text) {
   const match = /Blender (\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text || ''))
@@ -173,6 +181,18 @@ function checkAcervo() {
   }
 }
 
+function checkPecas() {
+  const ok = fs.existsSync(path.join(process.env.MESHLOOM_PECAS_DIR || programPath('pecas'), PECAS_MARK))
+  return {
+    id: 'pecas',
+    label: 'Kits de peças prontas',
+    required: false,
+    installable: WINDOWS,
+    state: ok ? 'ok' : 'missing',
+    detail: ok ? 'instalado' : 'sem eles faltam as 850 peças de jogo; as paramétricas funcionam',
+  }
+}
+
 // Pronto = tem Blender e pelo menos um caminho até um modelo: o provedor escolhido ou o OpenCode.
 function isReady(items) {
   const ok = (id) => items.some((item) => item.id === id && item.state === 'ok')
@@ -186,6 +206,7 @@ async function checkMachine(config) {
       checkOpencode(config.provider === 'opencode'),
       checkRhubarb(),
       checkAcervo(),
+      checkPecas(),
       config.provider === 'ollama' ? checkOllama(config) : [],
     ])
   )
@@ -268,6 +289,7 @@ function installItem(id, config, onLine) {
   if (id === 'opencode') return installOpencode(onLine)
   if (id === 'rhubarb') return installRhubarb(onLine)
   if (id === 'acervo') return installArchive('acervo', SOURCES.acervo, ACERVO_MARK, onLine)
+  if (id === 'pecas') return installArchive('pecas', SOURCES.pecas, PECAS_MARK, onLine)
   if (id.startsWith('model:') && wantedModels(config).includes(id.slice(6))) return pullModel(config, id.slice(6), onLine)
   throw new Error('Item desconhecido: ' + id)
 }

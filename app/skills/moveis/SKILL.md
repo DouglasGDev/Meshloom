@@ -9,12 +9,27 @@ metadata:
 
 Medidas que fazem parecer real (m): assento 0,45 de altura e 0,42 a 0,48 de fundo; encosto até 0,80 a 0,95, inclinado 8 a 12 graus; mesa de jantar 0,75; mesa lateral 0,50; bancada 0,90; tampo 0,02 a 0,04; perna de madeira 0,03 a 0,05 afinando para baixo; prateleira a cada 0,30 a 0,35.
 
+**Primeiro, use a peça pronta.** `add_module` faz mesa, cadeira, sofa, cama, estante, armario, bancada e luminaria numa chamada, com medida, material e cor à escolha, e já com material. A frente do móvel olha para -Y: `rotation_deg` 180 vira para o fundo, 90 para a direita (+X), -90 para a esquerda.
+
+Mesa com cadeiras:
+
+```tools
+add_module {"name":"SN_Mesa","kind":"mesa","width_m":1.6,"depth_m":0.9,"material":"madeira"}
+add_module {"name":"SN_Cadeira1","kind":"cadeira","style":"estofada","second_color":"#37545C","location_m":[-0.4,0.62,0]}
+add_module {"name":"SN_Cadeira2","kind":"cadeira","style":"estofada","second_color":"#37545C","location_m":[0.4,0.62,0]}
+add_module {"name":"SN_Cadeira3","kind":"cadeira","style":"estofada","second_color":"#37545C","location_m":[-0.4,-0.62,0],"rotation_deg":180}
+add_module {"name":"SN_Cadeira4","kind":"cadeira","style":"estofada","second_color":"#37545C","location_m":[0.4,-0.62,0],"rotation_deg":180}
+add_module {"name":"SN_Pendente","kind":"luminaria","style":"pendente","location_m":[0,0,1.5]}
+```
+
+Modele à mão só quando pedirem um móvel único, com desenho próprio:
+
 - Perna: sweep com `radius_m` em lista, aberta 3 a 6 graus para fora. Uma perna e `duplicate_object` mirror xy.
 - As pernas entram no assento ou tampo; travessas ligam pernas.
 - Assento e tampo são extrude com `bevel_m`, nunca cubo cru. Estofado é loft com a barriga no meio.
 - Porta e gaveta: vão de 3 mm em volta, frente com `edit_faces` inset e puxador próprio.
 
-Cadeira completa:
+Cadeira feita à mão:
 
 ```tools
 create_material {"name":"SN_Mat_Carvalho","base_color":"#A9774A","preset":"wood","roughness":0.45,"texture":"none"}

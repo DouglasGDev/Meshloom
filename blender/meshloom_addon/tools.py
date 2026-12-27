@@ -10063,12 +10063,12 @@ SCHEMAS = [
 
 
 # Fica no fim porque modeling usa os helpers daqui (_lookup, _vec, ToolError...).
-from . import animals, modeling, people  # noqa: E402
+from . import animals, modeling, modules, parts, people  # noqa: E402
 
-for _module in (modeling, people, animals):
+for _module in (modeling, people, animals, modules, parts):
     HANDLERS.update(_module.HANDLERS)
     MUTATING.update(_module.MUTATING)
-    SCHEMAS.extend(_module.SCHEMAS)
+    SCHEMAS.extend(getattr(_module, "SCHEMAS", []))  # os de parts vêm no arquivo de modules
 
 
 def tool_names():

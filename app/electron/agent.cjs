@@ -156,6 +156,13 @@ const TIMEOUTS = {
   edit_human: 90000,
   add_animal: 90000,
   animate_animal: 30000,
+  add_module: 60000,
+  snap_to: 10000,
+  build_house: 120000,
+  build_layout: 120000,
+  // A primeira busca abre os .zip que o usuário pôs na pasta kits.
+  find_part: 60000,
+  add_part: 60000,
 }
 
 function makeId(prefix) {
@@ -1652,6 +1659,10 @@ const OBJECT_CREATORS = new Set([
   'add_shape',
   'add_human',
   'add_animal',
+  'add_module',
+  'build_house',
+  'build_layout',
+  'add_part',
   'add_body',
   'add_face',
   'add_hair',

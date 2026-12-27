@@ -421,6 +421,15 @@ ${physicsSection}
 - Armadura e adereço vêm de find_model + import_model com um modelo CC0, não de primitivas empilhadas.`
     : ''
 
+  const modularSection = available.has('add_module')
+    ? `PEÇAS MODULARES
+- Antes de esculpir, veja o que já existe: add_module tem construção, rua, castelo, móvel, mecânica e carga em medida real, com textura. add_shape e add_primitive ficam para a forma que falta.
+- Casa, prédio ou apartamento: build_house com a planta em texto. Cidade, castelo, masmorra ou qualquer cenário repetido: build_layout com o mapa e a legenda. Nunca parede por parede.
+- Encaixe com attach ou snap_to em vez de calcular coordenada; repetição igual é repeat ou build_layout, não vinte chamadas.
+- find_part + add_part trazem peça pronta em desenho de jogo; para realista, add_module ou find_model. Não misture os dois estilos sem pedido.
+- Módulo já vem com material: não crie outro, mude color ou material na própria chamada.`
+    : ''
+
   const hairSection = hasHair
     ? `CABELO
 - Cabelo é add_hair, e só add_hair. add_body e add_face não criam fio nenhum; uma esfera achatada com material "hair" sobre o crânio não é cabelo, é o erro que já travou turnos.
@@ -587,6 +596,8 @@ ${bodySection}
 ${faceSection}
 
 ${hairSection}
+
+${modularSection}
 
 ${meshSection}
 
