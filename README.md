@@ -9,7 +9,7 @@ O usuário descreve o objeto (texto, foto, link) e vê um agente sênior modelar
 1. **O Blender é o palco.** O viewport do usuário é a saída principal do produto; a UI do Meshloom é a mesa de trabalho ao redor dele.
 2. **Vivacidade é uma propriedade de sistemas, não um efeito de UI.** Exige narração, despacho imediato de tools, eventos de cena, checkpoints (alvo) e transparência de espera — cinco camadas que se cobrem.
 3. **O LLM é o componente mais lento.** Nenhum feedback visual pode depender de um turno do modelo. O Blender fala primeiro; o modelo narra e decide.
-4. **Model-agnostic de verdade.** O mesmo contrato funciona hoje com Ollama e OpenAI; Anthropic, Gemini, Grok, DeepSeek, LM Studio, llama.cpp e vLLM são alvo, não código atual. Modelos locais recebem toolsets menores e decodificação restrita.
+4. **Model-agnostic de verdade.** O mesmo contrato funciona hoje com Ollama, OpenAI e OpenCode; Anthropic, Gemini, Grok, DeepSeek, LM Studio, llama.cpp e vLLM são alvo, não código atual. Modelos locais recebem toolsets menores e decodificação restrita.
 
 ## Não-negociável
 
@@ -61,13 +61,22 @@ Requer Blender 5.x (testado em 5.2.2 LTS), [Ollama](https://ollama.com) (0.40.13
 
 ```bash
 cd app
-npm install
 npm start
 ```
 
-O app compila o renderer e abre o Electron. Aponte o `blender.exe` em Configurações ou clique em **Abrir Blender** na tela do espelho; o addon sobe via `blender/bootstrap.py` e abre a coleção `Meshloom` vazia. O provedor padrão é o Ollama em `http://127.0.0.1:11434`; OpenAI também é aceito com chave em Configurações.
+`npm start` instala as dependências do Node que faltarem, compila o renderer e abre o Electron. O resto o app confere sozinho no quadro **esta máquina**, em Ajustes: Blender, o motor do provedor escolhido (Ollama e seus modelos, ou OpenCode) e o Rhubarb. Faltando algo essencial, os Ajustes abrem nesse quadro, e **Instalar o que falta** baixa das fontes oficiais.
 
-Não há replay: cada tool call é executada no Blender aberto, o espelho de 640×360 chega por TCP e os eventos são gravados em `%APPDATA%\Meshloom\meshloom.db`. Fechar e reabrir o app restaura sessão, plano e cena; reiniciar o Blender reconecta em ~2,5 s. O addon não tem hot reload: para carregar tools novas, salve a cena e reinicie o Blender.
+O Blender roda **sem janela**: o app sobe o motor em segundo plano, mostra o espelho ao vivo e salva a cena em `~/.meshloom/session.blend`, de onde ela volta na próxima abertura. Para mexer com a mão, clique em **Blender 5.x** no topo: a mesma cena abre na janela do Blender, e ao fechá-la o motor sem janela volta.
+
+Provedores, em Ajustes:
+
+- **ollama** (padrão): modelo local, nada sai da máquina. A velocidade depende da placa e do que mais a estiver usando.
+- **opencode**: o [OpenCode](https://opencode.ai) conduz o modelo, inclusive os gratuitos, e o Meshloom entrega as tools. Pedido, cena e capturas vão para o servidor do modelo escolhido; os gratuitos têm limite de uso, e alguns usam os dados para treino.
+- **openai**: qualquer API compatível, com chave.
+
+Um exemplo do que as tools de modelagem fazem está em [`blender/examples/reading_corner.py`](blender/examples/reading_corner.py): poltrona, mesa torneada, luminária, chaleira, livros e planta, só com chamadas de tool.
+
+Não há replay: cada tool call é executada no Blender real, o espelho de 640×360 chega por TCP e os eventos são gravados em `%APPDATA%\Meshloom\meshloom.db`. Fechar e reabrir o app restaura sessão, plano e cena; reiniciar o Blender reconecta em ~2,5 s. O addon não tem hot reload: para carregar tools novas, salve a cena e reinicie o Blender.
 
 Testes headless das regras de apoio e movimento relativo (`rest_on`, `delta_m`, parent), do plano, do arrasto no espelho, das tools avançadas, do cabelo e da régua de higiene da malha:
 
@@ -85,10 +94,11 @@ blender --background --factory-startup --python blender/tests/test_body.py
 blender --background --factory-startup --python blender/tests/test_face.py
 blender --background --factory-startup --python blender/tests/test_hair.py
 blender --background --factory-startup --python blender/tests/test_refine.py
+blender --background --factory-startup --python blender/tests/test_modeling.py
 blender --background --factory-startup --python blender/tests/test_mirror_link.py
 ```
 
-São os 14 arquivos que somam os 861 checks do estado re-medido abaixo; cada um encerra com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 15 arquivos e 953 checks em 2026-12-26 (o estado re-medido abaixo é anterior e cita 14 e 861); cada um encerra com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

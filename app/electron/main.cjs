@@ -1,8 +1,6 @@
 const { app, BrowserWindow, ipcMain, MessageChannelMain, session: electronSession } = require('electron')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
-const { spawn } = require('node:child_process')
 const { Bridge } = require('./bridge.cjs')
 const { MirrorClient } = require('./mirror.cjs')
 const { EventLog } = require('./eventlog.cjs')
@@ -10,6 +8,8 @@ const { Agent } = require('./agent.cjs')
 const { loadConfig, publicConfig, saveConfig, listModels } = require('./config.cjs')
 const { saveReferenceImages, mimeForPath } = require('./references.cjs')
 const { createSeekQueue } = require('./playback.cjs')
+const { Engine, launchSpec, stateDir } = require('./engine.cjs')
+const { checkMachine, installMissing } = require('./setup.cjs')
 const { discover, statusBrief, ensureCheckpoint, CHECKPOINT } = require('./meshgen.cjs')
 
 app.setName('Meshloom')
@@ -59,12 +59,20 @@ let lastAckAt = 0
 let quitting = false
 let mirrorStatus = { connected: false, width: 640, height: 360, fps: 0 }
 let meshWeights = null
+let setupStatus = null
+let installing = false
+let switching = false
+let engineStartedAt = 0
 
-const STATE_DIR = process.env.MESHLOOM_STATE_DIR || path.join(os.homedir(), '.meshloom')
+const engine = new Engine({
+  getBlenderPath: () => (config && config.blenderPath) || '',
+  onExit: onEngineExit,
+})
+
+const STATE_DIR = stateDir()
 const CAPTURES_DIR = path.join(STATE_DIR, 'captures')
 const REFERENCES_DIR = path.join(STATE_DIR, 'references')
 const AUDIO_DIR = path.join(STATE_DIR, 'audio')
-const DISCOVERY_PATH = path.join(os.homedir(), '.meshloom', 'discovery.json')
 
 function now() {
   return Date.now()
@@ -293,6 +301,7 @@ function setupIpc() {
       logAvailable: Boolean(eventLog && eventLog.available),
       logError: eventLog ? eventLog.error || '' : '',
       blenderCommand: blenderLaunchCommand(),
+      setup: setupStatus,
     }
   })
 
@@ -343,6 +352,7 @@ function setupIpc() {
     if (!draft || typeof draft !== 'object') return { ok: false, errors: ['Configuração inválida.'] }
     const result = saveConfig(draft)
     if (result.ok) {
+      const provider = config.provider
       const switched = result.config.model !== config.model || result.config.visionModel !== config.visionModel
       config = result.config
       emit({ type: 'settings.updated', data: publicConfig(config) })
@@ -350,6 +360,7 @@ function setupIpc() {
         warmedWithContext = false
         warmModels()
       }
+      if (switched || provider !== config.provider) void refreshSetup()
       return { ok: true, config: publicConfig(config) }
     }
     return { ok: false, errors: result.errors || [] }
@@ -522,42 +533,81 @@ function setupIpc() {
     return seeks.seek(value)
   })
 
-  ipcMain.handle('blender:launch', () => {
-    const command = blenderLaunchCommand()
-    if (!command.ok) return command
+  // windowed: o usuário quer mexer com a mão. O motor salva a cena, sai, e o Blender com
+  // janela reabre dela; ao fechar a janela, o motor volta sozinho (onEngineExit).
+  ipcMain.handle('blender:launch', async (_event, options) => {
+    const windowed = Boolean(options && options.windowed)
+    if (agent && agent.running) return { ok: false, error: 'Aguarde o turno terminar para trocar de modo.' }
+    if (windowed && bridge && bridge.connected && !engine.running) {
+      return { ok: false, error: 'O Blender já está aberto numa janela.' }
+    }
+    if (windowed) {
+      switching = true
+      try {
+        await engine.stop()
+      } finally {
+        switching = false
+      }
+    }
+    return startEngine({ headless: !windowed })
+  })
+
+  ipcMain.handle('setup:check', () => refreshSetup())
+
+  ipcMain.handle('setup:install', async () => {
+    if (installing) return { ok: false, error: 'A instalação já está rodando.' }
+    installing = true
     try {
-      const child = spawn(command.exe, command.args, {
-        cwd: command.cwd,
-        env: { ...process.env, MESHLOOM_FRESH: '1' },
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: false,
+      setupStatus = await installMissing({
+        getConfig: () => {
+          config = loadConfig()
+          return config
+        },
+        onProgress: (step) => emit({ type: 'setup.progress', data: step }),
       })
-      child.unref()
-      return { ok: true, pid: child.pid }
+      emit({ type: 'setup.status', data: setupStatus })
+      emit({ type: 'settings.updated', data: publicConfig(config) })
+      if (!bridge.connected) startEngine()
+      warmModels()
+      return { ok: true, status: setupStatus }
     } catch (error) {
-      return { ok: false, error: String(error.message || error) }
+      return { ok: false, error: String((error && error.message) || error) }
+    } finally {
+      installing = false
     }
   })
 }
 
+async function refreshSetup() {
+  setupStatus = await checkMachine(config)
+  emit({ type: 'setup.status', data: setupStatus })
+  return setupStatus
+}
+
 function blenderLaunchCommand() {
-  const exe = (config && config.blenderPath) || ''
-  const root = path.resolve(__dirname, '..', '..')
-  const bootstrap = path.join(root, 'blender', 'bootstrap.py')
-  if (!exe || !fs.existsSync(exe)) {
-    return { ok: false, error: 'blenderPath não configurado.', exe, args: [], cwd: root }
+  const { ok, error = '' } = launchSpec(config && config.blenderPath)
+  return { ok, error }
+}
+
+function startEngine({ headless = true } = {}) {
+  engineStartedAt = now()
+  const result = engine.start({ headless })
+  if (bridge) bridge.retryNow()
+  return result
+}
+
+function onEngineExit() {
+  if (quitting || switching) return
+  // Fechou a janela ou o motor caiu: sobe outro, que reabre a sessão salva. Se morreu
+  // logo ao nascer, insistir só repetiria a falha.
+  if (now() - engineStartedAt < 15000) {
+    emit({
+      type: 'error',
+      data: { scope: 'blender', message: 'O Blender fechou logo ao abrir.', hint: 'Confira o caminho do Blender em Ajustes.' },
+    })
+    return
   }
-  if (!fs.existsSync(bootstrap)) {
-    return { ok: false, error: 'bootstrap.py não encontrado.', exe, args: [], cwd: root }
-  }
-  return {
-    ok: true,
-    exe,
-    args: ['--factory-startup', '--python', bootstrap],
-    cwd: root,
-    command: `"${exe}" --factory-startup --python "${bootstrap}"`,
-  }
+  startEngine()
 }
 
 app.on('second-instance', () => {
@@ -631,6 +681,11 @@ app.whenReady().then(() => {
   wireBridge()
   wireMirror()
   void warmModels()
+  void refreshSetup()
+  // Só sobe motor próprio se nenhum Blender já estiver atendendo.
+  void bridge.waitForConnection(1500).then((ok) => {
+    if (!ok && !quitting) startEngine()
+  })
   if (!win) return
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -645,11 +700,13 @@ app.on('before-quit', async (event) => {
   if (quitting) return
   event.preventDefault()
   quitting = true
+  if (win && !win.isDestroyed()) win.hide()
   try {
     if (meshWeights) meshWeights.abort()
     if (agent) await agent.stopAndWait(1500)
     if (bridge) bridge.stop()
     if (mirror) mirror.stop()
+    await engine.stop()
     if (eventLog) {
       eventLog.endSession(sessionInfo.id, config.model)
       eventLog.close()

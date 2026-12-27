@@ -3320,14 +3320,10 @@ def tool_orbit_view(args):
 
 
 def tool_pick_object(args):
-    from bpy_extras.view3d_utils import region_2d_to_origin_3d, region_2d_to_vector_3d
-
     space, region = _view3d()
     u = _num(args.get("u"), "u", 0.0, 1.0)
     v = _num(args.get("v"), "v", 0.0, 1.0)
-    coord = (u * region.width, (1.0 - v) * region.height)
-    origin = region_2d_to_origin_3d(region, space.region_3d, coord)
-    direction = region_2d_to_vector_3d(region, space.region_3d, coord)
+    origin, direction = capture.view_ray(space, region, u, v)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     hit, location, _normal, _index, obj, _matrix = bpy.context.scene.ray_cast(
         depsgraph, origin, direction
@@ -3421,14 +3417,10 @@ def _drag_view_axes(space, region):
 
 
 def tool_drag_begin(args):
-    from bpy_extras.view3d_utils import region_2d_to_origin_3d, region_2d_to_vector_3d
-
     space, region = _view3d()
     u = _num(args.get("u"), "u", 0.0, 1.0)
     v = _num(args.get("v"), "v", 0.0, 1.0)
-    coord = (u * region.width, (1.0 - v) * region.height)
-    origin = region_2d_to_origin_3d(region, space.region_3d, coord)
-    direction = region_2d_to_vector_3d(region, space.region_3d, coord)
+    origin, direction = capture.view_ray(space, region, u, v)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     hit, _location, _normal, _index, obj, _matrix = bpy.context.scene.ray_cast(
         depsgraph, origin, direction
@@ -7635,6 +7627,30 @@ def _arm_playback_watch(frame_end):
     bpy.app.timers.register(_playback_tick, first_interval=0.03, persistent=False)
 
 
+def _headless_playback(action, loop):
+    # Sem janela não há editor para tocar; quem avança o quadro é o laço do servidor.
+    sc = bpy.context.scene
+    if action == "play" and not scene.is_playing() and sc.frame_current >= sc.frame_end:
+        sc.frame_set(sc.frame_start)
+    scene.set_headless_playback(action == "play", loop)
+    scene.bump()
+    playing = scene.is_playing()
+    return {
+        "summary": (
+            f"Reprodução {'em andamento' if playing else 'pausada'}; "
+            f"frame {sc.frame_current} de {sc.frame_start}–{sc.frame_end}."
+        ),
+        "data": {
+            "playing": playing,
+            "loop": loop,
+            "frame": sc.frame_current,
+            "frame_start": sc.frame_start,
+            "frame_end": sc.frame_end,
+        },
+        "changed": {"added": [], "modified": [], "removed": []},
+    }
+
+
 def tool_control_playback(args):
     action = str(args.get("action", "play")).lower()
     if action not in {"play", "pause"}:
@@ -7647,6 +7663,8 @@ def tool_control_playback(args):
         raise ToolError("INVALID_PARAM", "loop precisa ser true ou false.")
     if action == "play" and args.get("from_frame") is not None:
         bpy.context.scene.frame_set(_int(args["from_frame"], "from_frame", 1, 100000))
+    if bpy.app.background:
+        return _headless_playback(action, loop)
     screen = getattr(bpy.context, "screen", None)
     if screen is None:
         raise ToolError(
@@ -10008,6 +10026,14 @@ SCHEMAS = [
         },
     },
 ]
+
+
+# Fica no fim porque modeling usa os helpers daqui (_lookup, _vec, ToolError...).
+from . import modeling  # noqa: E402
+
+HANDLERS.update(modeling.HANDLERS)
+MUTATING.update(modeling.MUTATING)
+SCHEMAS.extend(modeling.SCHEMAS)
 
 
 def tool_names():

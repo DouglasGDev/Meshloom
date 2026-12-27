@@ -4,6 +4,8 @@
 >
 > **Estado re-medido em 2026-12-09** (contado nos dois arquivos, não de memória): este catálogo é o contrato-alvo, não a lista do que existe. Hoje o app envia 46 schemas e o addon executa 41 handlers: 36 são compartilhadas, 5 só existem no addon (`orbit_view`, `pick_object`, `drag_begin/move/end`, usadas pela UI) e 10 só no app (`find_texture`, `download_texture`, `web_search`, `web_fetch`, `find_model`, `download_model`, `list_voices`, `generate_voice`, `lip_sync`, `generate_mesh`). A lista executável está em [`TOOLS`](../app/electron/toolschemas.cjs) e em [`HANDLERS`](../blender/meshloom_addon/tools.py); o catálogo implementado e o fluxo para adicionar tools estão em [08-development.md](08-development.md). Tools citadas aqui que não aparecem nesses arquivos são alvo, não código.
 
+> **Atualização de 2026-12-26**: entraram `add_shape`, `boolean_op`, `edit_faces`, `duplicate_object` e `export_model` (§18). O app envia até 51 schemas e o addon executa 46 handlers; pessoas, animação, voz e foto→3D ficam em pacotes que só entram quando o pedido, a imagem ou a cena precisa ([`toolpacks.cjs`](../app/electron/toolpacks.cjs)): o núcleo tem 30 tools e o prompt fixo caiu de ~94 mil para ~52 mil caracteres.
+
 ## 1. Princípios
 
 1. **Uma intenção por chamada.** `add_modifier` não aplica material; `create_material` não atribui; `keyframe_channel` não toca playback.
@@ -1424,3 +1426,16 @@ Daí `TIMEOUTS.analyze_mesh = 30 000` e `TIMEOUTS.refine_mesh = 60 000` ms: a r�
 
 [`blender/tests/test_refine.py`](../blender/tests/test_refine.py) — **111 checks, `RESULT PASS []`**: os três defeitos nomeados no `issues`, o `redo` pronto, a lista dos 22 campos conferida chave a chave e o `vertex_groups` recontado depois de criar um grupo no objeto (chutar o número fica vermelho), read-only com `rev` intacta, o fator velho (0,052 mm) criando a não-manifold que o padrão não cria, cada op do default cobrada uma a uma, o pico de viseme em milímetros, o `nada havia a fazer` da segunda chamada, as duas recusas `UNSUPPORTED` com o lábio e a gola no texto, `fill_holes`/`recalc_normals`/`auto_smooth`/`smooth` no que cada um **conta** no resumo, e o `tris_to_quads` nos dois lados (grade 32→0 com a chamada pronta no `redo`, esfera `intactos` e fora do `redo`). [`app/tests/mesh-quality.test.cjs`](../app/tests/mesh-quality.test.cjs) — **21 testes**: schemas e limites espelhados, o número medido dentro da descrição (não a promessa), `TIMEOUTS`, o gate cobrando a régua e devolvendo o JSON do redo, o refine derrubando a leitura e o gate passando a cobrar a conferência, a porta fechada sem as tools e uma cadeira fora dela, a seção do prompt nos dois lados e o prefixo estável.
 
+## 18. Implementado: modelagem de forma
+
+Schemas em [`modeling_schemas.json`](../blender/meshloom_addon/modeling_schemas.json), lidos pelo addon e pelo app; código em [`modeling.py`](../blender/meshloom_addon/modeling.py). Sem `location_m`, os pontos valem como coordenadas do mundo.
+
+| Tool | O que faz |
+|---|---|
+| `add_shape` | `lathe` gira um perfil (vaso, pé torneado) e `height_m` fixa a altura final, `extrude` dá altura a um contorno, `sweep` passa uma seção por um caminho (tubo, alça), `loft` costura seções |
+| `boolean_op` | recorta, une ou intersecta com o solver exato; se o resultado sair vazio ou igual, desfaz e responde erro |
+| `edit_faces` | extrude, inset, bevel, scale, subdivide e delete nas faces escolhidas |
+| `duplicate_object` | espelho (inclusive `xy`), radial e linear; o espelho é gravado na malha, sem escala negativa |
+| `export_model` | GLB (relido do disco para conferir), STL em mm, OBJ, FBX ou `.blend`, em `<estado>/exports`; nunca sobrescreve e avisa quando textura procedural não vai para o GLB |
+
+[`blender/tests/test_modeling.py`](../blender/tests/test_modeling.py) — 89 checks. Cena completa só com tools: [`reading_corner.py`](../blender/examples/reading_corner.py).

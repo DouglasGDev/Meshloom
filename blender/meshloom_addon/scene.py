@@ -1,5 +1,6 @@
 import math
 import os
+import time
 
 import bpy
 from mathutils import Euler, Matrix, Vector
@@ -89,6 +90,34 @@ def start_fresh_session():
     ensure_collection()
     setup_viewport()
     _state["rev"] = 1
+
+
+def frame_session():
+    """Cena reaberta: a vista não vem no arquivo, então enquadra as peças."""
+    setup_viewport()
+    bpy.context.view_layer.update()
+    _, _, space, _ = find_view3d()
+    bounds = [box for box in map(world_bounds, meshloom_objects()) if box]
+    if space is None or not bounds:
+        return
+    for obj in meshloom_objects():
+        obj.select_set(False)
+    low = Vector([min(box[0][i] for box in bounds) for i in range(3)])
+    high = Vector([max(box[1][i] for box in bounds) for i in range(3)])
+    center, view = (low + high) / 2, space.region_3d
+    view.view_location = center
+    view.view_distance = max(0.6, (high - low).length * 1.7)
+    camera = bpy.context.scene.camera
+    if camera is None:
+        return
+    # Com câmera montada, volta pelo olho dela: piso e parede grandes afastariam a vista.
+    eye, rotation, _ = camera.matrix_world.decompose()
+    forward = rotation @ Vector((0.0, 0.0, -1.0))
+    depth = (center - eye).dot(forward)
+    if depth > 0.2:
+        view.view_rotation = rotation
+        view.view_distance = depth
+        view.view_location = eye + forward * depth
 
 
 def meshloom_objects():
@@ -385,7 +414,37 @@ def diff_state(before, after):
     return {"added": added, "modified": modified, "removed": removed}
 
 
+_headless = {"playing": False, "loop": False, "due": 0.0}
+
+
+def set_headless_playback(playing, loop=False):
+    _headless.update(playing=bool(playing), loop=bool(loop), due=time.perf_counter())
+
+
+def step_headless_playback():
+    """Avança a linha do tempo pelo relógio; pula quadro se a cena pesar, como o editor."""
+    if not _headless["playing"]:
+        return
+    sc = bpy.context.scene
+    step = sc.render.fps_base / max(1, sc.render.fps)
+    late = int((time.perf_counter() - _headless["due"]) / step)
+    if late < 1:
+        return
+    _headless["due"] += late * step
+    frame = sc.frame_current + late
+    if frame >= sc.frame_end:
+        if _headless["loop"]:
+            frame = sc.frame_start
+        else:
+            frame = sc.frame_end
+            _headless["playing"] = False
+            bump()
+    sc.frame_set(frame)
+
+
 def is_playing():
+    if bpy.app.background:
+        return _headless["playing"]
     screen = getattr(bpy.context, "screen", None)
     return bool(getattr(screen, "is_animation_playing", False))
 

@@ -79,15 +79,20 @@ function TopBar({ state, onOpenSettings, onLaunchBlender, onRetryBlender, inspec
 
       <div className="top-actions">
         {connected ? (
-          <span className="chip chip-live" title={state.blender.blender}>
+          <button
+            type="button"
+            className="chip chip-live"
+            onClick={() => onLaunchBlender(true)}
+            title="O Blender roda sem janela. Clique para abrir esta cena na janela dele."
+          >
             <i />
             Blender {state.blender.blender || 'on'}
-          </span>
+          </button>
         ) : (
           <button
             type="button"
             className="chip chip-warn"
-            onClick={state.blenderCommand?.ok === false ? onOpenSettings : onLaunchBlender}
+            onClick={state.blenderCommand?.ok === false ? onOpenSettings : () => onLaunchBlender()}
             title={state.blender?.lastError || 'Blender desconectado'}
           >
             <i />
@@ -196,6 +201,12 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [lightbox])
 
+  // Faltando algo essencial, os Ajustes abrem no quadro que instala.
+  const missingEssentials = state.setup ? !state.setup.ready : false
+  useEffect(() => {
+    if (missingEssentials) setSettingsOpen(true)
+  }, [missingEssentials])
+
   const reportLocal = (scope, message, hint = '') => {
     dispatch({
       type: 'event',
@@ -230,11 +241,11 @@ export default function App() {
     }
   }
 
-  const launchBlender = async () => {
+  const launchBlender = async (windowed = false) => {
     try {
-      const result = await window.meshloom.launchBlender()
+      const result = await window.meshloom.launchBlender({ windowed })
       if (!result?.ok) {
-        setSettingsOpen(true)
+        if (result?.code === 'BLENDER_MISSING') setSettingsOpen(true)
         reportLocal('blender', result?.error || 'Falha ao abrir o Blender.')
       }
     } catch (error) {
@@ -286,7 +297,7 @@ export default function App() {
           <Mirror
             state={state}
             onRetry={retryBlender}
-            onLaunch={launchBlender}
+            onLaunch={() => launchBlender()}
             onOpenSettings={() => setSettingsOpen(true)}
             onError={reportLocal}
           />
@@ -300,6 +311,8 @@ export default function App() {
         config={state.config}
         mesh={state.mesh}
         meshWeights={state.meshWeights}
+        setup={state.setup}
+        setupStep={state.setupStep}
         onClose={() => setSettingsOpen(false)}
         onSaved={(config) => dispatch({ type: 'config', config })}
       />

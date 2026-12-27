@@ -1,13 +1,34 @@
-import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const electronPath = require('electron')
 const here = path.dirname(fileURLToPath(import.meta.url))
 const appDir = path.resolve(here, '..')
 const dev = process.argv.includes('--dev')
+
+function installed(name) {
+  try {
+    require.resolve(name)
+    return true
+  } catch {
+    return false
+  }
+}
+
+// Clone novo ou dependência que entrou depois: instala antes de tentar abrir.
+const manifest = require('../package.json')
+const missing = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).filter(
+  (name) => !existsSync(path.join(appDir, 'node_modules', name)) && !installed(name)
+)
+if (missing.length) {
+  console.log('[meshloom] instalando dependências: ' + missing.join(', '))
+  const result = spawnSync('npm install', { cwd: appDir, stdio: 'inherit', shell: true })
+  if (result.status !== 0) process.exit(result.status ?? 1)
+}
+const electronPath = require('electron')
 
 async function main() {
   let server = null

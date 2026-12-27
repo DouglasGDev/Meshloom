@@ -1,0 +1,123 @@
+[
+  {
+    "name": "add_shape",
+    "description": "Modela uma peça com forma própria, quando caixa ou cilindro simples não bastam. kind lathe: peça redonda girando profile [[raio, altura],...] de baixo para cima (perna torneada, vaso, garrafa, balde, cúpula); wall_m deixa oca. extrude: chapa a partir de outline [[u,v],...] com depth_m, holes e bevel_m (encosto, placa, suporte). sweep: tubo ao longo de path [[x,y,z],...] com radius_m, número ou lista para afinar (alça, bico, cabo, estrutura curva); section_m [largura, altura] faz barra chata. loft: corpo por sections [{at_m, size_m, center_m, round}] ao longo de axis (almofada, carroceria, casco). Sem location_m, os pontos já são coordenadas do mundo em metros.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": { "enum": ["lathe", "extrude", "sweep", "loft"] },
+        "name": { "type": "string", "description": "SN_Nome" },
+        "profile": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+        "height_m": { "type": "number", "minimum": 0.0001, "maximum": 100, "description": "lathe: altura final. Escala o profile inteiro para bater nela; use sempre que o pedido disser a altura." },
+        "wall_m": { "type": "number", "minimum": 0, "maximum": 1, "description": "lathe: espessura da parede; deixa a peça oca e aberta em cima." },
+        "outline": { "type": "array", "items": { "type": "array", "items": { "type": "number" } }, "description": "extrude: axis y lê [x,z] de frente; axis x lê [y,z] de lado; axis z lê [x,y] de cima." },
+        "holes": { "type": "array", "items": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } } },
+        "depth_m": { "type": "number", "minimum": 0.0001, "maximum": 100 },
+        "bevel_m": { "type": "number", "minimum": 0, "maximum": 1, "description": "extrude: arredonda as bordas." },
+        "path": { "type": "array", "items": { "type": "array", "items": { "type": "number" } } },
+        "radius_m": { "anyOf": [{ "type": "number" }, { "type": "array", "items": { "type": "number" } }] },
+        "section_m": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+        "closed": { "type": "boolean", "description": "sweep: fecha o caminho em anel." },
+        "cap": { "enum": ["round", "flat"] },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["at_m", "size_m"],
+            "properties": {
+              "at_m": { "type": "number" },
+              "size_m": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "center_m": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+              "round": { "type": "number", "minimum": 0, "maximum": 1, "description": "0 retangular, 1 elíptico." },
+              "twist_deg": { "type": "number" }
+            }
+          }
+        },
+        "axis": { "enum": ["x", "y", "z"], "description": "extrude e loft; padrão z." },
+        "smooth": { "type": "boolean", "description": "Curva suave pelos pontos. Padrão: true em sweep e loft, false em lathe e extrude." },
+        "segments": { "type": "integer", "minimum": 3, "maximum": 256 },
+        "location_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3, "description": "Centro do bounding box. Omita para usar os pontos como coordenadas do mundo." },
+        "rotation_deg": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "rest_on": { "type": "string" },
+        "parent": { "type": "string" },
+        "material": { "type": "string", "description": "SN_Mat_* já criado." }
+      }
+    }
+  },
+  {
+    "name": "boolean_op",
+    "description": "Corta, une ou intersecta duas peças. difference fura object com a forma de cutter (gaveta, janela, encaixe, furo); o cutter precisa atravessar a peça e some no fim, a não ser com keep_cutter.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "cutter"],
+      "properties": {
+        "object": { "type": "string" },
+        "cutter": { "type": "string" },
+        "operation": { "enum": ["difference", "union", "intersect"] },
+        "keep_cutter": { "type": "boolean" }
+      }
+    }
+  },
+  {
+    "name": "edit_faces",
+    "description": "Edita faces de uma malha existente. extrude puxa (amount_m negativo afunda), inset cria moldura, bevel arredonda a borda das faces, scale afina a face, subdivide divide, delete abre. Rebaixo de porta ou gaveta: inset e depois extrude negativo.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "op", "faces"],
+      "properties": {
+        "object": { "type": "string" },
+        "op": { "enum": ["extrude", "inset", "bevel", "scale", "subdivide", "delete"] },
+        "faces": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Coordenadas do mundo: normal [0,0,1] pega o topo; bbox_min/bbox_max limita a região.",
+          "properties": {
+            "normal": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "tolerance_deg": { "type": "number", "minimum": 0, "maximum": 180 },
+            "bbox_min": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+            "bbox_max": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+          }
+        },
+        "amount_m": { "type": "number" },
+        "scale": { "type": "number", "minimum": 0, "maximum": 10, "description": "Fator da face; vale também junto do extrude." },
+        "segments": { "type": "integer", "minimum": 1, "maximum": 12 }
+      }
+    }
+  },
+  {
+    "name": "duplicate_object",
+    "description": "Repete uma peça pronta. mirror com axis xy faz as 4 posições (pernas de mesa e cadeira) a partir de uma; axis x ou y faz o par. radial distribui count peças em volta de center_m; linear repete count peças a cada offset_m.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "mode"],
+      "properties": {
+        "object": { "type": "string" },
+        "mode": { "enum": ["mirror", "radial", "linear"] },
+        "axis": { "enum": ["x", "y", "z", "xy"] },
+        "count": { "type": "integer", "minimum": 2, "maximum": 64, "description": "Total, contando a original." },
+        "offset_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "center_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "angle_deg": { "type": "number", "minimum": -360, "maximum": 360 }
+      }
+    }
+  },
+  {
+    "name": "export_model",
+    "description": "Grava o modelo em arquivo na pasta exports do Meshloom e devolve o caminho. glb para web e jogos (relido do disco para conferir), stl em milímetros para impressão 3D, fbx, obj ou blend. Use quando o usuário pedir para salvar, exportar ou baixar.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "objects": { "type": "array", "items": { "type": "string" }, "description": "Omita para exportar tudo." },
+        "filename": { "type": "string", "description": "Sem pasta e sem extensão." },
+        "format": { "enum": ["glb", "stl", "obj", "fbx", "blend"] }
+      }
+    }
+  }
+]

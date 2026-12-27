@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 
 import bpy
 
@@ -284,19 +285,27 @@ check("play inicia reprodução", play["data"]["playing"] is True, play["data"])
 pause = tools.tool_control_playback({"action": "pause"})
 check("pause interrompe reprodução", pause["data"]["playing"] is False, pause["data"])
 
+
+
+def play_past_end():
+    # Simula o laço do motor sem janela passando do último quadro.
+    timeline = bpy.context.scene
+    timeline.frame_set(timeline.frame_end - 1)
+    scene._headless["due"] = time.perf_counter() - 1.0
+    scene.step_headless_playback()
+    return timeline.frame_current
+
+
 looped = tools.tool_control_playback({"action": "play", "loop": True})
-check(
-    "play com loop não arma o corte no fim",
-    tools._PLAYBACK["armed"] is False,
-    tools._PLAYBACK,
-)
+check("play com loop volta ao começo", play_past_end() == bpy.context.scene.frame_start)
+check("play com loop continua tocando", scene.is_playing() is True)
 check("control_playback anuncia o loop no resultado", looped["data"]["loop"] is True, looped["data"])
 tools.tool_control_playback({"action": "play", "loop": False})
-check(
-    "play sem loop arma o corte mesmo com a linha do tempo já rodando",
-    tools._PLAYBACK["armed"] is True,
-    tools._PLAYBACK,
-)
+check("play sem loop para no último quadro", play_past_end() == bpy.context.scene.frame_end)
+check("play sem loop desliga ao chegar no fim", scene.is_playing() is False)
+tools._arm_playback_watch(bpy.context.scene.frame_end)
+check("com janela, o corte no fim fica armado", tools._PLAYBACK["armed"] is True, tools._PLAYBACK)
+tools._stop_playback_watch()
 paused = tools.tool_control_playback({"action": "pause"})
 check("pause desarma o corte", tools._PLAYBACK["armed"] is False, tools._PLAYBACK)
 check("control_playback devolve a faixa", paused["data"]["frame_end"] == bpy.context.scene.frame_end, paused["data"])

@@ -1,0 +1,89 @@
+// Pacotes de tools por assunto. As 51 tools e as regras de todas elas somavam ~26 mil
+// tokens fixos numa janela de 32 mil: um pedido de cadeira pagava o manual de lip-sync, e
+// sobrava pouco espaço para o próprio trabalho. O núcleo de modelagem vai sempre; o resto
+// entra quando o pedido, a referência ou a cena pede.
+//
+// Um pacote ativo nunca sai no meio da sessão: tirar mudaria o system prompt e jogaria fora
+// o cache de prefixo (docs/07-latency.md §3.2). O custo de entrar é um re-prefill, uma vez.
+const PACKS = {
+  people: {
+    label: 'personagem, rosto, cabelo e ossos',
+    tools: [
+      'add_body',
+      'add_face',
+      'add_hair',
+      'set_face_pose',
+      'inspect_face',
+      'lip_sync',
+      'lip_sync_face',
+      'add_armature',
+      'bind_armature',
+      'pose_bone',
+      'analyze_mesh',
+      'refine_mesh',
+    ],
+    test: /\b(personage\w*|pessoa\w*|humano\w*|humana\w*|homem|homens|mulher\w*|menin[oa]\w*|garot[oa]\w*|crian[çc]a\w*|corpo humano|rosto\w*|cabe[çc]a\w*|cabelo\w*|careca|face humana|busto|avatar|rob[ôo]s?|criatura\w*|anima(?:l|is)|bra[çc]os? e pernas?|esqueleto|armadura|ossos?|rig\w*|pose|posar|visemes?|l[áa]bios?|lip.?sync|piscar|express[ãa]o|character|person|human|face)\b/i,
+  },
+  motion: {
+    label: 'animação e física',
+    tools: [
+      'keyframe_object',
+      'set_frame',
+      'control_playback',
+      'add_rigid_body',
+      'bake_physics',
+    ],
+    test: /(anima[çcrdn]|animate|animation|keyframe|f[íi]sica|physics|simul|corpo\s*r[íi]gido|\bcair\b|\bcai[ar]?\b|\bcaindo\b|\bqueda\b|quica|derrub|desab|colis|gravidade|moviment[oe]|\bgirando\b|\babrindo\b|\bfechando\b|balan[çc]ando|\bframes?\b|linha do tempo|timeline|travelling|\bplay\b|reproduz|repordu)/i,
+  },
+  voice: {
+    label: 'voz e áudio',
+    tools: ['generate_voice', 'list_voices', 'add_audio', 'lip_sync', 'lip_sync_face'],
+    test: /(\bvoz\b|\bvozes\b|\bfal(?:a|as|ar|ando|e|em)\b|narra[çcrd]|narrador|dubl|[áa]udio|\bsom\b|\bdiz(?:er|endo)?\b|sotaque|\bvoice\b|\bspeech\b|\btts\b)/i,
+  },
+  photo: {
+    label: 'foto vira malha',
+    tools: ['generate_mesh', 'analyze_mesh', 'refine_mesh'],
+    test: /(\bfotos?\b|\bimage(?:m|ns)\b|refer[êe]ncia|hunyuan|comfyui|\b3d da\b|higiene|malha suja|limp\w* a malha|v[ée]rtices? duplicad)/i,
+  },
+}
+
+const PACK_OF = new Map()
+for (const [pack, { tools }] of Object.entries(PACKS)) {
+  for (const tool of tools) PACK_OF.set(tool, [...(PACK_OF.get(tool) || []), pack])
+}
+
+// "não mexa no rosto" ativa o pacote do mesmo jeito: sobrar tool custa tokens, faltar custa
+// o pedido.
+function packsForText(text) {
+  const value = String(text || '')
+  return Object.keys(PACKS).filter((name) => PACKS[name].test.test(value))
+}
+
+// A cena também pede: reabrir uma sessão com personagem riggado não traz a palavra
+// "personagem" no próximo pedido ("levanta mais o esquerdo").
+function packsForScene(data) {
+  const packs = new Set()
+  if (!data) return packs
+  if ((data.armatures || []).length) packs.add('people')
+  for (const obj of data.objects || []) {
+    if (obj.armature || obj.shape_keys || obj.shape_key_action) packs.add('people')
+    if (obj.action || obj.rigid_body) packs.add('motion')
+  }
+  const audio = data.audio
+  if (Array.isArray(audio) ? audio.length : audio && (audio.strips || []).length) packs.add('voice')
+  return packs
+}
+
+function toolActive(name, active) {
+  const packs = PACK_OF.get(name)
+  return !packs || packs.some((pack) => active.has(pack))
+}
+
+function dormantPacks(active, availableNames) {
+  const available = new Set(availableNames)
+  return Object.keys(PACKS).filter(
+    (name) => !active.has(name) && PACKS[name].tools.some((tool) => available.has(tool))
+  )
+}
+
+module.exports = { PACKS, PACK_OF, packsForText, packsForScene, toolActive, dormantPacks }

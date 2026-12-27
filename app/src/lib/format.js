@@ -88,6 +88,24 @@ export function describeCall(tool, args = {}) {
       if (args.dimensions_m) parts.push(fmtVec(args.dimensions_m, 'm'))
       return parts.join(' · ')
     }
+    case 'add_shape': {
+      const points = args.profile || args.outline || args.path || args.sections || []
+      return [args.kind || '?', args.name || '?', `${points.length} pontos`, args.material]
+        .filter(Boolean)
+        .join(' · ')
+    }
+    case 'boolean_op':
+      return [args.object || '?', args.operation || 'difference', args.cutter || '?'].join(' · ')
+    case 'edit_faces':
+      return [args.object || '?', args.op || '?', args.amount_m !== undefined ? `${args.amount_m} m` : '']
+        .filter(Boolean)
+        .join(' · ')
+    case 'duplicate_object':
+      return [args.object || '?', args.mode || '?', args.axis, args.count ? `${args.count}×` : '']
+        .filter(Boolean)
+        .join(' · ')
+    case 'export_model':
+      return [args.format || 'glb', args.filename].filter(Boolean).join(' · ')
     case 'set_transform': {
       const parts = [args.object || '?']
       if (args.location_m) parts.push('→ ' + fmtVec(args.location_m, 'm'))

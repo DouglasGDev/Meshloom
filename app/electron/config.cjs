@@ -1,6 +1,7 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { listOpencodeModels } = require('./opencode.cjs')
 
 const DIR = path.join(os.homedir(), '.meshloom')
 const CONFIG_PATH = path.join(DIR, 'config.json')
@@ -37,15 +38,16 @@ const VISION_NUM_CTX = 8192
 const VISION_KEEP_ALIVE = '10s'
 
 function findBlender() {
-  const roots = [
-    'C:\\Program Files\\Blender Foundation\\Blender 5.2\\blender.exe',
-    'C:\\Program Files\\Blender Foundation\\Blender 5.1\\blender.exe',
-    'C:\\Program Files\\Blender Foundation\\Blender 5.0\\blender.exe',
-  ]
-  for (const candidate of roots) {
-    if (fs.existsSync(candidate)) return candidate
+  const root = path.join(process.env.ProgramFiles || 'C:\\Program Files', 'Blender Foundation')
+  let versions = []
+  try {
+    versions = fs.readdirSync(root).filter((name) => /^Blender [5-9]\.\d+$/.test(name))
+  } catch {
+    return ''
   }
-  return ''
+  // 5.2 é a versão testada; depois dela, a mais nova que houver.
+  versions.sort((a, b) => b.endsWith(' 5.2') - a.endsWith(' 5.2') || b.localeCompare(a, 'en', { numeric: true }))
+  return versions.map((name) => path.join(root, name, 'blender.exe')).find((exe) => fs.existsSync(exe)) || ''
 }
 
 function readFile() {
@@ -83,7 +85,7 @@ function loadConfig() {
     const numCtx = Number(process.env.MESHLOOM_NUM_CTX)
     if (Number.isFinite(numCtx)) config.numCtx = Math.min(131072, Math.max(2048, numCtx))
   }
-  if (!config.blenderPath) config.blenderPath = findBlender()
+  if (!config.blenderPath || !fs.existsSync(config.blenderPath)) config.blenderPath = findBlender()
   if (process.env.MESHLOOM_BLENDER) config.blenderPath = process.env.MESHLOOM_BLENDER
   if (process.env.MESHLOOM_COMFY_URL) config.comfyUrl = process.env.MESHLOOM_COMFY_URL
   return config
@@ -108,7 +110,7 @@ function publicConfig(config) {
 
 function validateDraft(draft) {
   const errors = []
-  if (!['ollama', 'openai'].includes(draft.provider)) errors.push('Provedor inválido.')
+  if (!['ollama', 'openai', 'opencode'].includes(draft.provider)) errors.push('Provedor inválido.')
   let url
   try {
     url = new URL(draft.baseUrl)
@@ -248,6 +250,7 @@ function normalizeOpenAIBase(baseUrl) {
 
 async function listModels(draft) {
   const config = { ...loadConfig(), ...draft }
+  if (config.provider === 'opencode') return listOpencodeModels()
   const key = draft.apiKey || config.apiKey
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 6000)
@@ -299,6 +302,7 @@ module.exports = {
   loadConfig,
   publicConfig,
   saveConfig,
+  findBlender,
   listModels,
   modelCapabilities,
   parseCapabilities,

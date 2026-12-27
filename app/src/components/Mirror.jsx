@@ -312,7 +312,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
               <Icon name="display" size={19} />
             </span>
             <div className="vp-offline-copy">
-              <b>Blender desconectado</b>
+              <b>Motor do Blender desligado</b>
               <span>{blender?.lastError || 'Aguardando o addon publicar a sessão.'}</span>
             </div>
             <div className="vp-offline-actions">
@@ -322,7 +322,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
               </button>
               <button type="button" className="btn-solid" onClick={launch}>
                 <Icon name="play" size={11} />
-                Abrir Blender
+                Ligar o motor
               </button>
             </div>
             {blenderCommand && blenderCommand.ok === false && (

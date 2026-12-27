@@ -5,6 +5,7 @@ import zlib
 
 import bpy
 import gpu
+from mathutils import Matrix, Vector
 
 from . import scene as scene_mod
 
@@ -26,16 +27,85 @@ def _get_offscreen(width, height):
     return _cache["offscreen"]
 
 
-def _draw_into(offscreen, space, region):
+def view_matrices(space, width, height):
+    """(view, projeção) do viewport sem depender da janela.
+
+    Em --background ninguém redesenha a região, então region_3d.view_matrix fica velha, e
+    region_3d.update() derruba o Blender 5.2.2 (EXCEPTION_ACCESS_VIOLATION). A conta é a do
+    próprio editor: sensor de 36 mm e zoom 2 sobre o lado maior do quadro.
+    """
+    r3d = space.region_3d
+    camera = bpy.context.scene.camera
+    if r3d.view_perspective == "CAMERA" and camera is not None:
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        projection = camera.calc_matrix_camera(depsgraph, x=width, y=height)
+        return camera.matrix_world.normalized().inverted(), projection
+    distance = r3d.view_distance
+    world = (
+        Matrix.Translation(r3d.view_location)
+        @ r3d.view_rotation.to_matrix().to_4x4()
+        @ Matrix.Translation((0.0, 0.0, distance))
+    )
+    half = 36.0 / space.lens
+    big = max(width, height)
+    half_x, half_y = half * width / big, half * height / big
+    far = space.clip_end
+    if r3d.view_perspective == "ORTHO":
+        half_x, half_y = half_x * distance, half_y * distance
+        projection = Matrix(
+            ((1 / half_x, 0, 0, 0), (0, 1 / half_y, 0, 0), (0, 0, -1 / far, 0), (0, 0, 0, 1))
+        )
+    else:
+        near = space.clip_start
+        depth = far - near
+        projection = Matrix(
+            (
+                (1 / half_x, 0, 0, 0),
+                (0, 1 / half_y, 0, 0),
+                (0, 0, -(far + near) / depth, -2 * far * near / depth),
+                (0, 0, -1, 0),
+            )
+        )
+    return world.inverted(), projection
+
+
+def view_ray(space, region, u, v):
+    """Raio (origem, direção) do ponto u,v do espelho, com v de cima para baixo."""
+    if not bpy.app.background:
+        from bpy_extras.view3d_utils import region_2d_to_origin_3d, region_2d_to_vector_3d
+
+        coord = (u * region.width, (1.0 - v) * region.height)
+        return (
+            region_2d_to_origin_3d(region, space.region_3d, coord),
+            region_2d_to_vector_3d(region, space.region_3d, coord),
+        )
+    view, projection = view_matrices(space, MIRROR_WIDTH, MIRROR_HEIGHT)
+    inverse = (projection @ view).inverted()
+
+    def unproject(z):
+        point = inverse @ Vector((u * 2.0 - 1.0, 1.0 - v * 2.0, z, 1.0))
+        return point.to_3d() / point.w
+
+    near, far = unproject(-1.0), unproject(1.0)
+    return near, (far - near).normalized()
+
+
+def _draw_into(offscreen, space, region, width, height):
     view = space.region_3d
+    if bpy.app.background:
+        # Sem laço de janela ninguém reavalia a cena: sem isto o quadro sai com o que já foi apagado.
+        bpy.context.view_layer.update()
+        view_matrix, window_matrix = view_matrices(space, width, height)
+    else:
+        view_matrix, window_matrix = view.view_matrix, view.window_matrix
     with offscreen.bind():
         offscreen.draw_view3d(
             bpy.context.scene,
             bpy.context.view_layer,
             space,
             region,
-            view.view_matrix,
-            view.window_matrix,
+            view_matrix,
+            window_matrix,
             do_color_management=True,
             draw_background=True,
         )
@@ -57,7 +127,7 @@ def capture(width=MIRROR_WIDTH, height=MIRROR_HEIGHT):
         raise RuntimeError("Nenhuma área 3D encontrada na janela do Blender.")
     t0 = time.perf_counter()
     offscreen = _get_offscreen(width, height)
-    raw = _draw_into(offscreen, space, region)
+    raw = _draw_into(offscreen, space, region, width, height)
     ms = (time.perf_counter() - t0) * 1000.0
     if len(raw) != width * height * 4:
         raise RuntimeError(

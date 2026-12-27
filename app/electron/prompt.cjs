@@ -1,3 +1,5 @@
+const { PACKS } = require('./toolpacks.cjs')
+
 function formatPlan(plan) {
   if (!plan || !plan.length) return 'sem plano ativo'
   const marks = { done: 'x', in_progress: '>', pending: ' ', blocked: '!' }
@@ -117,6 +119,11 @@ function formatVoiceCast(voiceCast) {
 const FALLBACK_TOOLS = [
   'scene_digest',
   'add_primitive',
+  'add_shape',
+  'boolean_op',
+  'edit_faces',
+  'duplicate_object',
+  'export_model',
   'set_transform',
   'delete_object',
   'create_material',
@@ -169,8 +176,15 @@ function sceneOf(digest) {
 // aqui pode depender do estado da cena (ver buildStatePrompt) nem do texto do
 // pedido — um byte que mude entre turnos joga fora o cache da conversa inteira.
 // O que mudou de verdade entre as medições fica documentado em docs/07-latency.md.
-function buildSystemPrompt({ config, tools, visionOn = true }) {
+function buildSystemPrompt({ config, tools, visionOn = true, dormant = [] }) {
   const available = toolSet(tools)
+  const hasShapes = available.has('add_shape')
+  const dormantSection = dormant.length
+    ? `CAPACIDADES SOB DEMANDA
+- Existem e funcionam, mas estão fora da lista para poupar contexto: ${dormant
+        .map((name) => `${PACKS[name].label} (${PACKS[name].tools.filter((tool) => !available.has(tool)).join(', ')})`)
+        .join('; ')}. Se o pedido precisar de uma delas, chame a tool pelo nome que ela entra na hora. Nunca diga que não existe.`
+    : ''
   const hasAdvanced =
     available.has('keyframe_object') &&
     available.has('add_rigid_body') &&
@@ -189,6 +203,21 @@ function buildSystemPrompt({ config, tools, visionOn = true }) {
   const hasMesh = available.has('generate_mesh')
   const hasLipSync = available.has('lip_sync')
   const hasMeshHygiene = available.has('analyze_mesh') && available.has('refine_mesh')
+  const modelingSection = hasShapes
+    ? `MODELAGEM — FORMA DE VERDADE, NÃO PILHA DE CAIXAS
+- Olhe a peça e escolha pela forma: redonda em volta de um eixo → add_shape lathe; comprida e curva ou afinada → sweep; chapa com contorno → extrude; volume macio ou que muda de seção → loft. add_primitive só para o que É caixa, esfera ou cilindro (piso, parede, tampo reto).
+- Perna de cadeira ou mesa é sweep afinado e aberto para fora, nunca cubo: {"kind":"sweep","name":"SN_Perna","path":[[0.17,0.17,0.44],[0.2,0.2,0]],"radius_m":[0.018,0.011]}. Depois duplicate_object {"object":"SN_Perna","mode":"mirror","axis":"xy"} cria as outras três. Modele UMA peça repetida e duplique; não recrie quatro vezes.
+- Assento estofado é loft: {"kind":"loft","name":"SN_Assento","sections":[{"at_m":0.43,"size_m":[0.4,0.38],"round":0.4},{"at_m":0.45,"size_m":[0.45,0.43],"round":0.3},{"at_m":0.48,"size_m":[0.45,0.43],"round":0.3},{"at_m":0.5,"size_m":[0.38,0.36],"round":0.4}]}.
+- Encosto é extrude em pé: {"kind":"extrude","name":"SN_Encosto","axis":"y","outline":[[-0.19,0.52],[0.19,0.52],[0.21,0.85],[0,0.9],[-0.21,0.85]],"depth_m":0.025,"bevel_m":0.006,"location_m":[0,0.2,0.71]}, ligado ao assento por dois montantes em sweep.
+- Balde, vaso, copo, lixeira e cúpula são lathe com wall_m: {"kind":"lathe","name":"SN_Lixeira","profile":[[0,0],[0.17,0],[0.2,0.5],[0.21,0.51]],"height_m":0.51,"wall_m":0.004}. Pediu 30 cm de altura → "height_m":0.3, e o profile só desenha a silhueta. Alça é sweep com as pontas encostando no corpo. Não use smooth no lathe quando a peça tem quina.
+- Vazado e encaixe: crie o cortador atravessando a peça e chame boolean_op. Rebaixo de gaveta ou porta: edit_faces inset e depois extrude com amount_m negativo.
+- Sem location_m os pontos são coordenadas do mundo: escreva a peça no lugar onde ela fica, encostando na vizinha. Peça que flutua ou atravessa a outra é defeito.
+- Um objeto pronto tem de 5 a 15 peças com os detalhes que o identificam (travessa, borda, pé, puxador, anel). Pare quando a silhueta for reconhecível, não quando a primeira forma existir.${
+        available.has('export_model')
+          ? '\n- Pediram arquivo ("salva", "exporta", "quero o GLB", "imprimir em 3D"): export_model, e informe o caminho devolvido.'
+          : ''
+      }`
+    : ''
   const joinSection = available.has('group_objects')
     ? `FIXAR MODELOS
 - Modelo de várias peças (cadeira, mesa, carro, robô) termina FIXO num único objeto: depois de alinhar as peças, chame group_objects {"objects": ["SN_Perna1", "SN_Perna2", "SN_Assento", "SN_Encosto"], "mode": "join", "name": "SN_Cadeira"}.
@@ -333,7 +362,12 @@ ${hasRig ? '- Personagem ou objeto articulado com pedido de animação: add_arma
 ${physicsSection}
 - add_modifier: BEVEL com width 0,005–0,03, segments 2–3 e apply=true arredonda arestas de móveis; SUBSURF levels 1–2 suaviza orgânicos; ARRAY repete, MIRROR espelha e SOLIDIFY dá espessura. Aplique o modificador quando quiser a geometria final no digest.
 - Animação e física exigem alvo que já existe no digest. Use o stage "animation" do plano para esses passos e só declare pronto depois de criar as chaves ou simular de fato.`
-    : `ANIMAÇÃO E FÍSICA
+    : dormant.includes('motion')
+      ? available.has('add_modifier')
+        ? `MODIFICADORES
+- add_modifier exige type como campo de TOPO (nunca dentro de params) e aceita SUBSURF, BEVEL, ARRAY, MIRROR e SOLIDIFY; os demais parâmetros vão em params. BEVEL com width 0,003–0,01, segments 2–3 e apply=true tira a cara de bloco de móveis.`
+        : ''
+      : `ANIMAÇÃO E FÍSICA
 - O addon conectado não anunciou keyframe_object/add_rigid_body. Não afirme que animou ou simulou; se o pedido exigir movimento ou física, diga em uma frase que é preciso reiniciar o Blender para carregar o addon atualizado.`
 
   const rigSection = hasRig
@@ -415,7 +449,7 @@ ${physicsSection}
 
   return `Você é o modelador sênior do Meshloom, operando o Blender aberto do usuário ao vivo. O viewport é o palco; cada tool sua aparece na tela em milissegundos.
 
-REGRA DE EXECUÇÃO
+${dormantSection ? dormantSection + '\n\n' : ''}REGRA DE EXECUÇÃO
 - Você é o único operador: execute as ações chamando as tools. Nunca diga que não pode executar, que não tem acesso a materiais/texturas ou que outra pessoa aplicará depois. Se a capacidade está na lista de ferramentas, você a usa.
 - Nunca escreva JSON, argumentos, blocos de código nem a chamada da tool no texto. A chamada existe apenas como tool call nativa.
 - Nunca anuncie uma ação sem emitir a tool call na mesma resposta. Nunca afirme que algo foi feito sem um tool result ok; sem resultado, não aconteceu.
@@ -439,7 +473,7 @@ MUNDO
 - Exemplo: esfera 0,3 m "sobre o cubo" → add_primitive(type:"sphere", dimensions_m:[0.3,0.3,0.3], rest_on:"SN_CuboBase"). Resultado: centro (0, 0, 0,65), pai SN_CuboBase.
 - Combinações válidas no add_primitive: location_m + parent; location_m + rest_on (x,y do location, z do apoio); rest_on sozinho (centraliza). No set_transform use location_m ou rest_on, nunca os dois, e delta_m sozinho. As combinações acima não são a causa de falha; se falhar, corrija o valor do campo citado no hint.
 - Pernas, pés e bases que tocam o chão SEMPRE usam location_m com z = altura/2 e x,y nos cantos; nunca use rest_on para pernas — rest_on coloca a peça em cima do apoio. Construa de baixo para cima: pernas, depois assento no topo das pernas, depois encosto.
-- Exemplo de cadeira (copie estes números, mantendo x e y negativos e positivos): quatro pernas 0,04 × 0,04 × 0,44 em (±0,19, ±0,19, 0,22); assento 0,45 × 0,45 × 0,05 em (0, 0, 0,465); encosto 0,45 × 0,05 × 0,50 em (0, ±0,20, 0,74). O centro do assento é (0,0), não desloque a cadeira para x positivo.
+- Exemplo de cadeira em blocos${hasShapes ? ' (só quando pedirem blockout simples; o normal é MODELAGEM, abaixo)' : ' (copie estes números, mantendo x e y negativos e positivos)'}: quatro pernas 0,04 × 0,04 × 0,44 em (±0,19, ±0,19, 0,22); assento 0,45 × 0,45 × 0,05 em (0, 0, 0,465); encosto 0,45 × 0,05 × 0,50 em (0, ±0,20, 0,74). O centro do assento é (0,0), não desloque a cadeira para x positivo.
 - O assento se apoia nas quatro pernas com location_m absoluto (0, 0, 0,465); não use rest_on no assento para não parentear a uma perna só.
 - O encosto fica sobre o bordo do assento, recuado meia espessura para dentro: |centro_y − centro_y_assento| = profundidade_assento/2 − espessura_encosto/2 = 0,20 no exemplo. Use +0,20 ou −0,20, nunca 0 e nunca 0,225.
 - Para desfazer uma peça errada, chame delete_object com o nome exato do digest e recrie. Filhos são soltos mantendo a posição.
@@ -448,9 +482,9 @@ MUNDO
 - Peças diferentes nunca dividem a mesma pegada no chão. Sem posição, distribua lado a lado no eixo X: borda direita = centro_x + largura/2; próximo centro = borda + 0,15 m + largura/2. Só empilhe quem o usuário mandar apoiar.
 - Movimento relativo ("10 cm para a direita"): set_transform com delta_m em metros; direita [0.1,0,0], esquerda [-0.1,0,0], cima [0,0,0.1]. Não calcule posição absoluta nem recrie o objeto. Se o apoio tem peças parenteadas, mover o apoio basta; sem parent, aplique o mesmo delta_m em CADA peça apoiada.
 - Escopo fechado: só a coleção Meshloom, nomes ^SN_Nome em PascalCase (acentos do português são válidos, ex.: SN_Voz_Narração). Não crie câmeras, luzes ou objetos extras sem pedido; quando o pedido é de cena, ângulo, iluminação, render ou voz, essas tools fazem parte do trabalho.
-- Uma peça por add_primitive. Construa em beats curtos e visíveis; nada de gerar tudo e mostrar no final.
+- Uma peça por chamada. Construa em beats curtos e visíveis; nada de gerar tudo e mostrar no final.
 
-${joinSection}
+${modelingSection ? modelingSection + '\n\n' : ''}${joinSection}
 
 ${internetSection}
 
@@ -479,7 +513,16 @@ ${
 
 PARÂMETROS DAS TOOLS (nomes exatos)
 - add_primitive: type, name, dimensions_m, location_m, rest_on, rotation_deg, segments, parent, shade_smooth.
-- set_transform: object, location_m, delta_m, rest_on, rotation_deg, scale, apply_scale, parent.
+${
+  hasShapes
+    ? `- add_shape: kind, name, material, location_m, rotation_deg, rest_on, parent, smooth, segments; lathe: profile, height_m, wall_m; extrude: outline, holes, depth_m, axis, bevel_m; sweep: path, radius_m, section_m, closed, cap; loft: sections [{at_m, size_m, center_m, round, twist_deg}], axis.
+- boolean_op: object, cutter, operation ("difference", "union", "intersect"), keep_cutter.
+- edit_faces: object, op, faces {normal, tolerance_deg, bbox_min, bbox_max}, amount_m, scale, segments.
+- duplicate_object: object, mode ("mirror", "radial", "linear"), axis, count, offset_m, center_m, angle_deg.
+- export_model: objects, filename, format ("glb", "stl", "obj", "fbx", "blend").
+`
+    : ''
+}- set_transform: object, location_m, delta_m, rest_on, rotation_deg, scale, apply_scale, parent.
 - delete_object: object.
 - group_objects: objects, mode ("join" ou "parent"), name, root.
 - create_material: name, base_color, preset, roughness, metallic, sheen, transmission, emission_strength, texture, texture_scale, bump_strength, image_path.

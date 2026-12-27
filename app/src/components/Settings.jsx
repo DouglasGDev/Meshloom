@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import SetupBox from './SetupBox.jsx'
 import { clip, fmtBytes, fmtInt, meshWeightsProgress } from '../lib/format.js'
 
 function emptyDraft(config) {
@@ -14,6 +15,16 @@ function emptyDraft(config) {
     comfyUrl: config?.comfyUrl || 'http://127.0.0.1:8000',
     apiKey: '',
   }
+}
+
+const PROVIDER_DEFAULTS = {
+  ollama: {
+    baseUrl: 'http://127.0.0.1:11434',
+    model: 'qwen3-vl:4b-instruct',
+    visionModel: 'qwen3-vl:8b-instruct',
+  },
+  opencode: { model: 'opencode/deepseek-v4.1-flash-free', visionModel: '' },
+  openai: { baseUrl: 'https://api.openai.com/v1', model: '', visionModel: '' },
 }
 
 function motorState(mesh) {
@@ -58,7 +69,7 @@ function motorRows(mesh) {
   return rows
 }
 
-export default function Settings({ open, config, mesh, meshWeights, onClose, onSaved }) {
+export default function Settings({ open, config, mesh, meshWeights, setup, setupStep, onClose, onSaved }) {
   const [draft, setDraft] = useState(() => emptyDraft(config))
   const [models, setModels] = useState(null)
   const [modelInfo, setModelInfo] = useState(null)
@@ -151,6 +162,17 @@ export default function Settings({ open, config, mesh, meshWeights, onClose, onS
   const downloading = Boolean(weightBar && weightBar.phase === 'baixando')
   const motorView = motorState(motor)
 
+  const switchProvider = (provider) => {
+    setModels(null)
+    setModelInfo(null)
+    setCheckError('')
+    if (config?.provider === provider) {
+      patch({ provider, baseUrl: config.baseUrl, model: config.model, visionModel: config.visionModel })
+    } else {
+      patch({ provider, ...PROVIDER_DEFAULTS[provider] })
+    }
+  }
+
   const check = async () => {
     setChecking(true)
     setCheckError('')
@@ -209,24 +231,18 @@ export default function Settings({ open, config, mesh, meshWeights, onClose, onS
         </header>
 
         <div className="modal-body">
+          <SetupBox setup={setup} step={setupStep} />
+
           <section className="field-group">
             <span className="field-label">provedor</span>
             <div className="segmented">
-              {['ollama', 'openai'].map((provider) => (
+              {['ollama', 'opencode', 'openai'].map((provider) => (
                 <button
                   key={provider}
                   type="button"
                   className={draft.provider === provider ? 'is-active' : ''}
                   onClick={() =>
-                    patch({
-                      provider,
-                      baseUrl:
-                        provider === 'ollama'
-                          ? 'http://127.0.0.1:11434'
-                          : draft.provider === 'ollama'
-                            ? 'https://api.openai.com/v1'
-                            : draft.baseUrl,
-                    })
+                    provider !== draft.provider && switchProvider(provider)
                   }
                 >
                   {provider}
@@ -235,16 +251,24 @@ export default function Settings({ open, config, mesh, meshWeights, onClose, onS
             </div>
           </section>
 
-          <label className="field">
-            <span className="field-label">base url</span>
-            <input
-              ref={firstField}
-              type="text"
-              value={draft.baseUrl}
-              spellCheck={false}
-              onChange={(event) => patch({ baseUrl: event.target.value })}
-            />
-          </label>
+          {draft.provider === 'opencode' ? (
+            <div className="field-note">
+              O OpenCode conduz o modelo e o Meshloom entrega as ferramentas. O pedido, a cena e as
+              capturas vão para os servidores do modelo escolhido; alguns gratuitos usam esses dados
+              para treino e têm limite de uso. Vale a conta que você usa no OpenCode.
+            </div>
+          ) : (
+            <label className="field">
+              <span className="field-label">base url</span>
+              <input
+                ref={firstField}
+                type="text"
+                value={draft.baseUrl}
+                spellCheck={false}
+                onChange={(event) => patch({ baseUrl: event.target.value })}
+              />
+            </label>
+          )}
 
           <div className="field-row">
             <label className="field grow">
@@ -275,7 +299,8 @@ export default function Settings({ open, config, mesh, meshWeights, onClose, onS
                     onClick={() => patch({ model: name })}
                     title={name}
                   >
-                    {clip(name, 30)}
+                    {clip(name, 34)}
+                    {caps?.free && <em className="model-tag is-ok">grátis</em>}
                     {caps && caps.vision !== null && (
                       <em className={caps.vision ? 'model-tag is-ok' : 'model-tag is-off'}>
                         {caps.vision ? 'visão' : 'cego'}
@@ -287,6 +312,7 @@ export default function Settings({ open, config, mesh, meshWeights, onClose, onS
             </div>
           )}
 
+          {draft.provider !== 'opencode' && (
           <label className="field">
             <span className="field-label">modelo de visão (revisão e referência)</span>
             <input
@@ -297,6 +323,7 @@ export default function Settings({ open, config, mesh, meshWeights, onClose, onS
               onChange={(event) => patch({ visionModel: event.target.value })}
             />
           </label>
+          )}
           {selectedCaps && selectedCaps.vision === false && (
             <div className="field-error">
               {draft.model} não tem visão: as capturas não são enviadas para ele.

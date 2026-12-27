@@ -6,6 +6,11 @@ const MAX_SEEN = 6000
 export const TOOL_META = {
   scene_digest: { icon: 'scan', group: 'leitura' },
   add_primitive: { icon: 'cube', group: 'criação' },
+  add_shape: { icon: 'cube', group: 'modelagem' },
+  boolean_op: { icon: 'cube', group: 'modelagem' },
+  edit_faces: { icon: 'cube', group: 'modelagem' },
+  duplicate_object: { icon: 'layers', group: 'modelagem' },
+  export_model: { icon: 'film', group: 'exportação' },
   set_transform: { icon: 'move', group: 'transformação' },
   delete_object: { icon: 'trash', group: 'edição' },
   create_material: { icon: 'layers', group: 'material' },
@@ -60,6 +65,8 @@ export function createInitialState() {
     provider: null,
     mesh: null,
     meshWeights: null,
+    setup: null,
+    setupStep: null,
     logAvailable: false,
     logError: '',
     blenderCommand: null,
@@ -554,6 +561,14 @@ export function applyEvent(state, event, options = {}) {
       next = { ...next, meshWeights: data }
       break
     }
+    case 'setup.status': {
+      next = { ...next, setup: data, setupStep: null }
+      break
+    }
+    case 'setup.progress': {
+      next = { ...next, setupStep: data }
+      break
+    }
     case 'mesh.progress': {
       const updated = updateTool(next.thread, data.callId, (item) => ({
         ...item,
@@ -629,6 +644,7 @@ export function restoreState(init) {
     scene: init.sceneSync || null,
     playback: init.playback || null,
     mesh: init.mesh || null,
+    setup: init.setup || null,
     logAvailable: Boolean(init.logAvailable),
     logError: init.logError || '',
     blenderCommand: init.blenderCommand || null,

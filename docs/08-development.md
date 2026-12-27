@@ -62,6 +62,10 @@ app/
     edge.cjs          Edge Read Aloud neural (token v2 + WebSocket)
     rhubarb.cjs       análise de fala (MP3→WAV, Rhubarb, cues)
     lip.cjs           tool lip_sync: cues → lip_sync_face no addon
+    engine.cjs        sobe o Blender sem janela (ou com) e o encerra salvando a sessão
+    opencode.cjs      OpenCode como condutor: servidor MCP local, execução e leitura dos eventos
+    setup.cjs         confere a máquina e instala o que falta (winget, npm, Ollama, GitHub)
+    toolpacks.cjs     pacotes de tools que só entram no prompt quando o pedido precisa
     meshgen.cjs       motor foto→malha: ComfyUI local, workflow Hunyuan3D, peso, progresso
     bin/rhubarb/      Rhubarb Lip Sync 1.14.0 (MIT) + res/sphinx
   src/                renderer React 19 (App, Thread, Mirror, Inspector, Settings…)
@@ -75,8 +79,11 @@ blender/
     server.py         sockets, handshake, fila main-thread, espelho, discovery
     scene.py          coleção Meshloom, rev, snapshot/diff, viewport inicial
     tools.py          handlers, schemas, guards e implementação das tools
-    capture.py        GPUOffScreen 640×360, PNG, estatísticas
+    capture.py        GPUOffScreen 640×360, PNG, estatísticas, câmera calculada sem janela
+    modeling.py       add_shape, boolean_op, edit_faces, duplicate_object, export_model
+    modeling_schemas.json  schemas dessas tools, lidos pelo addon e pelo app
     assets/face/      busto CC0 (Human Base Meshes) usado por add_face
+  examples/           cenas montadas só com chamadas de tool
   tests/              testes headless (--background --factory-startup)
 docs/                 01–08
 prompts/meshloom-agent.md
@@ -84,25 +91,34 @@ prototype/            demonstração Three.js da experiência; não é o runtime
 vibe_images/          imagem de referência do protótipo (fora do runtime)
 ```
 
-O repositório **não** tem `packages/protocol`, `compat.py`, servidor MCP, snapshots por beat, restore de cena, CI nem empacotamento. O protótipo em `prototype/` é replay de UI, não executa Blender nem LLM. Tudo isso é design em [01](01-architecture.md)–[07](07-latency.md), não código atual.
+O repositório **não** tem `packages/protocol`, `compat.py`, servidor MCP para clientes externos, snapshots por beat, restore de cena, CI nem empacotamento. O protótipo em `prototype/` é replay de UI, não executa Blender nem LLM. Tudo isso é design em [01](01-architecture.md)–[07](07-latency.md), não código atual.
 
 ## 4. Setup e execução
 
 ```bash
 cd app
-npm install
 npm start
 ```
 
-`npm start` roda o build do Vite e abre o Electron. `npm run dev` sobe o Vite em `http://127.0.0.1:5180` e abre o Electron apontando para ele; não há hot reload do processo main nem do addon.
+`npm start` instala as dependências que faltarem, roda o build do Vite e abre o Electron. `npm run dev` sobe o Vite em `http://127.0.0.1:5180` e abre o Electron apontando para ele; não há hot reload do processo main nem do addon.
 
-O app localiza o Blender em `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` (depois 5.1 e 5.0) ou no caminho salvo em Configurações; `MESHLOOM_BLENDER` tem precedência. O botão **Abrir Blender** executa:
+O app localiza o Blender em `C:\Program Files\Blender Foundation\Blender 5.2\blender.exe` (depois a versão mais nova entre 5.0 e 9.x) ou no caminho salvo em Configurações; `MESHLOOM_BLENDER` tem precedência. Ao abrir, se nenhum Blender já estiver atendendo, o app executa ([`engine.cjs`](../app/electron/engine.cjs)):
 
 ```
-"<blender.exe>" --factory-startup --python "<repo>\blender\bootstrap.py"
+"<blender.exe>" --background --factory-startup --python "<repo>\blender\bootstrap.py"
 ```
 
-com `MESHLOOM_FRESH=1` no ambiente ([`main.cjs`](../app/electron/main.cjs), `blender:launch`). `MESHLOOM_FRESH=1` remove todos os objetos e as coleções fora de `Meshloom`, zera a rev, ajusta fps para 30 e frames 1–96 ([`scene.py`](../blender/meshloom_addon/scene.py), `start_fresh_session`).
+com `MESHLOOM_SESSION=1` e `MESHLOOM_LIFELINE=1`. O que muda sem janela:
+
+- **Laço próprio.** `bpy.app.timers` não dispara em `--background`; `MeshloomServer.run_headless` chama os mesmos ticks e avança a linha do tempo pelo relógio.
+- **Câmera calculada.** Ninguém atualiza `region_3d.view_matrix`, e `region_3d.update()` derruba o 5.2.2 com violação de acesso. `capture.view_matrices` refaz a conta do editor, e `view_ray` atende clique e arrasto.
+- **Reavaliação antes do quadro.** `_draw_into` chama `view_layer.update()`; sem isso o espelho mostra o que já foi apagado.
+- **Linha de vida.** O app segura o stdin do Blender. Se fechar ou cair, o motor recebe EOF, salva e sai.
+- **Sessão.** Com `MESHLOOM_SESSION=1` a cena é gravada em `session.blend` 5 s depois da última mudança e ao sair, e reaberta no início. Se o arquivo não abrir, vira `session.blend.corrompido` e a cena começa vazia.
+
+O botão **Blender 5.x** no topo troca para a janela: o motor salva e sai, e o mesmo comando sobe sem `--background`. Fechou a janela, o motor sem janela volta. Edição manual entra no salvamento automático, então fechar a janela logo depois de mexer pode perder os últimos ~6 s.
+
+`MESHLOOM_FRESH=1` remove todos os objetos e as coleções fora de `Meshloom`, zera a rev, ajusta fps para 30 e frames 1–96 ([`scene.py`](../blender/meshloom_addon/scene.py), `start_fresh_session`).
 
 Para carregar manualmente:
 
@@ -121,7 +137,7 @@ O addon não tem hot reload. Alterou `tools.py`, `server.py` ou `scene.py`: salv
 
 | Campo | Padrão | Efeito |
 |---|---|---|
-| `provider` | `ollama` | `ollama` ou `openai` |
+| `provider` | `ollama` | `ollama`, `opencode` ou `openai` |
 | `baseUrl` | `http://127.0.0.1:11434` | endpoint do provedor |
 | `model` | `qwen3-vl:4b-instruct` | modelo do loop (turno, tools, narração) |
 | `visionModel` | `qwen3-vl:8b-instruct` | modelo da revisão visual e do brief de referência; vazio herda o `model`. Sempre chamado com `VISION_NUM_CTX` (8192) e `VISION_KEEP_ALIVE` (`10s`) |
@@ -130,7 +146,7 @@ O addon não tem hot reload. Alterou `tools.py`, `server.py` ou `scene.py`: salv
 | `visionReview` | `true` | revisão visual automática ao fim do turno |
 | `think` | `false` | raciocínio explícito quando o provedor suporta |
 | `temperature` | `0.1` | amostragem |
-| `blenderPath` | auto-detectado | executável usado pelo botão Abrir Blender |
+| `blenderPath` | auto-detectado | executável do motor; se o caminho salvo não existir mais, volta à auto-detecção |
 | `comfyUrl` | `http://127.0.0.1:8000` | endereço preferido do ComfyUI para `generate_mesh`; validado como URL `http`/`https` ao salvar, vazio volta ao default. `MESHLOOM_COMFY_URL` tem precedência e a descoberta ainda tenta `8001`/`8188` depois dele |
 | `apiKey` | vazio | chave OpenAI; gravada cifrada com `safeStorage` (`apiKeyEnc`) |
 
@@ -138,6 +154,8 @@ Estado em `~/.meshloom/` (ou `MESHLOOM_STATE_DIR`):
 
 ```
 config.json          configuração (sempre no home)
+session.blend        última cena, reaberta no início
+opencode/            pasta vazia onde o OpenCode roda
 discovery.json       porta, token, pid, cena e rev publicados pelo addon
 addon.log            log do addon; rotaciona em addon.log.old ao passar de 2 MB
 bootstrap_error.log  falha ao carregar o addon (sempre no home)
@@ -168,6 +186,9 @@ O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` p
 | `MESHLOOM_DISCOVERY` | app (bridge e espelho) | caminho do `discovery.json`; use quando o addon publica fora do home |
 | `MESHLOOM_USERDATA` | app | `app.setPath('userData', …)` antes do `whenReady`; move o `meshloom.db` |
 | `MESHLOOM_FRESH` | addon | `1` limpa objetos/coleções e reinicia a rev ao registrar |
+| `MESHLOOM_SESSION` | addon | `1` reabre e salva `session.blend`; o app define ao subir o Blender |
+| `MESHLOOM_LIFELINE` | addon | `1` encerra o motor sem janela quando o stdin fecha; o app define |
+| `MESHLOOM_OPENCODE` | app | caminho do executável do OpenCode, na frente da busca no PATH |
 | `MESHLOOM_MIRROR_FPS` | addon | fps do espelho; padrão 24, faixa 1–60 |
 | `MESHLOOM_DISABLE_PYTHON` | addon | `1` desabilita `python_exec` e devolve `POLICY_DENIED` |
 | `MESHLOOM_DEBUG_PORT` | app | habilita o DevTools remoto do Electron na porta |
@@ -176,6 +197,31 @@ O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` p
 | `MESHLOOM_RHUBARB_DIR` | app | diretório do `rhubarb.exe`; padrão `electron/bin/rhubarb` |
 | `MESHLOOM_LIP_LIVE` | testes | `1` habilita a análise Rhubarb real em `app/tests/lip.test.cjs` |
 | `MESHLOOM_LIP_AUDIO` | testes | WAV/MP3 usado pelo teste real de `lip.test.cjs` |
+
+### 6.1 OpenCode
+
+Os modelos gratuitos do OpenCode só valem dentro do cliente deles ([regra](https://opencode.ai/docs/zen/)), então o Meshloom não chama aquela API: ele executa `opencode run` e se oferece como servidor MCP. Por turno ([`opencode.cjs`](../app/electron/opencode.cjs), `Agent.runOpencodeTurn`):
+
+1. O app abre um servidor MCP em `127.0.0.1`, porta efêmera, com token aleatório, só com as tools ativas do turno.
+2. Roda `opencode run --format json` com a configuração em `OPENCODE_CONFIG_CONTENT` (nada é gravado na configuração do usuário). O agente tem `"*": "deny"` e `"meshloom_*": "allow"`: shell, arquivos e web do OpenCode ficam fechados.
+3. Cada chamada passa por `dispatchTool`, o mesmo caminho do laço local, e a captura volta como imagem no resultado.
+4. No fim, até duas cobranças se faltar material, captura ou render.
+
+O OpenCode re-tenta em silêncio quando o limite gratuito acaba; o app lê isso no log dele e encerra com aviso. Vale a conta do OpenCode do próprio usuário.
+
+Para testar sem gastar limite, aponte `OPENCODE_CONFIG` para um arquivo com um provedor local (`@ai-sdk/openai-compatible` em `http://127.0.0.1:11434/v1`) e um modelo Ollama com `num_ctx` de 32768; o padrão de 4096 corta o prompt.
+
+### 6.2 Conferência da máquina
+
+[`setup.cjs`](../app/electron/setup.cjs) roda ao abrir o app e ao trocar de provedor ou modelo. Instala só depois do clique em **Instalar o que falta**:
+
+| Item | Como instala |
+|---|---|
+| Blender | winget, na 5.2.x mais nova (a série testada) |
+| Ollama | winget; instalado e desligado, só liga |
+| Modelos | `POST /api/pull` do Ollama |
+| OpenCode | npm; se o npm bloqueou o `postinstall`, roda só ele |
+| Rhubarb | zip 1.14.0 do GitHub do projeto |
 
 ## 7. Topologia e protocolo
 

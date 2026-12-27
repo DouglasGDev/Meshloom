@@ -1,13 +1,17 @@
 const fs = require('node:fs')
+const path = require('node:path')
 const { streamChat, warmOllamaModel } = require('./provider.cjs')
 const { modelCapabilities, VISION_NUM_CTX, VISION_KEEP_ALIVE } = require('./config.cjs')
 const { TOOLS } = require('./toolschemas.cjs')
+const { PACK_OF, dormantPacks, packsForScene, packsForText, toolActive } = require('./toolpacks.cjs')
 const { runTextureTool } = require('./textures.cjs')
 const { runModelTool } = require('./models.cjs')
 const { runMeshTool, discover, statusBrief } = require('./meshgen.cjs')
 const { runWebTool } = require('./web.cjs')
 const { runVoiceTool, loadCast } = require('./voice.cjs')
 const { runLipSyncTool, rhubarbAvailable } = require('./lip.cjs')
+const { PREFIX, ToolServer, findOpencode, runOpencode } = require('./opencode.cjs')
+const { stateDir } = require('./engine.cjs')
 const { loadReferenceImages } = require('./references.cjs')
 const {
   buildSystemPrompt,
@@ -29,6 +33,9 @@ const APP_TOOLS = new Set([
   ...VOICE_TOOLS,
   ...MESH_TOOLS,
 ])
+// O Ollama não transmite nada durante o prefill nem enquanto monta uma tool call. Medido com a
+// placa dividida com o ComfyUI: até 119 s de silêncio numa resposta boa. Com 75 s o turno morria.
+const IDLE_TIMEOUT_MS = 180000
 const PHYSICS_TOOLS = new Set(['add_rigid_body', 'bake_physics'])
 const LOCAL_JOB_TOOLS = new Set([...VOICE_TOOLS, ...MESH_TOOLS])
 const PHYSICS_INTENT =
@@ -89,6 +96,11 @@ function sceneFactsText(digest) {
 const TIMEOUTS = {
   scene_digest: 15000,
   add_primitive: 15000,
+  add_shape: 30000,
+  boolean_op: 60000,
+  edit_faces: 30000,
+  duplicate_object: 20000,
+  export_model: 120000,
   set_transform: 15000,
   delete_object: 10000,
   create_material: 15000,
@@ -241,6 +253,28 @@ function requestedPauseFrame(text) {
 }
 
 const TOOL_INTENTS = [
+  // Modelagem primeiro: "extrude_faces" fala de face de malha, não de rosto.
+  {
+    test: /(boolean|subtra|difference|cut_?|furar|furo|recort|cortar)/i,
+    tool: 'boolean_op',
+    args: '{"object": "SN_<Peca>", "cutter": "SN_<Cortador>", "operation": "difference"}',
+  },
+  {
+    test: /(extru|inset|edit_?mesh|edit_?face|faces$)/i,
+    tool: 'edit_faces',
+    args: '{"object": "SN_<Peca>", "op": "extrude", "faces": {"normal": [0,0,1]}, "amount_m": 0.05}',
+  },
+  {
+    test: /(lathe|torne|revol|sweep|tubo|pipe|curve|curva|loft|perfil|profile|shape)/i,
+    tool: 'add_shape',
+    args: '{"kind": "lathe", "name": "SN_<Peca>", "profile": [[0,0],[0.05,0],[0.04,0.2]]}',
+  },
+  {
+    test: /(duplic|copy|copia|clone|mirror|espelh|repet)/i,
+    tool: 'duplicate_object',
+    args: '{"object": "SN_<Peca>", "mode": "mirror", "axis": "xy"}',
+  },
+  { test: /(export|salvar|save|baixar_modelo)/i, tool: 'export_model', args: '{"format": "glb"}' },
   {
     test: /(mass|massa|peso)/i,
     tool: 'add_rigid_body',
@@ -299,7 +333,7 @@ const TOOL_INTENTS = [
   { test: /(material|textur|cor\b|pintar)/i, tool: 'assign_material' },
   { test: /(uv|unwrap|desdobr)/i, tool: 'uv_unwrap' },
   { test: /(shade|shading|smooth|flat|suaviz)/i, tool: 'set_shading' },
-  { test: /(modif|subdiv|bevel|array|solidif|espelh)/i, tool: 'add_modifier' },
+  { test: /(modif|subdiv|bevel|array|solidif)/i, tool: 'add_modifier' },
   { test: /(play|pause|reprodu|toque|tocar)/i, tool: 'control_playback', args: '{"action": "play"}' },
   { test: /(\bframe\b)/i, tool: 'set_frame', args: '{"frame": 1}' },
   { test: /(captur|render|screenshot|foto|viewport)/i, tool: 'capture_viewport', args: '{"view": "iso"}' },
@@ -1277,6 +1311,20 @@ function syntheticNarration(call) {
   switch (call.name) {
     case 'add_primitive':
       return `Criando ${args.name || 'peça'} com ${fmtVec(args.dimensions_m)} m em (${fmtVec(args.location_m)}) m.`
+    case 'add_shape': {
+      const how = { lathe: 'no torno', extrude: 'por extrusão', sweep: 'em curva', loft: 'por seções' }
+      return `Modelando ${args.name || 'a peça'} ${how[args.kind] || ''}.`.replace(' .', '.')
+    }
+    case 'boolean_op': {
+      const verb = { union: 'Unindo', intersect: 'Intersectando' }[args.operation] || 'Cortando'
+      return `${verb} ${args.object || 'a peça'} com ${args.cutter || 'o cortador'}.`
+    }
+    case 'edit_faces':
+      return `Editando faces de ${args.object || 'a peça'} (${args.op || 'extrude'}).`
+    case 'duplicate_object':
+      return `Repetindo ${args.object || 'a peça'} (${args.mode || 'mirror'}).`
+    case 'export_model':
+      return `Exportando em ${String(args.format || 'glb').toUpperCase()}.`
     case 'set_transform':
       return `Ajustando ${args.object || 'o objeto'}.`
     case 'delete_object':
@@ -1589,6 +1637,7 @@ const NARRATION_STOP = 3
 // pode contar como criação, senão o primeiro delete legitimo viraria "laço".
 const OBJECT_CREATORS = new Set([
   'add_primitive',
+  'add_shape',
   'add_body',
   'add_face',
   'add_hair',
@@ -1673,6 +1722,8 @@ class Agent {
     this.turn = 0
     this.caps = new Map()
     this.maxIterations = 52
+    this.packs = new Set()
+    this.opencodeSession = ''
     this.stats = { turns: 0, tools: 0, errors: 0, firstPixels: [] }
   }
 
@@ -1746,6 +1797,8 @@ class Agent {
 
   reset(session) {
     this.session = session
+    this.packs = new Set()
+    this.opencodeSession = ''
     this.history = []
     this.contextCache = null
     this.plan = []
@@ -1883,11 +1936,12 @@ class Agent {
     const loopVision = await this.visionCapable(config.model, config)
     const connected = Boolean(this.bridge && this.bridge.connected)
     await this.warmMeshStatus(config)
-    const tools = this.getTools()
+    const tools = this.activeTools()
     const system = connected
       ? buildSystemPrompt({
           config,
           tools: tools.map((tool) => tool.function.name),
+          dormant: this.dormantPacks(),
           visionOn: Boolean(config.vision) && loopVision !== false,
         })
       : ''
@@ -2131,6 +2185,23 @@ class Agent {
     })
   }
 
+  // O que o modelo recebe: o núcleo de modelagem mais os pacotes acordados (toolpacks.cjs).
+  // getTools continua sendo a lista completa do que existe nesta instalação.
+  activeTools() {
+    return this.getTools().filter((tool) => toolActive(tool.function.name, this.packs))
+  }
+
+  dormantPacks() {
+    return dormantPacks(
+      this.packs,
+      this.getTools().map((tool) => tool.function.name)
+    )
+  }
+
+  wakePacks(names) {
+    for (const name of names) this.packs.add(name)
+  }
+
   cancelCalls(calls, from, sceneRev) {
     for (let index = from; index < calls.length; index += 1) {
       const call = calls[index]
@@ -2172,7 +2243,294 @@ class Agent {
     }
   }
 
+  // Executa uma tool já validada, onde quer que ela more: Blender, app ou serviço local.
+  async dispatchTool(call, sceneRev) {
+    const started = Date.now()
+    const kind = LIP_TOOLS.has(call.name) ? 'lip' : appToolKind(call.name)
+    const callBlender = (name, args) => this.bridge.call(name, args, TIMEOUTS[name] || 30000)
+    if (!kind) {
+      try {
+        return await callBlender(call.name, call.arguments)
+      } catch (error) {
+        return {
+          ok: false,
+          sceneRev,
+          ms: Date.now() - started,
+          error: {
+            code: 'BRIDGE',
+            message: String((error && error.message) || error),
+            hint: 'Verifique a conexão com o Blender.',
+          },
+        }
+      }
+    }
+    const result =
+      kind === 'lip'
+        ? await runLipSyncTool(call.arguments, { callBlender })
+        : kind === 'texture'
+          ? await runTextureTool(call.name, call.arguments)
+          : kind === 'model'
+            ? await runModelTool(call.name, call.arguments)
+            : kind === 'voice'
+              ? await runVoiceTool(call.name, call.arguments)
+              : kind === 'mesh'
+                ? await this.runMeshCall(call)
+                : await runWebTool(call.name, call.arguments)
+    return {
+      ok: Boolean(result.ok),
+      sceneRev: result.sceneRev || sceneRev,
+      ms: Date.now() - started,
+      summary: result.summary || '',
+      changed: result.changed || { added: [], modified: [], removed: [] },
+      data: result.data || null,
+      error: result.error || null,
+    }
+  }
+
+  emitArtifact(call, envelope) {
+    const base64 = loadImageBase64(envelope.data.path)
+    this.emit({
+      type: 'artifact',
+      ts: Date.now(),
+      data: {
+        callId: call.id,
+        path: envelope.data.path,
+        width: envelope.data.width,
+        height: envelope.data.height,
+        label: envelope.data.label || '',
+        dataUrl: base64 ? 'data:image/png;base64,' + base64 : '',
+      },
+    })
+    return base64
+  }
+
+  // Turno conduzido pelo OpenCode: ele roda o laço do modelo; aqui ficam as tools, os
+  // eventos da tela e a conferência final.
+  async runOpencodeTurn() {
+    const turnStart = Date.now()
+    const config = this.getConfig()
+    const say = (text, extra = {}) =>
+      this.emit({ type: 'assistant.message', ts: Date.now(), data: { id: makeId('a'), text, ...extra } })
+    const report = (scope, message, hint = '') =>
+      this.emit({ type: 'error', ts: Date.now(), data: { scope, message, hint } })
+    let toolCount = 0
+    let steps = 0
+    let renders = 0
+    let firstPixelMs = null
+    let uncaptured = false
+    let continues = 0
+    this.turn += 1
+    const end = (reason) =>
+      this.emit({
+        type: 'turn.end',
+        ts: Date.now(),
+        data: {
+          reason,
+          tools: toolCount,
+          iteration: steps,
+          ms: Date.now() - turnStart,
+          firstPixelMs,
+          continues,
+          renders,
+          gaps: [],
+          openTitles: this.plan
+            .filter((item) => ['pending', 'in_progress'].includes(item.status))
+            .map((item) => item.title),
+        },
+      })
+
+    const exe = findOpencode()
+    if (!exe) {
+      report('llm', 'O OpenCode não está instalado.', 'Abra Ajustes e clique em "Instalar o que falta".')
+      return end('error')
+    }
+    if (!this.bridge.connected && !(await this.bridge.waitForConnection(20000))) {
+      report('blender', 'Blender não está conectado.', 'Ligue o motor na tela do espelho e tente de novo.')
+      return end('error')
+    }
+    const digest = await this.getDigest()
+    if (!digest) {
+      report('blender', 'scene_digest não respondeu.', 'Reconecte o Blender e tente de novo.')
+      return end('error')
+    }
+    this.wakePacks([...packsForText(this.turnRequest), ...packsForScene(digest.data)])
+    if (this.turnImages.length) this.wakePacks(['photo'])
+    const tools = this.activeTools()
+    const names = tools.map((tool) => tool.function.name)
+    const system =
+      buildSystemPrompt({ config, tools: names, dormant: [], visionOn: Boolean(config.vision) }) +
+      `\n\nNeste ambiente cada tool aparece com o prefixo ${PREFIX} (add_shape é ${PREFIX}add_shape). ` +
+      'As capturas voltam como imagem no próprio resultado: olhe antes de seguir.'
+    const state = buildStatePrompt({
+      digest,
+      plan: this.plan,
+      config,
+      tools: names,
+      voiceCast: loadCast(),
+      mesh: this.meshStatus,
+    })
+    // Sessão nova no OpenCode com conversa já andada aqui (app reaberto, troca de provedor).
+    const earlier = this.opencodeSession
+      ? []
+      : this.history.filter((entry) => entry.role === 'user' && !entry.nudge).slice(0, -1).slice(-6)
+    const opening = [
+      state,
+      earlier.length ? 'Pedidos anteriores desta conversa:\n' + earlier.map((e) => '- ' + e.content.slice(0, 400)).join('\n') : '',
+      'Pedido do usuário:\n' + this.turnRequest,
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+    this.emit({
+      type: 'context.snapshot',
+      ts: Date.now(),
+      data: {
+        turn: this.turn,
+        iteration: 1,
+        provider: config.provider,
+        model: config.model,
+        system,
+        digest: digest.data,
+        plan: this.plan,
+        tools: tools.map((tool) => ({ name: tool.function.name, description: tool.function.description })),
+        history: [{ role: 'user', preview: opening.slice(0, 240), images: this.turnImages.length, toolCalls: 0 }],
+        characters: system.length + opening.length,
+        contextTokens: estimateTokens({ messages: [{ role: 'system', content: system }, { role: 'user', content: opening }], tools }),
+        contextBudget: null,
+        contextCompacted: null,
+      },
+    })
+
+    const denied = (code, message, hint) => ({ ok: false, sceneRev: digest.sceneRev, ms: 0, error: { code, message, hint } })
+    const callTool = async (name, args) => {
+      const call = { id: makeId('call'), name, arguments: args }
+      if (name === 'update_plan') call.arguments = normalizePlanArgs(args, this.plan)
+      const narration = syntheticNarration(call)
+      say(narration, { id: makeId('syn'), synthetic: true, callId: call.id })
+      this.emit({
+        type: 'tool.start',
+        ts: Date.now(),
+        data: { callId: call.id, tool: name, args: call.arguments, narration },
+      })
+      this.status('acting', name)
+      const policy = physicsPolicyError(name, this.turnRequest)
+      const envelope = this.stopRequested
+        ? denied('CANCELLED', 'O usuário interrompeu o turno.', 'Pare aqui.')
+        : !names.includes(name)
+          ? denied('UNSUPPORTED', `Tool desconhecida: ${name}.`, 'Use só as tools anunciadas.')
+          : policy
+            ? denied(policy.code, policy.message, policy.hint)
+            : await this.dispatchTool(call, digest.sceneRev)
+      toolCount += 1
+      this.stats.tools += 1
+      if (!envelope.ok) this.stats.errors += 1
+      const data = envelope.data || {}
+      this.emit({
+        type: 'tool.result',
+        ts: Date.now(),
+        data: {
+          callId: call.id,
+          tool: name,
+          ok: Boolean(envelope.ok),
+          ms: envelope.ms || 0,
+          summary: envelope.summary || '',
+          changed: envelope.changed || null,
+          data: envelope.data || null,
+          error: envelope.error || null,
+          sceneRev: envelope.sceneRev || digest.sceneRev,
+        },
+      })
+      const text = compactResult(envelope)
+      this.history.push({ role: 'assistant', content: '', toolCalls: [call] })
+      this.history.push({ role: 'tool', toolCallId: call.id, name, content: text })
+      const content = [{ type: 'text', text }]
+      if (envelope.ok && ['capture_viewport', 'render_camera'].includes(name) && data.path) {
+        uncaptured = false
+        if (name === 'render_camera') renders += 1
+        const base64 = this.emitArtifact(call, envelope)
+        if (base64 && config.vision) content.push({ type: 'image', data: base64, mimeType: 'image/png' })
+      } else if (sceneMutation(name, envelope)) {
+        uncaptured = true
+        if (firstPixelMs === null) {
+          firstPixelMs = Date.now() - turnStart
+          this.stats.firstPixels.push(firstPixelMs)
+          this.emit({ type: 'latency.first_pixel', ts: Date.now(), data: { ms: firstPixelMs, tool: name, callId: call.id } })
+        }
+      }
+      if (envelope.ok && name === 'update_plan' && data.items) {
+        this.plan = data.items
+        this.emit({ type: 'plan.updated', ts: Date.now(), data: { items: this.plan } })
+      }
+      this.status('thinking', config.model)
+      return { content, isError: !envelope.ok }
+    }
+
+    const server = await new ToolServer({ tools, callTool }).listen()
+    this.abort = new AbortController()
+    if (this.stopRequested) this.abort.abort()
+    let reason = 'done'
+    try {
+      let message = opening
+      let files = this.turnImages.map((image) => image.path).filter(Boolean)
+      for (;;) {
+        this.status('thinking', config.model)
+        let stepStart = Date.now()
+        const result = await runOpencode({
+          exe,
+          cwd: path.join(stateDir(), 'opencode'),
+          model: config.model,
+          session: this.opencodeSession,
+          message,
+          files,
+          server,
+          prompt: system,
+          signal: this.abort.signal,
+          onText: (text) => {
+            say(text)
+            this.history.push({ role: 'assistant', content: text })
+          },
+          onStep: (tokens) => {
+            steps += 1
+            this.emit({
+              type: 'llm.metrics',
+              ts: Date.now(),
+              data: {
+                turn: this.turn,
+                iteration: steps,
+                firstDeltaMs: null,
+                totalMs: Date.now() - stepStart,
+                metrics: { promptTokens: tokens.input, completionTokens: tokens.output },
+                provider: config.provider,
+                model: config.model,
+              },
+            })
+            stepStart = Date.now()
+          },
+        })
+        this.opencodeSession = result.sessionId
+        reason = result.reason
+        if (reason === 'error') report('llm', result.failure.message, result.failure.hint)
+        if (reason !== 'done' || this.stopRequested || continues >= 2) break
+        // O modelo se deu por satisfeito; as medidas dizem se falta alguma coisa.
+        const now = toolCount ? await this.getDigest() : null
+        const bare = now ? missingMaterialObjects(this.turnRequest, now) : []
+        const missing = []
+        if (bare.length) missing.push(`aplicar material em ${bare.join(', ')} com ${PREFIX}assign_material`)
+        if (requestWantsRender(this.turnRequest) && !renders) missing.push(`renderizar com ${PREFIX}render_camera`)
+        else if (uncaptured) missing.push(`conferir o resultado com ${PREFIX}capture_viewport, view "iso"`)
+        if (!missing.length) break
+        continues += 1
+        this.emit({ type: 'agent.nudge', ts: Date.now(), data: { kind: 'gap', gaps: missing, continues } })
+        message = `Ainda falta concluir o pedido: ${missing.join('; ')}. Faça agora e corrija o que a imagem mostrar errado.`
+        files = []
+      }
+    } finally {
+      server.close()
+    }
+    end(this.stopRequested ? 'stopped' : reason)
+  }
+
   async runTurn() {
+    if (this.getConfig().provider === 'opencode') return this.runOpencodeTurn()
     const turnStart = Date.now()
     let toolCount = 0
     let firstPixelMs = null
@@ -2290,7 +2648,7 @@ class Agent {
       }
       const digest = await this.getDigest()
       lastDigest = digest
-      liveFrame = Number(digest.data && digest.data.frame)
+      liveFrame = Number(digest && digest.data && digest.data.frame)
       if (!digest) {
         this.emit({
           type: 'error',
@@ -2324,13 +2682,19 @@ class Agent {
         })
       }
       this.pendingImage = null
-      const tools = this.getTools()
+      if (iteration === 1) {
+        this.wakePacks(packsForText(this.turnRequest))
+        if (this.turnImages.length) this.wakePacks(['photo'])
+      }
+      this.wakePacks(packsForScene(digest.data))
+      const tools = this.activeTools()
       const toolNamesList = tools.map((tool) => tool.function.name)
       const toolsKey = toolNamesList.join(',')
       const toolNames = new Set(toolNamesList)
       const system = buildSystemPrompt({
         config,
         tools: toolNamesList,
+        dormant: this.dormantPacks(),
         visionOn: Boolean(config.vision) && loopVision !== false,
       })
       const stateMessage = {
@@ -2414,7 +2778,7 @@ class Agent {
         idleTimer = setTimeout(() => {
           timedOut = true
           this.abort.abort()
-        }, 75000)
+        }, IDLE_TIMEOUT_MS)
       }
       armActivity()
       const hardTimer = setTimeout(() => {
@@ -2480,7 +2844,7 @@ class Agent {
             data: {
               scope: 'llm',
               message: 'O modelo excedeu o tempo limite duas vezes seguidas.',
-              hint: 'Tente dividir o pedido em partes menores ou reduza o contexto.',
+              hint: 'Veja se outro programa está usando a placa de vídeo, divida o pedido ou troque de provedor em Ajustes.',
             },
           })
           endReason = 'error'
@@ -2915,6 +3279,16 @@ class Agent {
         this.status('acting', call.name)
         let envelope
         const callStart = Date.now()
+        // Tool que existe mas estava num pacote dormindo: chamar pelo nome acorda o pacote
+        // e a chamada segue. Responder "desconhecida" ensinaria ao modelo uma mentira.
+        if (
+          !toolNames.has(call.name) &&
+          PACK_OF.has(call.name) &&
+          this.getTools().some((tool) => tool.function.name === call.name)
+        ) {
+          this.wakePacks(PACK_OF.get(call.name).slice(0, 1))
+          for (const tool of this.activeTools()) toolNames.add(tool.function.name)
+        }
         const callKey = call.name + '|' + JSON.stringify(call.arguments || {})
         const earlyAfterEnd = prematureAfterCapture(call, this.turnRequest, digest, {
           bakeMoves,
@@ -2996,61 +3370,8 @@ class Agent {
             ms: 0,
             error: policyError,
           }
-        } else if (LIP_TOOLS.has(call.name)) {
-          const lipStart = Date.now()
-          const result = await runLipSyncTool(call.arguments, {
-            callBlender: (name, args) => this.bridge.call(name, args, TIMEOUTS[name] || 30000),
-          })
-          envelope = {
-            ok: Boolean(result.ok),
-            sceneRev: result.sceneRev || liveRev,
-            ms: Date.now() - lipStart,
-            summary: result.summary || '',
-            changed: result.changed || { added: [], modified: [], removed: [] },
-            data: result.data || null,
-            error: result.error || null,
-          }
-        } else if (APP_TOOLS.has(call.name)) {
-          const appStart = Date.now()
-          const kind = appToolKind(call.name)
-          const result =
-            kind === 'texture'
-              ? await runTextureTool(call.name, call.arguments)
-              : kind === 'model'
-                ? await runModelTool(call.name, call.arguments)
-                : kind === 'voice'
-                  ? await runVoiceTool(call.name, call.arguments)
-                  : kind === 'mesh'
-                    ? await this.runMeshCall(call)
-                    : await runWebTool(call.name, call.arguments)
-          envelope = {
-            ok: Boolean(result.ok),
-            sceneRev: result.sceneRev || liveRev,
-            ms: Date.now() - appStart,
-            summary: result.summary || '',
-            changed: result.changed || { added: [], modified: [], removed: [] },
-            data: result.data || null,
-            error: result.error || null,
-          }
         } else {
-          try {
-            envelope = await this.bridge.call(
-              call.name,
-              call.arguments,
-              TIMEOUTS[call.name] || 30000
-            )
-          } catch (error) {
-            envelope = {
-              ok: false,
-              sceneRev: digest.sceneRev,
-              ms: Date.now() - callStart,
-              error: {
-                code: 'BRIDGE',
-                message: String((error && error.message) || error),
-                hint: 'Verifique a conexão com o Blender.',
-              },
-            }
-          }
+          envelope = await this.dispatchTool(call, liveRev)
         }
         if (envelope.sceneRev) liveRev = envelope.sceneRev
         if (envelope.ok) {
@@ -3188,19 +3509,7 @@ class Agent {
           envelope.data &&
           envelope.data.path
         ) {
-          const base64 = loadImageBase64(envelope.data.path)
-          this.emit({
-            type: 'artifact',
-            ts: Date.now(),
-            data: {
-              callId: call.id,
-              path: envelope.data.path,
-              width: envelope.data.width,
-              height: envelope.data.height,
-              label: envelope.data.label || '',
-              dataUrl: base64 ? 'data:image/png;base64,' + base64 : '',
-            },
-          })
+          const base64 = this.emitArtifact(call, envelope)
           if (base64) {
             this.pendingImage = {
               base64,

@@ -1720,4 +1720,12 @@ const TOOLS = [
   },
 ]
 
+// Modelagem: o addon e o app leem o MESMO arquivo, então schema e handler não divergem.
+const MODELING_SCHEMAS = require('../../blender/meshloom_addon/modeling_schemas.json')
+TOOLS.splice(
+  2,
+  0,
+  ...MODELING_SCHEMAS.map((item) => ({ type: 'function', function: item }))
+)
+
 module.exports = { TOOLS, NAME_PATTERN, MAT_NAME_PATTERN }

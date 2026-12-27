@@ -5,6 +5,7 @@ import secrets
 import select
 import socketserver
 import struct
+import sys
 import threading
 import time
 import traceback
@@ -37,6 +38,8 @@ MAX_LINE = 4 * 1024 * 1024
 STATE_DIR = os.environ.get("MESHLOOM_STATE_DIR") or os.path.join(
     os.path.expanduser("~"), ".meshloom"
 )
+SESSION_PATH = os.path.join(STATE_DIR, "session.blend")
+AUTOSAVE_AFTER = 5.0
 LOG_PATH = os.path.join(STATE_DIR, "addon.log")
 DISCOVERY_PATH = os.path.join(STATE_DIR, "discovery.json")
 
@@ -192,6 +195,11 @@ class MeshloomServer:
         self.visual_server = None
         self.stop_event = threading.Event()
         self.discovery_written = False
+        self.saved_rev = scene.rev()
+        self.changed_at = 0.0
+        self.touched = False
+        self.unsaved = False
+        self.seen_rev = self.saved_rev
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -222,21 +230,98 @@ class MeshloomServer:
         t1.start()
         t2.start()
         t3.start()
-        bpy.app.timers.register(self._drain, first_interval=0.01, persistent=True)
-        bpy.app.timers.register(self._mirror_tick, first_interval=MIRROR_INTERVAL, persistent=True)
-        bpy.app.timers.register(self._stats_tick, first_interval=2.0, persistent=True)
-        bpy.app.timers.register(self._playback_tick, first_interval=0.5, persistent=True)
+        if not bpy.app.background:
+            bpy.app.handlers.depsgraph_update_post.append(self._on_depsgraph)
+            for fn, first in self._ticks():
+                bpy.app.timers.register(fn, first_interval=first, persistent=True)
         self._write_discovery()
         log(
             f"servidor ativo control={self._port(self.control_server)} "
             f"visual={self._port(self.visual_server)} blender={bpy.app.version_string}"
         )
 
+    def _ticks(self):
+        ticks = [
+            (self._drain, 0.01),
+            (self._mirror_tick, MIRROR_INTERVAL),
+            (self._stats_tick, 2.0),
+            (self._playback_tick, 0.5),
+        ]
+        if os.environ.get("MESHLOOM_SESSION") == "1":
+            ticks.append((self._autosave_tick, 1.0))
+        return ticks
+
+    def _autosave_tick(self):
+        if self.stop_event.is_set():
+            return None
+        now = time.time()
+        if scene.rev() != self.seen_rev:
+            self.seen_rev, self.changed_at = scene.rev(), now
+        if self.touched:
+            self.touched, self.unsaved, self.changed_at = False, True, now
+        unsaved = self.unsaved or self.saved_rev != self.seen_rev
+        if unsaved and now - self.changed_at >= AUTOSAVE_AFTER:
+            self.save_session()
+        return 1.0
+
+    def _on_depsgraph(self, *_):
+        # Edição feita à mão na janela não passa pelas tools nem mexe na rev.
+        if not scene.is_playing():
+            self.touched = True
+
+    def save_session(self):
+        """Cena em disco para o app reabrir de onde parou, com ou sem janela."""
+        temporary = SESSION_PATH + ".tmp.blend"
+        try:
+            bpy.ops.wm.save_as_mainfile(filepath=temporary, copy=True, check_existing=False)
+            os.replace(temporary, SESSION_PATH)
+            self.saved_rev = self.seen_rev = scene.rev()
+            self.unsaved = self.touched = False
+        except Exception:
+            log("sessão não salva:\n" + traceback.format_exc())
+
+    def _watch_lifeline(self):
+        # O app segura a ponta de escrita do stdin. Se ele fechar ou cair, chega EOF e o
+        # motor sai sozinho: Blender invisível órfão gastaria memória sem ninguém ver.
+        try:
+            while sys.stdin.buffer.read(1024):
+                pass
+        except Exception:
+            pass
+        log("o app fechou; encerrando o motor sem janela")
+        self.stop_event.set()
+
+    def run_headless(self):
+        """O laço que a janela daria de graça: sem ela, bpy.app.timers não dispara."""
+        if os.environ.get("MESHLOOM_LIFELINE") == "1":
+            threading.Thread(target=self._watch_lifeline, daemon=True).start()
+        due = [[fn, time.perf_counter() + first] for fn, first in self._ticks()]
+        try:
+            while not self.stop_event.is_set():
+                now = time.perf_counter()
+                for item in due:
+                    if item[0] is not None and now >= item[1]:
+                        interval = item[0]()
+                        if interval is None:
+                            item[0] = None
+                        else:
+                            item[1] = time.perf_counter() + interval
+                scene.step_headless_playback()
+                time.sleep(0.002)
+        except KeyboardInterrupt:
+            pass
+        if os.environ.get("MESHLOOM_SESSION") == "1" and scene.rev() != self.saved_rev:
+            self.save_session()
+        self.stop()
+
     def stop(self):
         self.stop_event.set()
         log("encerrando servidor")
         self.events.put(None)
-        for fn in (self._drain, self._mirror_tick, self._stats_tick, self._playback_tick):
+        updates = bpy.app.handlers.depsgraph_update_post
+        if self._on_depsgraph in updates:
+            updates.remove(self._on_depsgraph)
+        for fn, _ in self._ticks():
             try:
                 if bpy.app.timers.is_registered(fn):
                     bpy.app.timers.unregister(fn)
@@ -280,6 +365,7 @@ class MeshloomServer:
             "pid": os.getpid(),
             "started_at": self.started_at,
             "blender": bpy.app.version_string,
+            "headless": bool(bpy.app.background),
             "protocol": PROTOCOL,
             "control_port": self._port(self.control_server),
             "visual_port": self._port(self.visual_server),

@@ -356,7 +356,7 @@ async function runTranscriptTurn(options = {}) {
     getConfig: () => config,
     session: { id: 'ses_context' },
   })
-  await agent.send('Modele a partir da imagem de referência.')
+  await agent.send(options.request || 'Modele a partir da imagem de referência.')
   const terminou = await waitFor(() => !agent.running)
   server.close()
   assert.ok(terminou, 'o turno precisa terminar sozinho')
@@ -412,7 +412,8 @@ test('com num_ctx pequeno o prompt já sai compactado, com resumo no lugar da ca
 })
 
 test('o prefixo enviado não muda de byte entre rodadas: só a cauda cresce', async () => {
-  const { requests } = await runTranscriptTurn()
+  // O pacote de personagem já entra pelo pedido; quem acorda no meio está em toolpacks.test.cjs.
+  const { requests } = await runTranscriptTurn({ request: 'Modele o personagem da imagem de referência.' })
   assert.ok(requests.length >= 4, `precisa de rodadas suficientes, vieram ${requests.length}`)
   const semEstado = (request) =>
     request.messages.filter((message) => !String(message.content || '').startsWith('ESTADO ATUAL DO BLENDER'))
@@ -431,6 +432,19 @@ test('o prefixo enviado não muda de byte entre rodadas: só a cauda cresce', as
       )
     }
   }
+})
+
+test('chamar tool de pacote dormindo acorda o pacote uma vez e executa a chamada', async () => {
+  const { requests, events } = await runTranscriptTurn({ request: 'Capriche nisso.' })
+  const systems = new Set(requests.map((request) => request.messages[0].content))
+  assert.equal(systems.size, 2, `um re-prefill só: antes e depois de acordar, vieram ${systems.size}`)
+  assert.match(requests[0].messages[0].content, /CAPACIDADES SOB DEMANDA/)
+  assert.ok(!requests[0].tools.some((tool) => tool.function.name === 'add_face'))
+  assert.ok(requests.at(-1).tools.some((tool) => tool.function.name === 'add_face'))
+  const unknown = events.filter(
+    (event) => event.type === 'tool.result' && /Tool desconhecida/.test(JSON.stringify(event.data))
+  )
+  assert.equal(unknown.length, 0, 'tool que existe não pode voltar como desconhecida')
 })
 
 test('recompactar soma o resumo anterior em vez de esquecer os passos já feitos', () => {
