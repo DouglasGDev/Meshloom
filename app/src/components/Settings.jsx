@@ -23,7 +23,7 @@ const PROVIDER_DEFAULTS = {
     model: 'qwen3-vl:4b-instruct',
     visionModel: 'qwen3-vl:8b-instruct',
   },
-  opencode: { model: 'opencode/deepseek-v4.1-flash-free', visionModel: '' },
+  opencode: { model: '', visionModel: '' },
   openai: { baseUrl: 'https://api.openai.com/v1', model: '', visionModel: '' },
 }
 
@@ -255,7 +255,8 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
             <div className="field-note">
               O OpenCode conduz o modelo e o Meshloom entrega as ferramentas. O pedido, a cena e as
               capturas vão para os servidores do modelo escolhido; alguns gratuitos usam esses dados
-              para treino e têm limite de uso. Vale a conta que você usa no OpenCode.
+              para treino. Os marcados como grátis não pedem login, mas em 26/12/2026 o OpenCode os
+              recusava quando o pedido vinha daqui: use-os pelo botão OpenCode, no topo. Os pagos usam a sua conta do OpenCode.
             </div>
           ) : (
             <label className="field">

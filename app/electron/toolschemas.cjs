@@ -817,6 +817,7 @@ const TOOLS = [
         required: ['action'],
         properties: {
           action: { enum: ['play', 'pause'] },
+          loop: { type: 'boolean', description: 'true repete sem parar: use quando o usuário pedir para deixar tocando ou em loop. Sem ele, toca uma vez e para no fim.' },
           from_frame: { type: 'integer', minimum: 1, maximum: 100000 },
         },
       },
@@ -1720,6 +1721,8 @@ const TOOLS = [
   },
 ]
 
+const { loadSkills } = require('./skills.cjs')
+
 // Modelagem: o addon e o app leem o MESMO arquivo, então schema e handler não divergem.
 const MODELING_SCHEMAS = require('../../blender/meshloom_addon/modeling_schemas.json')
 TOOLS.splice(
@@ -1727,5 +1730,21 @@ TOOLS.splice(
   0,
   ...MODELING_SCHEMAS.map((item) => ({ type: 'function', function: item }))
 )
+
+// Os nomes saem das pastas em app/skills: habilidade nova aparece aqui sozinha.
+TOOLS.push({
+  type: 'function',
+  function: {
+    name: 'use_skill',
+    description:
+      'Abre uma habilidade do Meshloom: medidas, método e receita já testada para um tipo de peça ou de animação. Leia antes de modelar, iluminar ou animar. Não altera a cena.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['name'],
+      properties: { name: { enum: loadSkills().map((skill) => skill.name) } },
+    },
+  },
+})
 
 module.exports = { TOOLS, NAME_PATTERN, MAT_NAME_PATTERN }

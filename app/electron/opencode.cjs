@@ -1,12 +1,13 @@
 // OpenCode como condutor: o cliente oficial roda o modelo (é a condição dos modelos grátis
-// dele) e chama as tools do Meshloom por MCP, num servidor local que só vive durante o turno.
+// dele) e chama as tools do Meshloom por MCP, num servidor local com token.
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
 const path = require('node:path')
 const { spawn, execFile } = require('node:child_process')
 
-const DEFAULT_MODEL = 'opencode/deepseek-v4.1-flash-free'
+// Grátis, sem login, enxerga imagem e, pela documentação deles, não guarda os dados.
+const DIRECT_MODEL = 'opencode/deepseek-v4.1-flash-free'
 const PREFIX = 'meshloom_'
 const IDLE_MS = 180000
 const MAX_BODY = 8 * 1024 * 1024
@@ -27,11 +28,22 @@ function findOpencode(env = process.env) {
   return candidates.find((file) => fs.existsSync(file)) || ''
 }
 
+// Modelo grátis do OpenCode dispensa conta. Com uma chave vencida salva no perfil do usuário
+// ele manda a chave mesmo assim e leva 401; num perfil próprio, sem login, não há o que mandar.
+function isFreeModel(model) {
+  return /^opencode\/(.+-free|big-pickle)$/.test(String(model || ''))
+}
+
+function accountEnv(model, cwd) {
+  return isFreeModel(model) ? { XDG_DATA_HOME: path.join(cwd, 'sem-conta'), OPENCODE_API_KEY: undefined } : {}
+}
+
 function childEnv(extra = {}) {
   const env = { ...process.env, OPENCODE_DISABLE_CLAUDE_CODE: '1', ...extra }
   // A chave de outro provedor não é assunto do OpenCode.
   delete env.MESHLOOM_API_KEY
   delete env.ELECTRON_RUN_AS_NODE
+  for (const key of Object.keys(env)) if (env[key] === undefined) delete env[key]
   return env
 }
 
@@ -195,19 +207,23 @@ class ToolServer {
   }
 }
 
+function mcpEntry({ url, token }) {
+  return {
+    type: 'remote',
+    url,
+    headers: { Authorization: 'Bearer ' + token },
+    oauth: false,
+    enabled: true,
+    timeout: 1800000,
+  }
+}
+
 function runConfig({ url, token, prompt }) {
   // O modelo só alcança as tools do Meshloom: shell, arquivos e web do OpenCode negados.
   const permission = { '*': 'deny', [PREFIX + '*']: 'allow' }
   return {
     mcp: {
-      meshloom: {
-        type: 'remote',
-        url,
-        headers: { Authorization: 'Bearer ' + token },
-        oauth: false,
-        enabled: true,
-        timeout: 1800000,
-      },
+      meshloom: mcpEntry({ url, token }),
     },
     agent: { meshloom: { mode: 'primary', description: 'Modelador do Meshloom', prompt, permission } },
     share: 'disabled',
@@ -216,20 +232,37 @@ function runConfig({ url, token, prompt }) {
   }
 }
 
+// O OpenCode do usuário, como ele é, com o Meshloom somado às ferramentas. Vai por variável
+// de ambiente: a configuração salva dele não muda. Shell e edição de arquivo pedem licença.
+function directConfig({ url, token }) {
+  return { mcp: { meshloom: mcpEntry({ url, token }) }, permission: { bash: 'ask', edit: 'ask' } }
+}
+
+function directSpec({ base, model, server, instructions }) {
+  const cwd = path.join(base, 'conversa')
+  fs.mkdirSync(cwd, { recursive: true })
+  fs.writeFileSync(path.join(cwd, 'AGENTS.md'), instructions, 'utf8')
+  return {
+    cwd,
+    args: ['-m', model],
+    env: childEnv({ ...accountEnv(model, base), OPENCODE_CONFIG_CONTENT: JSON.stringify(directConfig(server)) }),
+  }
+}
+
 function explainFailure(text) {
   const raw = String(text || '')
   if (/free usage limit|FreeUsageLimit/i.test(raw)) {
     return {
       code: 'FREE_LIMIT',
-      message: 'O limite de uso grátis do OpenCode acabou por agora.',
-      hint: 'Espere o limite renovar, assine/entre com sua conta no OpenCode ou volte para o modelo local (ollama) em Ajustes.',
+      message: 'O OpenCode recusou o modelo grátis para este pedido.',
+      hint: 'Ele responde "limite grátis atingido", mas costuma atender o próprio OpenCode na mesma hora: os grátis são reservados ao uso direto dele. Use-o pelo botão OpenCode, no topo, ou escolha outro modelo em Ajustes.',
     }
   }
   if (/api key has expired|api_key_expired|authentication_error|invalid api key|\b401\b/i.test(raw)) {
     return {
       code: 'AUTH',
       message: 'A chave do OpenCode salva nesta máquina expirou ou não vale mais.',
-      hint: 'Crie outra no console do OpenCode e rode "opencode auth login" num terminal; ou volte para o modelo local em Ajustes.',
+      hint: 'Crie outra no console do OpenCode e rode "opencode auth login" num terminal; ou escolha um modelo grátis em Ajustes, que não usa conta.',
     }
   }
   if (/model not found|ProviderModelNotFound/i.test(raw)) {
@@ -253,7 +286,10 @@ function runOpencode({ exe, cwd, model, session, message, files = [], server, pr
     for (const file of files) args.push('-f', file)
     const child = spawn(exe, args, {
       cwd,
-      env: childEnv({ OPENCODE_CONFIG_CONTENT: JSON.stringify(runConfig({ url: server.url, token: server.token, prompt })) }),
+      env: childEnv({
+        ...accountEnv(model, cwd),
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(runConfig({ url: server.url, token: server.token, prompt })),
+      }),
       stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
     })
@@ -318,7 +354,7 @@ function runOpencode({ exe, cwd, model, session, message, files = [], server, pr
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk) => {
       errors = (errors + chunk).slice(-8000)
-      // O OpenCode re-tenta em silêncio quando o limite grátis acaba; esperar não resolve.
+      // O OpenCode re-tenta em silêncio quando o modelo grátis é recusado; esperar não resolve.
       if (/free usage limit reached/i.test(errors)) fail(errors)
     })
     child.on('exit', (code) => {
@@ -329,7 +365,11 @@ function runOpencode({ exe, cwd, model, session, message, files = [], server, pr
 }
 
 module.exports = {
-  DEFAULT_MODEL,
+  DIRECT_MODEL,
+  directConfig,
+  directSpec,
+  accountEnv,
+  isFreeModel,
   PREFIX,
   ToolServer,
   explainFailure,

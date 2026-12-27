@@ -126,8 +126,8 @@ async function checkOllama(config) {
   ]
 }
 
-async function checkOpencode() {
-  const item = { id: 'opencode', label: 'OpenCode', required: true, installable: true }
+async function checkOpencode(required = true) {
+  const item = { id: 'opencode', label: 'OpenCode', required, installable: true }
   const exe = findOpencode()
   if (!exe) return { ...item, state: 'missing', detail: 'não encontrado' }
   const result = await run(exe, ['--version'])
@@ -149,9 +149,9 @@ function checkRhubarb() {
 }
 
 async function checkMachine(config) {
-  const provider =
-    config.provider === 'opencode' ? checkOpencode() : config.provider === 'ollama' ? checkOllama(config) : []
-  const items = (await Promise.all([checkBlender(config), provider, checkRhubarb()])).flat()
+  const checks = [checkBlender(config), config.provider === 'ollama' ? checkOllama(config) : []]
+  checks.push(checkOpencode(config.provider === 'opencode'), checkRhubarb())
+  const items = (await Promise.all(checks)).flat()
   return { items, ready: items.every((item) => !item.required || item.state === 'ok') }
 }
 

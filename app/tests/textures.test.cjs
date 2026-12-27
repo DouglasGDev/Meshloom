@@ -289,6 +289,7 @@ test('sem create_material o agente não anuncia texturas, mas mantém web e mode
     'download_model',
     'find_model',
     'scene_digest',
+    'use_skill',
     'web_fetch',
     'web_search',
   ])

@@ -90,6 +90,7 @@ def start_fresh_session():
     ensure_collection()
     setup_viewport()
     _state["rev"] = 1
+    _state["follow"] = True
 
 
 def frame_session():
@@ -118,6 +119,39 @@ def frame_session():
         view.view_rotation = rotation
         view.view_distance = depth
         view.view_location = eye + forward * depth
+
+
+def _subject_bounds():
+    """Caixa do assunto: piso, parede e fundo infinito não contam, senão a peça some."""
+    boxes = [box for box in map(world_bounds, meshloom_objects()) if box]
+    boxes.sort(key=lambda box: max(box[1][i] - box[0][i] for i in range(3)))
+    low = high = None
+    for count, box in enumerate(boxes):
+        size = max(box[1][i] - box[0][i] for i in range(3))
+        if count >= 2 and size > 6 * max(high - low):
+            break
+        low = Vector(box[0]) if low is None else Vector(map(min, low, box[0]))
+        high = Vector(box[1]) if high is None else Vector(map(max, high, box[1]))
+    return low, high
+
+
+def follow_work():
+    """Sem janela, a vista acompanha a peça que cresce, até o usuário girar o espelho."""
+    if not bpy.app.background or not _state.get("follow", True):
+        return
+    _, _, space, _ = find_view3d()
+    bpy.context.view_layer.update()
+    low, high = _subject_bounds()
+    if space is None or low is None:
+        return
+    view = space.region_3d
+    center, wanted = (low + high) / 2, max(0.35, (high - low).length * 1.9)
+    now = view.view_distance
+    # Folga dos dois lados: reenquadrar a cada parafuso deixaria o espelho tremendo.
+    if 0.55 * now < wanted < 1.1 * now and (center - view.view_location).length < 0.12 * now:
+        return
+    view.view_location = center
+    view.view_distance = wanted
 
 
 def meshloom_objects():

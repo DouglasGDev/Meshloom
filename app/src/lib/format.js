@@ -217,6 +217,8 @@ export function describeCall(tool, args = {}) {
       return `${Array.isArray(args.items) ? args.items.length : 0} itens`
     case 'scene_digest':
       return args.include ? args.include.join(', ') : 'objetos, materiais, seleção'
+    case 'use_skill':
+      return args.name || ''
     case 'python_exec':
       return args.description || 'script restrito'
     default:

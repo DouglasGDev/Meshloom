@@ -65,10 +65,12 @@ app/
     engine.cjs        sobe o Blender sem janela (ou com) e o encerra salvando a sessão
     opencode.cjs      OpenCode como condutor: servidor MCP local, execução e leitura dos eventos
     setup.cjs         confere a máquina e instala o que falta (winget, npm, Ollama, GitHub)
+    skills.cjs        lê app/skills, escolhe a habilidade do pedido, tool use_skill
     toolpacks.cjs     pacotes de tools que só entram no prompt quando o pedido precisa
     meshgen.cjs       motor foto→malha: ComfyUI local, workflow Hunyuan3D, peso, progresso
     bin/rhubarb/      Rhubarb Lip Sync 1.14.0 (MIT) + res/sphinx
   src/                renderer React 19 (App, Thread, Mirror, Inspector, Settings…)
+  skills/             habilidades de modelar e animar (SKILL.md), com receita testada
   scripts/start.js    build do Vite + spawn do Electron (npm start / npm run dev)
   tests/              testes Node (agent, texturas, modelos, web, voz, referências, rig, lip, motor 3D)
   vite.config.cjs     renderer em 5180 no modo dev
@@ -155,7 +157,7 @@ Estado em `~/.meshloom/` (ou `MESHLOOM_STATE_DIR`):
 ```
 config.json          configuração (sempre no home)
 session.blend        última cena, reaberta no início
-opencode/            pasta vazia onde o OpenCode roda
+opencode/            onde o OpenCode roda; `sem-conta/` guarda as sessões dos modelos grátis
 discovery.json       porta, token, pid, cena e rev publicados pelo addon
 addon.log            log do addon; rotaciona em addon.log.old ao passar de 2 MB
 bootstrap_error.log  falha ao carregar o addon (sempre no home)
@@ -207,9 +209,13 @@ Os modelos gratuitos do OpenCode só valem dentro do cliente deles ([regra](http
 3. Cada chamada passa por `dispatchTool`, o mesmo caminho do laço local, e a captura volta como imagem no resultado.
 4. No fim, até duas cobranças se faltar material, captura ou render.
 
-O OpenCode re-tenta em silêncio quando o limite gratuito acaba; o app lê isso no log dele e encerra com aviso. Vale a conta do OpenCode do próprio usuário.
+**Modelos gratuitos são recusados aqui.** Medido em 2026-12-26 com `deepseek-v4.1-flash-free`, sem conta: `opencode run` puro respondeu, e o turno do Meshloom, um minuto antes e outro depois, levou `Free usage limit reached. Free models work in OpenCode`. A regra deles reserva os gratuitos ao OpenCode; não disfarce o pedido para passar. O OpenCode re-tenta a recusa em silêncio, então o app a lê no log e encerra com aviso. Modelo gratuito roda sem conta, num perfil próprio em `~/.meshloom/opencode/sem-conta`, porque uma chave vencida no perfil do usuário derruba até o gratuito com 401; modelo pago usa a conta do usuário.
 
-Para testar sem gastar limite, aponte `OPENCODE_CONFIG` para um arquivo com um provedor local (`@ai-sdk/openai-compatible` em `http://127.0.0.1:11434/v1`) e um modelo Ollama com `num_ctx` de 32768; o padrão de 4096 corta o prompt.
+Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um provedor local (`@ai-sdk/openai-compatible` em `http://127.0.0.1:11434/v1`) e um modelo Ollama com `num_ctx` de 32768; o padrão de 4096 corta o prompt.
+
+**Conversa direta (botão OpenCode).** É o caminho dos modelos gratuitos: o usuário conversa no OpenCode de verdade e o Meshloom é só uma ferramenta dele. `opencode:open` em [`main.cjs`](../app/electron/main.cjs) chama `Agent.serveOpencode()`, que serve todas as tools por MCP enquanto a conversa existir, e abre o cliente num terminal embutido (`node-pty` + xterm, [`OpencodeTerminal.jsx`](../app/src/components/OpencodeTerminal.jsx)). `directSpec` passa o servidor por `OPENCODE_CONFIG_CONTENT` e grava as instruções num `AGENTS.md` em `~/.meshloom/opencode/conversa`; shell e edição de arquivo pedem licença. Medido em 2026-12-26 sem conta: `deepseek-v4.1-flash-free` fez vaso, caneca e um abajur com câmera em órbita.
+
+`node-pty` é dependência opcional: traz binário pronto para Windows e macOS; no Linux precisa compilar, e sem ele só o terminal embutido fica fora.
 
 ### 6.2 Conferência da máquina
 
@@ -222,6 +228,20 @@ Para testar sem gastar limite, aponte `OPENCODE_CONFIG` para um arquivo com um p
 | Modelos | `POST /api/pull` do Ollama |
 | OpenCode | npm; se o npm bloqueou o `postinstall`, roda só ele |
 | Rhubarb | zip 1.14.0 do GitHub do projeto |
+
+### 6.3 Habilidades
+
+[`app/skills/<nome>/SKILL.md`](../app/skills) no formato aberto de Agent Skills: `name`, `description` e, em `metadata.gatilhos`, as palavras do pedido que a chamam. O corpo é método, medidas e uma receita: bloco `tools` (uma chamada por linha) ou `python` (vai inteiro para `python_exec`).
+
+- [`skills.cjs`](../app/electron/skills.cjs) escolhe até duas pelo texto do pedido e o agente as abre antes da primeira palavra do modelo, como se ele tivesse chamado `use_skill`. O índice fica no system prompt e o modelo abre as outras quando quer.
+- Abrir uma habilidade acorda os pacotes de tools que a receita usa (`toolpacks.cjs`).
+- No terminal do OpenCode não há turno nosso: vale o índice nas instruções e a tool `meshloom_use_skill`.
+
+Para criar uma, basta a pasta com o `SKILL.md`. Dois testes seguram a qualidade: `app/tests/skills.test.cjs` confere cada chamada contra o schema, e `blender/tests/test_skills.py` executa todas as receitas no Blender e mede o resultado (pé que não patina, dobradiça que não sai do lugar, loop que emenda). Para olhar:
+
+```bash
+blender --background --factory-startup --python blender/tests/test_skills.py -- robo animar-caminhada --render pasta
+```
 
 ## 7. Topologia e protocolo
 

@@ -1,8 +1,63 @@
 # Meshloom
 
-**Workspace de agentes de IA para modelagem e animação 3D no Blender — ao vivo.**
+**Peça em português e veja uma IA modelar e animar no Blender, ao vivo, na sua máquina.**
 
-O usuário descreve o objeto (texto, foto, link) e vê um agente sênior modelar, aplicar materiais e animar no Blender aberto na própria máquina, narrando cada decisão. Não é um gerador que devolve um `.glb` no fim: é um modelador trabalhando na frente do usuário, com o processo inteiro observável, interrompível e reversível.
+![O Meshloom montando e animando um robô: a conversa à esquerda, o Blender ao vivo à direita](docs/media/app.gif)
+
+<sub>Gravação do app, acelerada. Pedido: "Modele um robozinho de brinquedo e anime ele acenando". Quem modela é um modelo grátis do OpenCode, sem login.</sub>
+
+Não é um gerador que devolve um arquivo no fim. O agente cria peça por peça no Blender de verdade, narra o que faz, olha o resultado e corrige. O que sai é malha editável, com nome, material, esqueleto e animação, pronta para exportar em `.glb`, `.stl`, `.fbx`, `.obj` ou `.blend`.
+
+## Comece em um minuto
+
+Você precisa do Windows (testado no 11), do [Node.js 22.12 ou mais novo](https://nodejs.org) e do Git.
+
+```bash
+git clone https://github.com/DouglasGDev/Meshloom.git
+cd Meshloom/app
+npm start
+```
+
+É só isso. O `npm start` instala as dependências e abre o app. Ele confere o que falta na máquina (Blender, motor de IA), e o botão **Instalar o que falta** baixa tudo das fontes oficiais. O Blender trabalha escondido: você não precisa abrir nem saber usar.
+
+Depois, escolha quem vai modelar:
+
+| Opção | Como | Bom para |
+|---|---|---|
+| **OpenCode, grátis** | botão **OpenCode** no topo: o terminal abre dentro do app, sem login | começar já, mesmo sem placa de vídeo forte |
+| **Modelo local** | escreva no chat; usa o Ollama | nada sai da sua máquina |
+| **Sua chave** | Ajustes → `openai` | qualquer API compatível com a da OpenAI |
+
+No OpenCode, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O OpenCode pode mudar os modelos grátis e o limite de uso quando quiser.
+
+## O que ele faz
+
+| Feito pela IA, de um pedido só | Receita: robô articulado |
+|:---:|:---:|
+| ![Abajur sobre mesinha, câmera em órbita](docs/media/abajur.gif) | ![Robô de brinquedo acenando](docs/media/robo.gif) |
+| "Crie um abajur de mesa bonito em cima de uma mesinha e faça a câmera orbitar devagar em volta" | esqueleto em que cada peça segue um osso |
+
+| Receita: dobradiça | Receita: quique com peso |
+|:---:|:---:|
+| ![Baú abrindo a tampa](docs/media/bau.gif) | ![Bola quicando e deformando no impacto](docs/media/bola.gif) |
+
+![Caneca, cadeira, caixa de som e carro](docs/media/habilidades.jpg)
+
+As receitas são as **habilidades** do Meshloom, em [`app/skills`](app/skills): medidas reais, método e um exemplo testado no Blender. A que combina com o pedido entra sozinha na conversa, e o modelo abre as outras quando precisa.
+
+- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, ambiente, personagem, robô, material e luz.
+- **Animar:** objeto com peso, dobradiça e mecanismo, loop, caminhada, gesto, câmera.
+
+Para ensinar algo novo, crie uma pasta com um `SKILL.md`; o formato está em [Desenvolvimento](docs/08-development.md).
+
+<details>
+<summary><b>Até onde as ferramentas vão</b>: uma cena completa</summary>
+
+![Canto de leitura com poltrona, mesa, luminária, chaleira e planta](docs/media/canto-de-leitura.jpg)
+
+Esta cena foi montada por [um script](blender/examples/reading_corner.py) que só usa as ferramentas que a IA tem na mão. Ela mostra o teto das ferramentas, não o que sai de um pedido só.
+
+</details>
 
 ## A tese
 
@@ -71,7 +126,7 @@ O Blender roda **sem janela**: o app sobe o motor em segundo plano, mostra o esp
 Provedores, em Ajustes:
 
 - **ollama** (padrão): modelo local, nada sai da máquina. A velocidade depende da placa e do que mais a estiver usando.
-- **opencode**: o [OpenCode](https://opencode.ai) conduz o modelo, inclusive os gratuitos, e o Meshloom entrega as tools. Pedido, cena e capturas vão para o servidor do modelo escolhido; os gratuitos têm limite de uso, e alguns usam os dados para treino.
+- **opencode**: o [OpenCode](https://opencode.ai) conduz o modelo no chat do Meshloom, com os modelos locais ou pagos configurados nele. Os gratuitos são recusados por este caminho (medido em 2026-12-26); para eles, use o botão **OpenCode** no topo, que abre o OpenCode de verdade com as ferramentas do Meshloom.
 - **openai**: qualquer API compatível, com chave.
 
 Um exemplo do que as tools de modelagem fazem está em [`blender/examples/reading_corner.py`](blender/examples/reading_corner.py): poltrona, mesa torneada, luminária, chaleira, livros e planta, só com chamadas de tool.
@@ -96,9 +151,10 @@ blender --background --factory-startup --python blender/tests/test_hair.py
 blender --background --factory-startup --python blender/tests/test_refine.py
 blender --background --factory-startup --python blender/tests/test_modeling.py
 blender --background --factory-startup --python blender/tests/test_mirror_link.py
+blender --background --factory-startup --python blender/tests/test_skills.py
 ```
 
-São 15 arquivos e 953 checks em 2026-12-26 (o estado re-medido abaixo é anterior e cita 14 e 861); cada um encerra com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 16 arquivos e 1002 checks em 2026-12-26 (o estado re-medido abaixo é anterior e cita 14 e 861); cada um encerra com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

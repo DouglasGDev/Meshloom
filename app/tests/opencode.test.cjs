@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { ToolServer, explainFailure, findOpencode, parseModels, runConfig } = require('../electron/opencode.cjs')
+const { ToolServer, accountEnv, directSpec, explainFailure, findOpencode, parseModels, runConfig } = require('../electron/opencode.cjs')
 const { blenderVersion, supportedBlender } = require('../electron/setup.cjs')
 const { launchSpec } = require('../electron/engine.cjs')
 
@@ -98,6 +98,32 @@ test('limite grátis e chave vencida viram aviso com saída', () => {
   assert.equal(explainFailure('AI_APICallError: Free usage limit reached. Free models').code, 'FREE_LIMIT')
   assert.equal(explainFailure('{"code":"api_key_expired"}').code, 'AUTH')
   assert.equal(explainFailure('').code, 'OPENCODE')
+})
+
+test('modelo grátis roda sem a conta salva; pago e local usam o perfil do usuário', () => {
+  for (const model of ['opencode/deepseek-v4.1-flash-free', 'opencode/big-pickle']) {
+    const env = accountEnv(model, 'pasta')
+    assert.equal(env.XDG_DATA_HOME, path.join('pasta', 'sem-conta'))
+    assert.ok('OPENCODE_API_KEY' in env && env.OPENCODE_API_KEY === undefined)
+  }
+  assert.deepEqual(accountEnv('opencode/gpt-5.4', 'pasta'), {})
+  assert.deepEqual(accountEnv('ollama/algo-free', 'pasta'), {})
+})
+
+test('conversa direta soma o Meshloom sem negar o resto e grava as instruções', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'meshloom-direto-'))
+  try {
+    const server = { url: 'http://127.0.0.1:1/mcp', token: 't' }
+    const spec = directSpec({ base, model: 'opencode/x-free', server, instructions: 'regras' })
+    const config = JSON.parse(spec.env.OPENCODE_CONFIG_CONTENT)
+    assert.equal(config.mcp.meshloom.url, server.url)
+    assert.deepEqual(config.permission, { bash: 'ask', edit: 'ask' })
+    assert.equal(config.agent, undefined)
+    assert.equal(spec.env.XDG_DATA_HOME, path.join(base, 'sem-conta'))
+    assert.equal(fs.readFileSync(path.join(spec.cwd, 'AGENTS.md'), 'utf8'), 'regras')
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true })
+  }
 })
 
 test('acha o executável real atrás do atalho do npm', () => {

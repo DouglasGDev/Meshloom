@@ -606,6 +606,8 @@ class MeshloomServer:
                 except Exception:
                     log("undo_push falhou:\n" + traceback.format_exc())
             payload = handler(call.args)
+            if call.tool in tools.MUTATING:
+                scene.follow_work()
             result.update(
                 {
                     "ok": True,

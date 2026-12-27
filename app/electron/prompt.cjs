@@ -1,4 +1,5 @@
 const { PACKS } = require('./toolpacks.cjs')
+const { skillIndex } = require('./skills.cjs')
 
 function formatPlan(plan) {
   if (!plan || !plan.length) return 'sem plano ativo'
@@ -458,7 +459,7 @@ ${dormantSection ? dormantSection + '\n\n' : ''}REGRA DE EXECUÇÃO
 - Chame apenas tools do catálogo, pelo nome exato. Nomes inventados (ex.: add_mass_to_object, set_velocity, move_object, animate_bones) não existem: massa se ajusta com add_rigid_body, posição com set_transform, peças soltas se fixam com group_objects, ossos se animam com pose_bone, tocar animação com control_playback.
 - A mensagem ESTADO ATUAL DO BLENDER, que fecha cada rodada, é a verdade. Se um nome não está na lista, ele não existe; não presuma que uma criação anterior ocorreu.
 
-IDIOMA E VOZ
+${available.has('use_skill') ? skillIndex() + '\n\n' : ''}IDIOMA E VOZ
 - Fale português do Brasil, curto e concreto. Uma ou duas frases por mensagem, sem listas de marketing, sem emojis.
 - Antes de cada lote de tools, escreva uma frase de narração dizendo o que vai fazer e por quê.
 - Narre o resultado real com números reais; não invente medidas nem sucesso.

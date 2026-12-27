@@ -365,7 +365,8 @@ async function runTranscriptTurn(options = {}) {
 
 test('o laço de criar-apagar-criar é cortado antes de estourar o contexto', async () => {
   const { events } = await runTranscriptTurn()
-  const starts = events.filter((event) => event.type === 'tool.start')
+  // A habilidade aberta pelo app não é passo do modelo.
+  const starts = events.filter((event) => event.type === 'tool.start' && event.data.tool !== 'use_skill')
   const nudges = events.filter((event) => event.type === 'agent.nudge' && event.data.kind === 'churn')
   const erros = events.filter((event) => event.type === 'error' && event.data.scope === 'agent')
   const end = events.find((event) => event.type === 'turn.end')
@@ -384,7 +385,8 @@ test('um 400 de contexto compacta e refaz a chamada em vez de matar o turno', as
   assert.ok(nudge, 'o turno precisa registrar a compactação')
   const llm = events.filter((event) => event.type === 'error' && event.data.scope === 'llm')
   assert.equal(llm.length, 0, `o 400 não pode virar erro de turno: ${JSON.stringify(llm[0])}`)
-  const starts = events.filter((event) => event.type === 'tool.start')
+  // A habilidade aberta pelo app não é passo do modelo.
+  const starts = events.filter((event) => event.type === 'tool.start' && event.data.tool !== 'use_skill')
   assert.equal(starts.length, 11, `o trabalho continua depois do 400, vieram ${starts.length} passos`)
   assert.match(
     requests[1].messages

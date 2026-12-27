@@ -51,6 +51,19 @@ contextBridge.exposeInMainWorld('meshloom', {
   meshWeightsCancel: () => ipcRenderer.invoke('mesh:weights:cancel'),
   retryBlender: () => ipcRenderer.invoke('blender:retry'),
   launchBlender: (options) => ipcRenderer.invoke('blender:launch', options),
+  openOpencode: (size) => ipcRenderer.invoke('opencode:open', size),
+  terminalInput: (data) => ipcRenderer.send('terminal:input', data),
+  terminalResize: (size) => ipcRenderer.send('terminal:resize', size),
+  onTerminal: ({ data, exit }) => {
+    const onData = (_event, payload) => data(payload)
+    const onExit = (_event, code) => exit(code)
+    ipcRenderer.on('terminal:data', onData)
+    ipcRenderer.on('terminal:exit', onExit)
+    return () => {
+      ipcRenderer.removeListener('terminal:data', onData)
+      ipcRenderer.removeListener('terminal:exit', onExit)
+    }
+  },
   setupCheck: () => ipcRenderer.invoke('setup:check'),
   setupInstall: () => ipcRenderer.invoke('setup:install'),
   sceneOrbit: (args) => ipcRenderer.invoke('scene:orbit', args),

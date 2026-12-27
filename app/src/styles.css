@@ -1961,6 +1961,20 @@ input, textarea { outline: none; }
 @keyframes blink { to { visibility: hidden; } }
 @keyframes meterSlide { 0% { transform: translateX(-105%); } 100% { transform: translateX(320%); } }
 
+.terminal-panel { display: none; flex-direction: column; background: #0c0f11; }
+.terminal-host { flex: 1; min-height: 0; margin: 8px 4px 8px 10px; }
+.terminal-note {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  color: var(--amber);
+  font-size: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
 @media (max-width: 1460px) {
   .workspace { grid-template-columns: 370px minmax(0, 1fr) 322px; }
   .app.inspector-closed .workspace { grid-template-columns: 370px minmax(0, 1fr); }
@@ -1989,6 +2003,13 @@ input, textarea { outline: none; }
   .status-detail { display: none; }
   .brand-sub { display: none; }
 }
+
+/* Depois das larguras acima: com o terminal aberto, ele fica no lugar do chat e do inspetor. */
+.app.terminal-open .workspace { grid-template-columns: minmax(520px, 47%) minmax(0, 1fr); }
+.app.terminal-open .terminal-panel { display: flex; }
+.app.terminal-open .thread-panel,
+.app.terminal-open .inspector-panel,
+.app.terminal-open .inspector-scrim { display: none; }
 
 @media (max-width: 980px) {
   .top-center { display: none; }

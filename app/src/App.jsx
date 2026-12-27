@@ -5,6 +5,7 @@ import Mirror from './components/Mirror.jsx'
 import Telemetry from './components/Telemetry.jsx'
 import Inspector from './components/Inspector.jsx'
 import Settings from './components/Settings.jsx'
+import OpencodeTerminal from './components/OpencodeTerminal.jsx'
 import { applyEvent, createInitialState, restoreState, sceneView } from './state.js'
 import { fmtInt } from './lib/format.js'
 
@@ -48,7 +49,7 @@ function reducer(state, action) {
   return state
 }
 
-function TopBar({ state, onOpenSettings, onLaunchBlender, onRetryBlender, inspectorOpen, onToggleInspector }) {
+function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onLaunchBlender, onRetryBlender, inspectorOpen, onToggleInspector }) {
   const phase = PHASE[state.status.phase] || PHASE.idle
   const scene = sceneView(state)
   const rev = scene?.rev ?? state.blender?.rev
@@ -118,6 +119,15 @@ function TopBar({ state, onOpenSettings, onLaunchBlender, onRetryBlender, inspec
         >
           {state.config?.model || 'modelo'}
         </button>
+        <button
+          type="button"
+          className={`chip ${terminalOpen ? 'chip-live' : ''}`}
+          onClick={onToggleTerminal}
+          aria-pressed={terminalOpen}
+          title="Conversar pelo terminal do OpenCode com esta cena. O modelo grátis não pede login; pedido e capturas vão para o servidor dele."
+        >
+          OpenCode
+        </button>
         {mesh && (
           <button
             type="button"
@@ -171,6 +181,7 @@ export default function App() {
   const [composer, setComposer] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [lightbox, setLightbox] = useState(null)
+  const [terminalOpen, setTerminalOpen] = useState(false)
   const [inspectorOpen, setInspectorOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth > 1280
   )
@@ -261,11 +272,13 @@ export default function App() {
   if (!state.booted) return <Boot error={state.bootError} />
 
   return (
-    <div className={`app ${inspectorOpen ? 'inspector-open' : 'inspector-closed'}`}>
+    <div className={`app ${inspectorOpen ? 'inspector-open' : 'inspector-closed'} ${terminalOpen ? 'terminal-open' : ''}`}>
       <TopBar
         state={state}
         onOpenSettings={() => setSettingsOpen(true)}
         onLaunchBlender={launchBlender}
+        terminalOpen={terminalOpen}
+        onToggleTerminal={() => setTerminalOpen((open) => !open)}
         onRetryBlender={retryBlender}
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
@@ -282,6 +295,12 @@ export default function App() {
       )}
 
       <main className="workspace">
+        <OpencodeTerminal
+          open={terminalOpen}
+          connected={Boolean(state.blender?.connected)}
+          onClose={() => setTerminalOpen(false)}
+          onMissing={() => setSettingsOpen(true)}
+        />
         <Thread
           state={state}
           composer={composer}

@@ -18,6 +18,13 @@ function installed(name) {
   }
 }
 
+// O Vite 8 não abre em Node antigo, e o erro dele não diz isso.
+const [major, minor] = process.versions.node.split('.').map(Number)
+if (major < 20 || (major === 20 && minor < 19) || (major === 22 && minor < 12)) {
+  console.error(`[meshloom] este Node é o ${process.versions.node}; instale o 22.12 ou mais novo: https://nodejs.org`)
+  process.exit(1)
+}
+
 // Clone novo ou dependência que entrou depois: instala antes de tentar abrir.
 const manifest = require('../package.json')
 const missing = Object.keys({ ...manifest.dependencies, ...manifest.devDependencies }).filter(
@@ -25,7 +32,17 @@ const missing = Object.keys({ ...manifest.dependencies, ...manifest.devDependenc
 )
 if (missing.length) {
   console.log('[meshloom] instalando dependências: ' + missing.join(', '))
-  const result = spawnSync('npm install', { cwd: appDir, stdio: 'inherit', shell: true })
+  // O npm start repassa a própria configuração por npm_config_*, e o npm 12 recusa parte dela
+  // aqui (EALLOWSCRIPTS). A instalação de dentro lê a configuração do zero.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^npm_/i.test(key)))
+  const result = spawnSync('npm install', { cwd: appDir, stdio: 'inherit', shell: true, env })
+  if (result.status !== 0) process.exit(result.status ?? 1)
+}
+// O npm 12 não roda o postinstall de ninguém, e é ele que baixa o binário do Electron.
+const electronDir = path.dirname(require.resolve('electron/package.json'))
+if (!existsSync(path.join(electronDir, 'path.txt'))) {
+  console.log('[meshloom] baixando o Electron (só na primeira vez)')
+  const result = spawnSync(process.execPath, [path.join(electronDir, 'install.js')], { stdio: 'inherit' })
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 const electronPath = require('electron')

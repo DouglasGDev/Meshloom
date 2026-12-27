@@ -274,7 +274,7 @@ def _set_view(space, view, region=None):
     extent_x = sum(abs(right[i]) * half[i] for i in range(3))
     extent_y = sum(abs(up[i]) * half[i] for i in range(3))
     needed = max(extent_x / tan_h, extent_y / tan_v)
-    distance = max(0.8, needed * 1.35)
+    distance = max(0.35, needed * 1.35)
     region_3d.view_distance = distance
     return {
         "lens": round(lens, 1),

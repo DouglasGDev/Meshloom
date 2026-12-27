@@ -3303,6 +3303,7 @@ def tool_orbit_view(args):
         r3d.view_location = (
             r3d.view_location - right * pan_x * per_px + up * pan_y * per_px
         )
+    scene._state["follow"] = False
     bpy.context.view_layer.update()
     location = r3d.view_location
     return {
@@ -5729,11 +5730,25 @@ BODY_PROFILE_STATIONS = {
     ),
 }
 
+# Com crânio próprio não há busto CC0 para esconder: o peito cavado acima viraria um degrau à
+# vista. Aqui o peito é cheio e o trapézio desce do pescoço ao ombro numa curva só.
+BODY_HEAD_STATIONS = {
+    ("chest", "neck"): (
+        (0.12, (0.086, 0.060), (0.0, 0.002)),
+        (0.34, (0.084, 0.056), (0.0, 0.004)),
+        (0.54, (0.072, 0.049), (0.0, 0.006)),
+        (0.72, (0.052, 0.040), (0.0, 0.006)),
+        (0.88, (0.037, 0.034), (0.0, 0.004)),
+    ),
+    ("chest", "shoulder"): ((0.40, (0.056, 0.044)), (0.75, (0.044, 0.034))),
+}
+
 
 def _body_cage(with_head):
     """Juntas + estações de perfil na ordem que o modificador SKIN pede: pai antes do filho.
     Só a geometria usa esta lista; os landmarks e a armadura continuam nas juntas."""
     joints = {joint["key"]: joint for joint in _body_joint_specs(with_head)}
+    stations = {**BODY_PROFILE_STATIONS, **(BODY_HEAD_STATIONS if with_head else {})}
     children = {}
     for joint in joints.values():
         if joint["parent"] is not None:
@@ -5753,7 +5768,7 @@ def _body_cage(with_head):
             previous = index
             start = joint["pos"]
             end = joints[child]["pos"]
-            for station_spec in BODY_PROFILE_STATIONS.get((side_of(key), side_of(child)), ()):
+            for station_spec in stations.get((side_of(key), side_of(child)), ()):
                 fraction, radius = station_spec[0], station_spec[1]
                 offset = station_spec[2] if len(station_spec) > 2 else (0.0, 0.0)
                 station = len(cage)
@@ -9397,6 +9412,7 @@ SCHEMAS = [
                 "required": ["action"],
                 "properties": {
                     "action": {"enum": ["play", "pause"]},
+                    "loop": {"type": "boolean", "description": "true repete sem parar: use quando o usuário pedir para deixar tocando ou em loop. Sem ele, toca uma vez e para no fim."},
                     "from_frame": {"type": "integer", "minimum": 1, "maximum": 100000},
                 },
             },

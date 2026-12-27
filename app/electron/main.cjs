@@ -9,6 +9,7 @@ const { loadConfig, publicConfig, saveConfig, listModels } = require('./config.c
 const { saveReferenceImages, mimeForPath } = require('./references.cjs')
 const { createSeekQueue } = require('./playback.cjs')
 const { Engine, launchSpec, stateDir } = require('./engine.cjs')
+const { DIRECT_MODEL, directSpec, findOpencode } = require('./opencode.cjs')
 const { checkMachine, installMissing } = require('./setup.cjs')
 const { discover, statusBrief, ensureCheckpoint, CHECKPOINT } = require('./meshgen.cjs')
 
@@ -60,6 +61,8 @@ let quitting = false
 let mirrorStatus = { connected: false, width: 640, height: 360, fps: 0 }
 let meshWeights = null
 let setupStatus = null
+let directServer = null
+let terminal = null
 let installing = false
 let switching = false
 let engineStartedAt = 0
@@ -552,6 +555,45 @@ function setupIpc() {
     return startEngine({ headless: !windowed })
   })
 
+  // O OpenCode de verdade num terminal embutido. Uma conversa por vez: abrir de novo encerra
+  // a anterior e troca o servidor de tools e o token.
+  ipcMain.handle('opencode:open', async (_event, size) => {
+    const exe = findOpencode()
+    if (!exe) return { ok: false, code: 'OPENCODE_MISSING', error: 'O OpenCode não está instalado.' }
+    if (!bridge.connected) return { ok: false, error: 'O motor do Blender ainda não está ligado.' }
+    const { server, instructions } = await agent.serveOpencode()
+    closeTerminal()
+    directServer = server
+    const model = config.provider === 'opencode' && config.model ? config.model : DIRECT_MODEL
+    try {
+      const { cwd, env, args } = directSpec({ base: path.join(STATE_DIR, 'opencode'), model, server, instructions })
+      const { cols, rows } = terminalSize(size)
+      const child = require('node-pty').spawn(exe, args, { name: 'xterm-256color', cwd, env, cols, rows })
+      terminal = child
+      child.onData((data) => {
+        if (terminal === child) sendTerminal('terminal:data', data)
+      })
+      child.onExit(({ exitCode }) => {
+        if (terminal !== child) return
+        terminal = null
+        sendTerminal('terminal:exit', exitCode)
+      })
+      return { ok: true, model }
+    } catch (error) {
+      closeTerminal()
+      return { ok: false, error: 'O terminal não abriu: ' + String((error && error.message) || error) }
+    }
+  })
+
+  ipcMain.on('terminal:input', (_event, data) => {
+    if (terminal && typeof data === 'string') terminal.write(data)
+  })
+
+  ipcMain.on('terminal:resize', (_event, size) => {
+    const { cols, rows } = terminalSize(size)
+    if (terminal) terminal.resize(cols, rows)
+  })
+
   ipcMain.handle('setup:check', () => refreshSetup())
 
   ipcMain.handle('setup:install', async () => {
@@ -576,6 +618,24 @@ function setupIpc() {
       installing = false
     }
   })
+}
+
+function sendTerminal(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload)
+}
+
+function terminalSize(size) {
+  const clamp = (value, low, high, fallback) =>
+    Number.isInteger(value) ? Math.min(high, Math.max(low, value)) : fallback
+  return { cols: clamp(size && size.cols, 20, 400, 80), rows: clamp(size && size.rows, 5, 200, 30) }
+}
+
+function closeTerminal() {
+  const child = terminal
+  terminal = null
+  if (child) child.kill()
+  if (directServer) directServer.close()
+  directServer = null
 }
 
 async function refreshSetup() {
@@ -704,6 +764,7 @@ app.on('before-quit', async (event) => {
   try {
     if (meshWeights) meshWeights.abort()
     if (agent) await agent.stopAndWait(1500)
+    closeTerminal()
     if (bridge) bridge.stop()
     if (mirror) mirror.stop()
     await engine.stop()

@@ -29,3 +29,6 @@ desktop.ini
 
 # Cenas e renders gerados
 exports/
+
+# Rhubarb: 60 MB que o app baixa sozinho
+app/electron/bin/

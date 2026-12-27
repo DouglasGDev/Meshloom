@@ -5,6 +5,7 @@ const MAX_FEED = 300
 const MAX_SEEN = 6000
 export const TOOL_META = {
   scene_digest: { icon: 'scan', group: 'leitura' },
+  use_skill: { icon: 'layers', group: 'habilidade' },
   add_primitive: { icon: 'cube', group: 'criação' },
   add_shape: { icon: 'cube', group: 'modelagem' },
   boolean_op: { icon: 'cube', group: 'modelagem' },

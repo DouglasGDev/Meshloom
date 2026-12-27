@@ -8,9 +8,10 @@ const { runTextureTool } = require('./textures.cjs')
 const { runModelTool } = require('./models.cjs')
 const { runMeshTool, discover, statusBrief } = require('./meshgen.cjs')
 const { runWebTool } = require('./web.cjs')
+const { runSkillTool, skillPacks, skillsForText } = require('./skills.cjs')
 const { runVoiceTool, loadCast } = require('./voice.cjs')
 const { runLipSyncTool, rhubarbAvailable } = require('./lip.cjs')
-const { PREFIX, ToolServer, findOpencode, runOpencode } = require('./opencode.cjs')
+const { PREFIX, ToolServer, findOpencode, isFreeModel, runOpencode } = require('./opencode.cjs')
 const { stateDir } = require('./engine.cjs')
 const { loadReferenceImages } = require('./references.cjs')
 const {
@@ -26,7 +27,9 @@ const WEB_TOOLS = new Set(['web_search', 'web_fetch'])
 const VOICE_TOOLS = new Set(['generate_voice', 'list_voices'])
 const MESH_TOOLS = new Set(['generate_mesh'])
 const LIP_TOOLS = new Set(['lip_sync'])
+const SKILL_TOOLS = new Set(['use_skill'])
 const APP_TOOLS = new Set([
+  ...SKILL_TOOLS,
   ...TEXTURE_TOOLS,
   ...MODEL_TOOLS,
   ...WEB_TOOLS,
@@ -58,6 +61,7 @@ function appToolKind(name) {
   if (WEB_TOOLS.has(name)) return 'web'
   if (VOICE_TOOLS.has(name)) return 'voice'
   if (MESH_TOOLS.has(name)) return 'mesh'
+  if (SKILL_TOOLS.has(name)) return 'skill'
   return null
 }
 
@@ -1427,6 +1431,8 @@ function syntheticNarration(call) {
       return 'Atualizando o plano.'
     case 'python_exec':
       return 'Executando um script no Blender.'
+    case 'use_skill':
+      return `Abrindo a habilidade ${args.name || ''}.`
     default:
       return `Executando ${call.name}.`
   }
@@ -1446,6 +1452,8 @@ function sceneMutation(callName, envelope) {
 }
 
 function compactResult(envelope) {
+  // A habilidade vai em texto puro: escapada em JSON, a receita chega cheia de \\" e o modelo copia errado.
+  if (envelope.ok && envelope.data && envelope.data.guide) return envelope.summary + '\n\n' + envelope.data.guide
   const payload = envelope.ok
     ? {
         ok: true,
@@ -1723,6 +1731,7 @@ class Agent {
     this.caps = new Map()
     this.maxIterations = 52
     this.packs = new Set()
+    this.skillsSeen = new Set()
     this.opencodeSession = ''
     this.stats = { turns: 0, tools: 0, errors: 0, firstPixels: [] }
   }
@@ -1798,6 +1807,7 @@ class Agent {
   reset(session) {
     this.session = session
     this.packs = new Set()
+    this.skillsSeen = new Set()
     this.opencodeSession = ''
     this.history = []
     this.contextCache = null
@@ -2153,6 +2163,8 @@ class Agent {
   }
 
   stashContext(messages, toolsKey) {
+    // A compactação corta o texto das habilidades: o próximo turno pode abri-las de novo.
+    this.skillsSeen.clear()
     this.contextCache = {
       messages: messages.slice(1).filter((message) => !message.state),
       historyLength: this.history.length,
@@ -2181,7 +2193,7 @@ class Agent {
       // addon para entrar na cena. Motor fora do ar não é motivo para esconder a
       // tool: a resposta MESH_BACKEND_OFFLINE diz ao usuário o que abrir.
       if (MESH_TOOLS.has(name)) return canImport
-      return MODEL_TOOLS.has(name) || WEB_TOOLS.has(name)
+      return MODEL_TOOLS.has(name) || WEB_TOOLS.has(name) || SKILL_TOOLS.has(name)
     })
   }
 
@@ -2200,6 +2212,29 @@ class Agent {
 
   wakePacks(names) {
     for (const name of names) this.packs.add(name)
+  }
+
+  // Abrir uma habilidade acorda os pacotes de tools que a receita dela usa.
+  openSkill(args) {
+    const result = runSkillTool(args)
+    if (!result.ok) return result
+    this.skillsSeen.add(result.data.skill)
+    this.wakePacks(skillPacks(result.data.skill))
+    return result
+  }
+
+  // As habilidades que o pedido chama entram antes da primeira palavra do modelo: o pequeno
+  // não lembra de procurar, e o grande economiza uma rodada.
+  async openSkillsForTurn(names) {
+    const picked = skillsForText(this.turnRequest).filter((skill) => !this.skillsSeen.has(skill.name))
+    const guides = []
+    for (const skill of picked) {
+      const { call, reply } = await this.serveTool('use_skill', { name: skill.name }, { names })
+      this.history.push({ role: 'assistant', content: '', toolCalls: [call] })
+      this.history.push({ role: 'tool', toolCallId: call.id, name: 'use_skill', content: reply.content[0].text })
+      guides.push(reply.content[0].text)
+    }
+    return guides
   }
 
   cancelCalls(calls, from, sceneRev) {
@@ -2275,7 +2310,9 @@ class Agent {
               ? await runVoiceTool(call.name, call.arguments)
               : kind === 'mesh'
                 ? await this.runMeshCall(call)
-                : await runWebTool(call.name, call.arguments)
+                : kind === 'skill'
+                  ? this.openSkill(call.arguments)
+                  : await runWebTool(call.name, call.arguments)
     return {
       ok: Boolean(result.ok),
       sceneRev: result.sceneRev || sceneRev,
@@ -2302,6 +2339,70 @@ class Agent {
       },
     })
     return base64
+  }
+
+  // Tool pedida de fora (OpenCode): executa, mostra o card na tela e devolve no formato MCP.
+  async serveTool(name, args, { names, refusal = null }) {
+    const call = { id: makeId('call'), name, arguments: args }
+    if (name === 'update_plan') call.arguments = normalizePlanArgs(args, this.plan)
+    const narration = syntheticNarration(call)
+    const show = (type, data) => this.emit({ type, ts: Date.now(), data })
+    show('assistant.message', { id: makeId('syn'), text: narration, synthetic: true, callId: call.id })
+    show('tool.start', { callId: call.id, tool: name, args: call.arguments, narration })
+    this.status('acting', name)
+    const sceneRev = (this.bridge.info && this.bridge.info.rev) || null
+    const error = names.includes(name)
+      ? refusal
+      : { code: 'UNSUPPORTED', message: `Tool desconhecida: ${name}.`, hint: 'Use só as tools anunciadas.' }
+    const envelope = error ? { ok: false, sceneRev, ms: 0, error } : await this.dispatchTool(call, sceneRev)
+    this.stats.tools += 1
+    if (!envelope.ok) this.stats.errors += 1
+    const data = envelope.data || {}
+    show('tool.result', {
+      callId: call.id,
+      tool: name,
+      ok: Boolean(envelope.ok),
+      ms: envelope.ms || 0,
+      summary: envelope.summary || '',
+      changed: envelope.changed || null,
+      data: envelope.data || null,
+      error: envelope.error || null,
+      sceneRev: envelope.sceneRev || sceneRev,
+    })
+    const content = [{ type: 'text', text: compactResult(envelope) }]
+    if (envelope.ok && ['capture_viewport', 'render_camera'].includes(name) && data.path) {
+      const base64 = this.emitArtifact(call, envelope)
+      if (base64 && this.getConfig().vision) content.push({ type: 'image', data: base64, mimeType: 'image/png' })
+    }
+    if (envelope.ok && name === 'update_plan' && data.items) {
+      this.plan = data.items
+      show('plan.updated', { items: this.plan })
+    }
+    return { call, envelope, reply: { content, isError: !envelope.ok } }
+  }
+
+  // O usuário conversa no OpenCode dele e o Meshloom é só a ferramenta. Aqui não há turno:
+  // as tools ficam servidas enquanto o app estiver aberto.
+  async serveOpencode() {
+    const tools = this.getTools()
+    const names = tools.map((tool) => tool.function.name)
+    const instructions =
+      buildSystemPrompt({ config: this.getConfig(), tools: names, dormant: [], visionOn: true }) +
+      `\n\nAqui cada tool aparece com o prefixo ${PREFIX} (add_shape é ${PREFIX}add_shape). ` +
+      `Comece por ${PREFIX}scene_digest: ele diz o que já existe na cena.`
+    const callTool = async (name, args) => {
+      const refusal = this.running
+        ? { code: 'BUSY', message: 'O agente do Meshloom está no meio de um turno.', hint: 'Espere ele terminar.' }
+        : !this.bridge.connected
+          ? { code: 'BRIDGE', message: 'O motor do Blender está desligado.', hint: 'Ligue-o na tela do Meshloom.' }
+          : null
+      try {
+        return (await this.serveTool(name, args, { names, refusal })).reply
+      } finally {
+        if (!this.running) this.status('idle')
+      }
+    }
+    return { server: await new ToolServer({ tools, callTool }).listen(), instructions }
   }
 
   // Turno conduzido pelo OpenCode: ele roda o laço do modelo; aqui ficam as tools, os
@@ -2355,6 +2456,8 @@ class Agent {
     }
     this.wakePacks([...packsForText(this.turnRequest), ...packsForScene(digest.data)])
     if (this.turnImages.length) this.wakePacks(['photo'])
+    if (!this.opencodeSession || this.opencodeFree !== isFreeModel(config.model)) this.skillsSeen.clear()
+    const guides = await this.openSkillsForTurn(['use_skill'])
     const tools = this.activeTools()
     const names = tools.map((tool) => tool.function.name)
     const system =
@@ -2369,12 +2472,16 @@ class Agent {
       voiceCast: loadCast(),
       mesh: this.meshStatus,
     })
+    // Grátis e pago vivem em perfis separados: a sessão de um não existe no outro.
+    if (this.opencodeFree !== isFreeModel(config.model)) this.opencodeSession = ''
+    this.opencodeFree = isFreeModel(config.model)
     // Sessão nova no OpenCode com conversa já andada aqui (app reaberto, troca de provedor).
     const earlier = this.opencodeSession
       ? []
       : this.history.filter((entry) => entry.role === 'user' && !entry.nudge).slice(0, -1).slice(-6)
     const opening = [
       state,
+      ...guides,
       earlier.length ? 'Pedidos anteriores desta conversa:\n' + earlier.map((e) => '- ' + e.content.slice(0, 400)).join('\n') : '',
       'Pedido do usuário:\n' + this.turnRequest,
     ]
@@ -2400,54 +2507,18 @@ class Agent {
       },
     })
 
-    const denied = (code, message, hint) => ({ ok: false, sceneRev: digest.sceneRev, ms: 0, error: { code, message, hint } })
     const callTool = async (name, args) => {
-      const call = { id: makeId('call'), name, arguments: args }
-      if (name === 'update_plan') call.arguments = normalizePlanArgs(args, this.plan)
-      const narration = syntheticNarration(call)
-      say(narration, { id: makeId('syn'), synthetic: true, callId: call.id })
-      this.emit({
-        type: 'tool.start',
-        ts: Date.now(),
-        data: { callId: call.id, tool: name, args: call.arguments, narration },
-      })
-      this.status('acting', name)
       const policy = physicsPolicyError(name, this.turnRequest)
-      const envelope = this.stopRequested
-        ? denied('CANCELLED', 'O usuário interrompeu o turno.', 'Pare aqui.')
-        : !names.includes(name)
-          ? denied('UNSUPPORTED', `Tool desconhecida: ${name}.`, 'Use só as tools anunciadas.')
-          : policy
-            ? denied(policy.code, policy.message, policy.hint)
-            : await this.dispatchTool(call, digest.sceneRev)
+      const refusal = this.stopRequested
+        ? { code: 'CANCELLED', message: 'O usuário interrompeu o turno.', hint: 'Pare aqui.' }
+        : policy
+      const { call, envelope, reply } = await this.serveTool(name, args, { names, refusal })
       toolCount += 1
-      this.stats.tools += 1
-      if (!envelope.ok) this.stats.errors += 1
-      const data = envelope.data || {}
-      this.emit({
-        type: 'tool.result',
-        ts: Date.now(),
-        data: {
-          callId: call.id,
-          tool: name,
-          ok: Boolean(envelope.ok),
-          ms: envelope.ms || 0,
-          summary: envelope.summary || '',
-          changed: envelope.changed || null,
-          data: envelope.data || null,
-          error: envelope.error || null,
-          sceneRev: envelope.sceneRev || digest.sceneRev,
-        },
-      })
-      const text = compactResult(envelope)
       this.history.push({ role: 'assistant', content: '', toolCalls: [call] })
-      this.history.push({ role: 'tool', toolCallId: call.id, name, content: text })
-      const content = [{ type: 'text', text }]
-      if (envelope.ok && ['capture_viewport', 'render_camera'].includes(name) && data.path) {
+      this.history.push({ role: 'tool', toolCallId: call.id, name, content: reply.content[0].text })
+      if (envelope.ok && ['capture_viewport', 'render_camera'].includes(name)) {
         uncaptured = false
         if (name === 'render_camera') renders += 1
-        const base64 = this.emitArtifact(call, envelope)
-        if (base64 && config.vision) content.push({ type: 'image', data: base64, mimeType: 'image/png' })
       } else if (sceneMutation(name, envelope)) {
         uncaptured = true
         if (firstPixelMs === null) {
@@ -2456,12 +2527,8 @@ class Agent {
           this.emit({ type: 'latency.first_pixel', ts: Date.now(), data: { ms: firstPixelMs, tool: name, callId: call.id } })
         }
       }
-      if (envelope.ok && name === 'update_plan' && data.items) {
-        this.plan = data.items
-        this.emit({ type: 'plan.updated', ts: Date.now(), data: { items: this.plan } })
-      }
       this.status('thinking', config.model)
-      return { content, isError: !envelope.ok }
+      return reply
     }
 
     const server = await new ToolServer({ tools, callTool }).listen()
@@ -2685,6 +2752,7 @@ class Agent {
       if (iteration === 1) {
         this.wakePacks(packsForText(this.turnRequest))
         if (this.turnImages.length) this.wakePacks(['photo'])
+        await this.openSkillsForTurn(['use_skill'])
       }
       this.wakePacks(packsForScene(digest.data))
       const tools = this.activeTools()
