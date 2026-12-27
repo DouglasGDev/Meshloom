@@ -1,17 +1,20 @@
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { listOpencodeModels } = require('./opencode.cjs')
+const { DIRECT_MODEL, listOpencodeModels } = require('./opencode.cjs')
 const { programPath } = require('./programs.cjs')
+const { SERVICES, explainStatus, parseModelList, publicServices, serviceOf } = require('./services.cjs')
 
 const DIR = path.join(os.homedir(), '.meshloom')
 const CONFIG_PATH = path.join(DIR, 'config.json')
 
+// O padrão roda na internet, de graça e sem login. A IA local é escolha de quem confirma o
+// aviso nos Ajustes (`localOk`): ela usa a placa e a memória da máquina e pode travá-la.
 const DEFAULTS = {
-  provider: 'ollama',
+  provider: 'opencode',
   baseUrl: 'http://127.0.0.1:11434',
-  model: 'qwen3-vl:4b-instruct',
-  visionModel: 'qwen3-vl:8b-instruct',
+  model: DIRECT_MODEL,
+  visionModel: '',
   vision: true,
   visionReview: true,
   think: false,
@@ -60,24 +63,51 @@ function readFile() {
   }
 }
 
-function decryptKey(saved) {
-  if (!saved.apiKeyEnc) return saved.apiKey || ''
+// Sem cofre no sistema, a chave vale só enquanto o app está aberto.
+const sessionKeys = {}
+
+function decrypt(value) {
   try {
     const { safeStorage } = require('electron')
-    return safeStorage.decryptString(Buffer.from(saved.apiKeyEnc, 'base64'))
+    return safeStorage.decryptString(Buffer.from(value, 'base64'))
   } catch {
     return ''
   }
 }
 
+// Uma chave por serviço, cifrada pelo sistema: trocar de serviço não perde nem mistura as chaves.
+function savedKeys(saved) {
+  const keys = { ...(saved.keysEnc || {}) }
+  if (saved.apiKeyEnc) {
+    const old = serviceOf({ provider: 'openai', baseUrl: saved.baseUrl })
+    keys[old] = keys[old] || saved.apiKeyEnc
+  }
+  return keys
+}
+
+function keyFor(service, saved = readFile()) {
+  if (!service) return ''
+  if (sessionKeys[service]) return sessionKeys[service]
+  const enc = savedKeys(saved)[service]
+  return enc ? decrypt(enc) : saved.apiKey || ''
+}
+
 function loadConfig() {
   const saved = readFile()
   const config = { ...DEFAULTS, ...saved }
+  if (config.provider === 'ollama' && !saved.localOk) {
+    // Até a 0.4.0 o local era o padrão, gravado sem ninguém ter escolhido.
+    const { provider, baseUrl, model, visionModel } = DEFAULTS
+    Object.assign(config, { provider, baseUrl, model, visionModel })
+  }
   delete config.apiKeyEnc
+  delete config.keysEnc
   delete config.apiKey
-  config.apiKey = process.env.MESHLOOM_API_KEY || decryptKey(saved)
   if (process.env.MESHLOOM_PROVIDER) config.provider = process.env.MESHLOOM_PROVIDER
+  config.service = serviceOf(config)
+  if (config.service && config.service !== 'custom') config.baseUrl = SERVICES[config.service].baseUrl
   if (process.env.MESHLOOM_BASE_URL) config.baseUrl = process.env.MESHLOOM_BASE_URL
+  config.apiKey = process.env.MESHLOOM_API_KEY || keyFor(config.service, saved)
   if (process.env.MESHLOOM_MODEL) config.model = process.env.MESHLOOM_MODEL
   if (process.env.MESHLOOM_VISION_MODEL) config.visionModel = process.env.MESHLOOM_VISION_MODEL
   if (process.env.MESHLOOM_VISION_REVIEW) {
@@ -105,6 +135,9 @@ function publicConfig(config) {
     numCtx: config.numCtx,
     blenderPath: config.blenderPath,
     comfyUrl: config.comfyUrl,
+    service: config.service || '',
+    services: publicServices(),
+    savedKeys: [...new Set([...Object.keys(savedKeys(readFile())), ...Object.keys(sessionKeys)])],
     hasApiKey: Boolean(config.apiKey),
     contextTokenBudget: PANEL_TOKEN_LIMIT,
   }
@@ -112,7 +145,7 @@ function publicConfig(config) {
 
 function validateDraft(draft) {
   const errors = []
-  if (!['ollama', 'openai', 'opencode'].includes(draft.provider)) errors.push('Provedor inválido.')
+  if (!['ollama', 'openai', 'anthropic', 'opencode'].includes(draft.provider)) errors.push('Provedor inválido.')
   let url
   try {
     url = new URL(draft.baseUrl)
@@ -154,6 +187,12 @@ function saveConfig(draft) {
   const next = { ...current }
   if (draft.provider !== undefined) next.provider = draft.provider
   if (draft.baseUrl !== undefined) next.baseUrl = draft.baseUrl.trim()
+  next.service = draft.service !== undefined ? draft.service : next.service
+  if (SERVICES[next.service] && (next.provider === 'openai' || next.provider === 'anthropic')) {
+    next.provider = SERVICES[next.service].protocol
+    if (next.service !== 'custom') next.baseUrl = SERVICES[next.service].baseUrl
+  }
+  next.service = serviceOf(next)
   if (draft.model !== undefined) next.model = draft.model.trim()
   if (draft.visionModel !== undefined) next.visionModel = draft.visionModel.trim()
   if (draft.vision !== undefined) next.vision = Boolean(draft.vision)
@@ -167,6 +206,7 @@ function saveConfig(draft) {
 
   const toWrite = {
     provider: next.provider,
+    service: next.service,
     baseUrl: next.baseUrl,
     model: next.model,
     visionModel: next.visionModel,
@@ -176,29 +216,27 @@ function saveConfig(draft) {
     numCtx: next.numCtx,
     blenderPath: next.blenderPath,
     comfyUrl: next.comfyUrl,
+    localOk: next.provider === 'ollama',
   }
-  const saved = readFile()
-  if (draft.apiKey !== undefined && draft.apiKey !== '') {
+  const keys = savedKeys(readFile())
+  const fresh = typeof draft.apiKey === 'string' ? draft.apiKey.trim() : ''
+  if (draft.forgetKey && next.service) {
+    delete keys[next.service]
+    delete sessionKeys[next.service]
+  } else if (fresh && next.service) {
+    sessionKeys[next.service] = fresh
     try {
       const { safeStorage } = require('electron')
-      if (safeStorage.isEncryptionAvailable()) {
-        toWrite.apiKeyEnc = safeStorage.encryptString(draft.apiKey).toString('base64')
-      }
+      if (safeStorage.isEncryptionAvailable()) keys[next.service] = safeStorage.encryptString(fresh).toString('base64')
     } catch {
-      // No encryption available; keep the key only in memory for this run.
+      // Sem cofre: fica em sessionKeys, só na memória.
     }
-  } else if (draft.apiKey === '' && saved.apiKeyEnc) {
-    toWrite.apiKeyEnc = saved.apiKeyEnc
-  } else if (draft.apiKey === '' && saved.apiKey) {
-    toWrite.apiKey = saved.apiKey
   }
+  if (Object.keys(keys).length) toWrite.keysEnc = keys
   fs.mkdirSync(DIR, { recursive: true })
   const tmp = CONFIG_PATH + '.tmp'
   fs.writeFileSync(tmp, JSON.stringify(toWrite, null, 2), 'utf8')
   fs.renameSync(tmp, CONFIG_PATH)
-  if (draft.apiKey !== undefined) {
-    process.env.MESHLOOM_API_KEY = draft.apiKey
-  }
   return { ok: true, config: loadConfig() }
 }
 
@@ -247,15 +285,29 @@ async function modelCapabilities(draft) {
 
 function normalizeOpenAIBase(baseUrl) {
   const base = baseUrl.replace(/\/+$/, '')
-  return base.endsWith('/v1') ? base : base + '/v1'
+  // Endereço que já traz a versão (/v1, /v1beta/openai) vai como está.
+  return /\/v\d\w*(\/|$)/.test(base) ? base : base + '/v1'
 }
 
 async function listModels(draft) {
   const config = { ...loadConfig(), ...draft }
   if (config.provider === 'opencode') return listOpencodeModels()
-  const key = draft.apiKey || config.apiKey
+  const service = serviceOf(config)
+  if (service && service !== 'custom' && !process.env.MESHLOOM_BASE_URL) config.baseUrl = SERVICES[service].baseUrl
+  const key = String(draft.apiKey || '').trim() || process.env.MESHLOOM_API_KEY || keyFor(service)
+  if (service && service !== 'custom' && service !== 'openrouter' && !key) {
+    return { ok: false, error: 'Cole a chave para ver os modelos.' }
+  }
+  if (service === 'anthropic') {
+    try {
+      const { listAnthropicModels } = require('./anthropic.cjs')
+      return { ok: true, ...(await listAnthropicModels({ ...config, apiKey: key })) }
+    } catch (error) {
+      return { ok: false, error: [error.message, error.hint].filter(Boolean).join(' ') }
+    }
+  }
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 6000)
+  const timer = setTimeout(() => controller.abort(), 12000)
   try {
     if (config.provider === 'ollama') {
       const res = await fetch(config.baseUrl.replace(/\/+$/, '') + '/api/tags', {
@@ -286,11 +338,12 @@ async function listModels(draft) {
       headers,
       signal: controller.signal,
     })
-    if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = await res.json()
-    return { ok: true, models: (data.data || []).map((m) => m.id) }
+    if (!res.ok) throw explainStatus(res.status, await res.text(), service)
+    return { ok: true, ...parseModelList(service, await res.json()) }
   } catch (error) {
-    return { ok: false, error: error.name === 'AbortError' ? 'timeout' : String(error.message || error) }
+    const slow = error.name === 'AbortError' ? 'O serviço demorou demais para responder.' : ''
+    const offline = /fetch failed/i.test(error.message) ? 'Não consegui falar com o serviço. Confira a internet e o endereço.' : ''
+    return { ok: false, error: slow || offline || [error.message, error.hint].filter(Boolean).join(' ') }
   } finally {
     clearTimeout(timer)
   }

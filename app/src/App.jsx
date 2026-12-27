@@ -181,7 +181,10 @@ export default function App() {
   const [composer, setComposer] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [lightbox, setLightbox] = useState(null)
-  const [terminalOpen, setTerminalOpen] = useState(false)
+  // null segue o provedor: com o OpenCode, o app já abre na conversa dele.
+  const [terminalChoice, setTerminalChoice] = useState(null)
+  const provider = state.config?.provider
+  const terminalOpen = terminalChoice ?? provider === 'opencode'
   const [inspectorOpen, setInspectorOpen] = useState(
     () => typeof window === 'undefined' || window.innerWidth > 1280
   )
@@ -212,8 +215,8 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [lightbox])
 
-  // Faltando algo essencial, os Ajustes abrem no quadro que instala.
-  const missingEssentials = state.setup ? !state.setup.ready : false
+  // O que falta é baixado sozinho; só a IA local, que é pesada, pede o clique nos Ajustes.
+  const missingEssentials = state.setup ? !state.setup.ready && provider === 'ollama' : false
   useEffect(() => {
     if (missingEssentials) setSettingsOpen(true)
   }, [missingEssentials])
@@ -278,7 +281,7 @@ export default function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onLaunchBlender={launchBlender}
         terminalOpen={terminalOpen}
-        onToggleTerminal={() => setTerminalOpen((open) => !open)}
+        onToggleTerminal={() => setTerminalChoice(!terminalOpen)}
         onRetryBlender={retryBlender}
         inspectorOpen={inspectorOpen}
         onToggleInspector={() => setInspectorOpen((open) => !open)}
@@ -298,8 +301,12 @@ export default function App() {
         <OpencodeTerminal
           open={terminalOpen}
           connected={Boolean(state.blender?.connected)}
-          onClose={() => setTerminalOpen(false)}
-          onMissing={() => setSettingsOpen(true)}
+          setup={state.setup}
+          step={state.setupStep}
+          failures={state.setupFailures}
+          model={provider === 'opencode' ? state.config.model : ''}
+          onClose={() => setTerminalChoice(false)}
+          onOpenSettings={() => setSettingsOpen(true)}
         />
         <Thread
           state={state}
@@ -333,7 +340,10 @@ export default function App() {
         setup={state.setup}
         setupStep={state.setupStep}
         onClose={() => setSettingsOpen(false)}
-        onSaved={(config) => dispatch({ type: 'config', config })}
+        onSaved={(config) => {
+          if (config.provider !== provider) setTerminalChoice(null)
+          dispatch({ type: 'config', config })
+        }}
       />
 
       {lightbox && (

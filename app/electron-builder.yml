@@ -18,6 +18,9 @@ files:
   - '!node_modules/node-pty/{deps,src,third_party,scripts}/**'
   - '!node_modules/node-pty/prebuilds/{darwin,linux}*/**'
   - '!node_modules/node-pty/prebuilds/win32-arm64/**'
+  # Só o que o require usa do SDK da Anthropic.
+  - '!node_modules/@anthropic-ai/sdk/src/**'
+  - '!node_modules/@anthropic-ai/**/*.{mjs,ts,mts}'
   - '!**/*.{pdb,map}'
 # O Blender lê o addon do disco, então ele fica fora do asar, em resources/blender.
 extraResources:

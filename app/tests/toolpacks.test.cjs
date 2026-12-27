@@ -84,6 +84,10 @@ test('veículo, som, natureza e low poly acordam as ferramentas certas', () => {
   for (const text of ['põe som de chuva', 'quero o barulho do motor', 'sonoriza os passos']) wakes(text, 'sound')
   for (const text of ['uma floresta de pinheiros', 'montanha com neve', 'um jardim florido']) wakes(text, 'modular')
   for (const text of ['deixa low poly', 'exporta um vídeo', 'personagem para jogo']) wakes(text, 'output')
+  for (const text of ['um dragão vermelho', 'faz um zumbi', 'uma criatura bizarra', 'um slime verde']) wakes(text, 'monsters')
+  for (const text of ['um hospital grande', 'prédio com fachada de vidro', 'separa em componentes', 'uma igreja']) wakes(text, 'buildings')
+  for (const text of ['põe um chapéu nela', 'um cavaleiro de armadura', 'troca a roupa']) wakes(text, 'wear')
+  for (const text of ['um semáforo', 'folhas caídas', 'trepadeira na parede', 'placa de rua']) wakes(text, 'modular')
   for (const text of ['uma caneca azul', 'mova o cubo']) assert.deepEqual(packsForText(text), [], text)
   assert.ok(packsForScene({ objects: [{ name: 'SN_Carro', module: 'veiculo' }] }).has('vehicles'))
   const { tools, system } = promptFor(['vehicles', 'sound'])
@@ -97,6 +101,10 @@ test('veículo, som, natureza e low poly acordam as ferramentas certas', () => {
   assert.ok(!/PARÂMETROS DAS TOOLS/.test(short) && /HABILIDADES/.test(short) && /CENA, CÂMERA/.test(short))
   const size = short.length + JSON.stringify(list).length
   assert.ok(size < 64000, `${size} caracteres`)
+  const catalog = slimTool(TOOLS.find((t) => t.function.name === 'add_module')).function.description
+  assert.match(catalog, /semaforo \(coluna\/braco/)
+  assert.match(catalog, /passarela/)
+  assert.doesNotMatch(catalog, /monstro_/)
   assert.deepEqual(slimTool(TOOLS[0]).function.parameters.required, TOOLS[0].function.parameters.required)
 })
 

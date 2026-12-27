@@ -226,6 +226,10 @@ class Build:
                     uv.append([q[1] for q in keep])
         self.add(p, f, mat, smooth=smooth, uvs=uv)
 
+    def lathe_at(self, at, profile, mat, seg=28):
+        with self.at(Matrix.Translation(Vector(at))):
+            self.lathe(profile, mat, seg)
+
     def ball(self, centre, r, mat, squash=1.0, seg=20):
         c = Vector(centre)
         n = 4 if self.low else max(6, seg // 2)
@@ -254,6 +258,32 @@ class Build:
             self.cyl(a, b, r, mat, seg=seg)
         for q in path[1:-1]:
             self.ball(q, r, mat, seg=seg)
+
+    def text(self, words, width, height, depth, mat, outline=0.0):
+        """Letras em pé, centradas na origem, crescendo para -Y; cabem na caixa pedida."""
+        curve = bpy.data.curves.new("_letras", "FONT")
+        curve.body, curve.align_x, curve.align_y = words, "CENTER", "CENTER"
+        curve.resolution_u = 1 if self.low else 4
+        obj = bpy.data.objects.new("_letras", curve)
+        try:
+            bpy.context.view_layer.update()
+            box = obj.dimensions
+            size = min(width / max(box.x, 1e-3), height / max(box.y, 1e-3))
+            if outline:  # tubo de neon no contorno
+                curve.fill_mode, curve.bevel_depth, curve.bevel_resolution = "NONE", outline / 2 / size, 0 if self.low else 1
+            else:
+                curve.extrude = depth / 2 / size
+            mesh = bpy.data.meshes.new_from_object(obj)
+        finally:
+            bpy.data.objects.remove(obj)
+            bpy.data.curves.remove(curve)
+        xs, ys = [v.co.x for v in mesh.vertices], [v.co.y for v in mesh.vertices]
+        if xs:
+            cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            size = min(size, width / (max(xs) - min(xs)), height / (max(ys) - min(ys)))
+            points = [((v.co.x - cx) * size, -v.co.z * size - depth / 2, (v.co.y - cy) * size) for v in mesh.vertices]
+            self.add(points, [tuple(p.vertices) for p in mesh.polygons if p.area > 1e-9], mat)
+        bpy.data.meshes.remove(mesh)
 
     # -- fim
 

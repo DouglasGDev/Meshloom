@@ -1,7 +1,7 @@
 [
   {
     "name": "add_module",
-    "description": "Põe uma peça modular pronta, em medida real, com detalhe, textura e chanfro: parede, porta, telhado, escada, móvel, engrenagem, tubo, roda, contêiner... Primeira escolha quando existe o kind; add_shape fica para a forma que não existe aqui. Origem no centro da base; frente para -Y; Z de location_m é o chão da peça. Omita o que não quer mudar. Peças (estilos; L×P×A padrão em m): parede (3×0.15×2.7): parede com vãos em openings. piso (3×3×0.1): piso, laje ou calçada. porta (almofadada/lisa/vidro/rustica/dupla; 0.9×0.12×2.1): porta com batente; open_deg abre. janela (correr/fixa/quadriculada/veneziana/arco; 1.4×0.12×1.2): janela com vidro e peitoril. telhado (duas_aguas/quatro_aguas/uma_agua/plano; 6×5×1.6): telhado sobre a caixa L × P; Z é o topo da parede e o beiral desce dali. escada (macica/vazada/caracol; 1×4×2.8): escada; sobe para +Y; count = degraus. guarda_corpo (barras/vidro/balaustre; 2×0.1×1.05): corrimão, grade ou balaustrada. coluna (classica/lisa/quadrada; 0.4×0.4×3): coluna ou pilar. viga (i/u/madeira; 3×0.12×0.2): viga deitada em X. arco (redondo/ogival; 2.4×0.4×3): passagem em arco. cerca (estacas/ripas/ferro/tela/muro; 3×0.2×1.2): cerca, grade, alambrado ou muro. portao (3.4×0.3×2): portão de duas folhas com pilares; open_deg abre. sacada (barras/vidro/balaustre; 2.6×1.2×1.05): sacada que sai para -Y. toldo (2.4×1.1×0.8): toldo listrado de loja, sai para -Y. chamine (0.7×0.5×1.6): chaminé. muralha (6×1.2×5): muro de castelo com ameias. torre (ameias/telhado; 4×4×10): torre redonda de castelo. rua (reta/faixa/cruzamento/t/curva; 10×10×0.27): trecho de rua com calçada, corre em Y. poste (moderno/classico; 0.3×1.6×6): poste de luz. semaforo (0.35×0.3×3.4): semáforo; count 1 vermelho, 2 amarelo, 3 verde. placa (retangular/redonda/pare/triangular/losango; 0.6×0.05×2.4): placa de rua. estante (vazia/livros; 0.9×0.3×1.9): estante; count = prateleiras. armario (liso/classico/vidro/gaveteiro; 1.2×0.55×2.1): armário, guarda-roupa, cômoda ou balcão; count = portas ou gavetas. bancada (lisa/gavetas/pia/fogao; 1.8×0.6×0.9): bancada de cozinha com tampo. mesa (reta/palito/redonda/industrial/escrivaninha; 1.4×0.8×0.75): mesa. cadeira (ripas/estofada/banqueta/escritorio; 0.45×0.48×0.88): cadeira; frente para -Y. sofa (2.1×0.9×0.82): sofá ou poltrona; count = lugares. cama (1.6×2×1): cama com roupa de cama; cabeceira em +Y. luminaria (mesa/piso/pendente; 0.34×0.34×0.55): abajur, luminária de piso ou pendente. engrenagem (0.1×0.1×0.02): engrenagem de dentes evolventes, eixo Z; count = dentes. parafuso (sextavado/allen/fenda; 0.008×0.008×0.04): parafuso em pé, com rosca. porca (0.015×0.015×0.0065): porca sextavada. tubo (industrial/liso; 2×0.1×0.1): tubulação com flanges; path_m faz as curvas; H = diâmetro. trelica (deitada/em_pe; 3×0.3×0.3): treliça metálica. roda (carro/bicicleta/madeira; 0.21×0.64×0.64): roda em pé, eixo X; count = raios. mola (0.04×0.04×0.1): mola; count = voltas. corrente (1×0.03×0.03): corrente em X. esteira (3×0.7×0.85): esteira transportadora em X. pistao (0.08×0.08×0.6): cilindro hidráulico em pé; count = % estendido. tanque (em_pe/deitado; 1.4×1.4×2.6): tanque ou silo. motor (0.42×0.26×0.28): motor elétrico, eixo em +X. helice (1×1×0.16): hélice ou rotor, eixo Z; count = pás. asa (3×1.2×0.16): asa ou aleta, ponta em +X. painel (console/scifi/solar; 1.2×0.6×1): console de botões, parede sci-fi ou painel solar. antena (parabolica/torre; 1.2×1.2×2.4): antena. container (6.06×2.44×2.59): contêiner de carga. caixa (caixote/barril/tambor/papelao/palete; 0.6×0.6×0.6): caixote, barril, tambor, caixa de papelão ou palete. trilho (2.4×5×0.37): trilho de trem, corre em Y. arvore (carvalho/pinheiro/palmeira/betula/cipreste/seca/desenho/pinheiro_desenho; 6×6×7.5): árvore com galhos e folhas; detail_color é a folha; count muda o formato. arbusto (natural/florido/topiaria/cerca_viva; 1.4×1.4×1.1): arbusto, moita ou cerca viva. flor (margarida/tulipa/girassol; 0.4×0.4×0.45): flores; count = quantas. capim (gramado/trigo; 2×2×0.22): canteiro de grama com fios; count = densidade. pedra (rocha/seixo/desenho; 1.2×1×0.8): pedra; count muda o formato. terreno (colinas/montanha/dunas/vulcao/desenho; 60×60×12): relevo: colina, montanha com neve, dunas; count muda o formato. agua (mar/lago; 20×20×0.08): superfície de água; H é a altura da onda. tronco (tora/toco; 2.4×0.4×0.4): tora deitada em X ou toco em pé.",
+    "description": "Põe uma peça modular pronta, em medida real, com detalhe, textura e chanfro: parede, porta, telhado, escada, móvel, engrenagem, tubo, roda, contêiner... Primeira escolha quando existe o kind; add_shape fica para a forma que não existe aqui. Origem no centro da base; frente para -Y; Z de location_m é o chão da peça. Omita o que não quer mudar. Peças (estilos; L×P×A padrão em m): parede (3×0.15×2.7): parede com vãos em openings. piso (3×3×0.1): piso, laje ou calçada. porta (almofadada/lisa/vidro/rustica/dupla; 0.9×0.12×2.1): porta com batente; open_deg abre. janela (correr/fixa/quadriculada/veneziana/arco; 1.4×0.12×1.2): janela com vidro e peitoril. telhado (duas_aguas/quatro_aguas/uma_agua/plano; 6×5×1.6): telhado sobre a caixa L × P; Z é o topo da parede e o beiral desce dali. escada (macica/vazada/caracol; 1×4×2.8): escada; sobe para +Y; count = degraus. guarda_corpo (barras/vidro/balaustre; 2×0.1×1.05): corrimão, grade ou balaustrada. coluna (classica/lisa/quadrada; 0.4×0.4×3): coluna ou pilar. viga (i/u/madeira; 3×0.12×0.2): viga deitada em X. arco (redondo/ogival; 2.4×0.4×3): passagem em arco. cerca (estacas/ripas/ferro/tela/muro; 3×0.2×1.2): cerca, grade, alambrado ou muro. portao (3.4×0.3×2): portão de duas folhas com pilares; open_deg abre. sacada (barras/vidro/balaustre; 2.6×1.2×1.05): sacada que sai para -Y. toldo (2.4×1.1×0.8): toldo listrado de loja, sai para -Y. chamine (0.7×0.5×1.6): chaminé. muralha (6×1.2×5): muro de castelo com ameias. torre (ameias/telhado; 4×4×10): torre redonda de castelo. rua (reta/faixa/cruzamento/t/curva; 10×10×0.27): trecho de rua com calçada, corre em Y. via (avenida/rotatoria/ciclovia/terra/sem_saida/estacionamento/lombada/ponte/tunel; 14×10×0.27): via especial, corre em Y e emenda com rua. pintura (pedestre/seta/seta_esquerda/seta_direita/vaga/cadeirante/texto; 4×3×0.006): tinta no asfalto; Z 0.12 sobre rua; text no estilo texto. semaforo (coluna/braco/braco_duplo/pedestre/obra; 0.35×0.3×3.4): semáforo; count 1 vermelho, 2 amarelo, 3 verde. poste (moderno/classico/duplo/praca/solar/eletrico; 0.3×1.6×6): poste de luz ou de energia. placa (retangular/redonda/pare/triangular/losango/rua/velocidade/seta/painel_rodovia; 0.6×0.05×2.4): placa; text escreve em rua, velocidade, seta e painel_rodovia. calcada_item (cone/cavalete/barreira/defensa/bueiro/boca_lobo/balizador/parquimetro/bicicletario/correio/relogio/banca/catraca; 0.4×0.4×0.7): equipamento de rua e de obra. passarela (16×10×6.2): passarela de pedestre com escadas, atravessa em X. fachada (residencial/sacada/comercial/vidro/classica/industrial/brise/loja/portaria/garagem/cega/chapa/aberta; 12×0.3×6): trecho de fachada de prédio com janelas; count = vãos, floors = andares. estrutura (nucleo/colunas/obra; 12×10×9): lajes e pilares do prédio; floors = andares. platibanda (simples/cornija/vidro; 12×10×1.1): laje de cobertura com mureta em volta. telhado_industrial (shed/arco; 15×12×2.4): telhado de fábrica: dente de serra ou arco. letreiro (caixa/painel/neon/totem; 3×0.15×0.6): letreiro; text é o que está escrito. revestimento (ripado/boiserie/cobogo/canjiquinha/acolchoado/placa_3d; 3×0.08×2.7): painel de parede decorado. divisoria (vidro/biombo/banheiro/baia; 3×0.4×2.4): divisória de escritório, biombo ou cabines. forro (modular/sanca/ripado; 4×4×0.2): forro com luz; Z é a face de baixo. rodape (rodape/roda_teto/moldura; 3×0.018×0.12): acabamento reto em X. porta_automatica (correr/giratoria; 2.8×0.16×2.5): entrada de vidro; open_deg 90 = aberta. portao_garagem (seccional/enrolar/basculante; 3×0.14×2.4): portão de garagem; open_deg 90 = aberto. elevador (portas/panoramico; 1.5×0.24×2.5): porta de elevador ou cabine de vidro; open_deg 90 = aberta. claraboia (plana/piramide/domo; 2.4×1.8×0.35): claraboia de vidro. marquise (concreto/vidro; 4×1.6×0.35): marquise de entrada, sai para -Y. cobertura (pergolado/garagem/onibus/posto; 4×3×2.6): pergolado, vaga coberta, ponto de ônibus ou cobertura de posto. escada_incendio (4.2×1.5×9): escada de incêndio; floors = andares. escada_rolante (1.3×9×5): escada rolante; sobe para +Y. rampa (acessivel/garagem; 1.6×5×0.42): rampa; sobe para +Y. calha (5×0.2×3): calha no alto com condutores; count = descidas. ar_condicionado (condensadora/evaporadora/janela/chiller; 0.8×0.3×0.6): ar-condicionado de fora, de dentro ou de telhado. caixa_dagua (caixa/torre/concreto; 1.5×1.5×1.25): caixa-d'água. heliponto (14×14×0.8): heliponto com luzes. bomba_combustivel (0.95×0.8×1.9): bomba de posto. urbano (banco/lixeira/hidrante/jardineira; 1.6×0.65×0.85): banco de praça, lixeira, hidrante ou jardineira. andaime (7.2×1.1×6): andaime de obra; floors = andares. grua (30×3.2×28): grua de obra. estante (vazia/livros; 0.9×0.3×1.9): estante; count = prateleiras. armario (liso/classico/vidro/gaveteiro; 1.2×0.55×2.1): armário, guarda-roupa, cômoda ou balcão; count = portas ou gavetas. bancada (lisa/gavetas/pia/fogao; 1.8×0.6×0.9): bancada de cozinha com tampo. mesa (reta/palito/redonda/industrial/escrivaninha; 1.4×0.8×0.75): mesa. cadeira (ripas/estofada/banqueta/escritorio; 0.45×0.48×0.88): cadeira; frente para -Y. sofa (2.1×0.9×0.82): sofá ou poltrona; count = lugares. cama (1.6×2×1): cama com roupa de cama; cabeceira em +Y. luminaria (mesa/piso/pendente; 0.34×0.34×0.55): abajur, luminária de piso ou pendente. engrenagem (0.1×0.1×0.02): engrenagem de dentes evolventes, eixo Z; count = dentes. parafuso (sextavado/allen/fenda; 0.008×0.008×0.04): parafuso em pé, com rosca. porca (0.015×0.015×0.0065): porca sextavada. tubo (industrial/liso; 2×0.1×0.1): tubulação com flanges; path_m faz as curvas; H = diâmetro. trelica (deitada/em_pe; 3×0.3×0.3): treliça metálica. roda (carro/bicicleta/madeira; 0.21×0.64×0.64): roda em pé, eixo X; count = raios. mola (0.04×0.04×0.1): mola; count = voltas. corrente (1×0.03×0.03): corrente em X. esteira (3×0.7×0.85): esteira transportadora em X. pistao (0.08×0.08×0.6): cilindro hidráulico em pé; count = % estendido. tanque (em_pe/deitado; 1.4×1.4×2.6): tanque ou silo. motor (0.42×0.26×0.28): motor elétrico, eixo em +X. helice (1×1×0.16): hélice ou rotor, eixo Z; count = pás. asa (3×1.2×0.16): asa ou aleta, ponta em +X. painel (console/scifi/solar; 1.2×0.6×1): console de botões, parede sci-fi ou painel solar. antena (parabolica/torre; 1.2×1.2×2.4): antena. container (6.06×2.44×2.59): contêiner de carga. caixa (caixote/barril/tambor/papelao/palete; 0.6×0.6×0.6): caixote, barril, tambor, caixa de papelão ou palete. trilho (2.4×5×0.37): trilho de trem, corre em Y. arvore (carvalho/pinheiro/palmeira/betula/cipreste/seca/desenho/pinheiro_desenho; 6×6×7.5): árvore com galhos e folhas; detail_color é a folha; count muda o formato. arbusto (natural/florido/topiaria/cerca_viva; 1.4×1.4×1.1): arbusto, moita ou cerca viva. flor (margarida/tulipa/girassol; 0.4×0.4×0.45): flores; count = quantas. capim (gramado/trigo; 2×2×0.22): canteiro de grama com fios; count = densidade. pedra (rocha/seixo/desenho; 1.2×1×0.8): pedra; count muda o formato. terreno (colinas/montanha/dunas/vulcao/desenho; 60×60×12): relevo: colina, montanha com neve, dunas; count muda o formato. agua (mar/lago; 20×20×0.08): superfície de água; H é a altura da onda. tronco (tora/toco; 2.4×0.4×0.4): tora deitada em X ou toco em pé. planta (costela_de_adao/samambaia/espada/ficus_lira/bananeira/ave_do_paraiso/palmeirinha/cacto/cacto_mandacaru/suculenta/aloe/bambu/lavanda/orquidea/rosa/jiboia/clorofito; 0.8×0.8×1.1): planta em vaso; detail_color é a folha; count muda o formato. folha (oval/costela/bananeira/samambaia/palmeira/bordo/coracao/capim/trevo/seca; 0.3×0.45×0.06): folha solta com cabo, ponta em +Y, para montar planta própria. folhas_soltas (outono/verdes/petalas; 2×2×0.04): folhas caídas no chão; count = quantas. galho (folhas/seco/florido/frutas; 1.2×0.8×0.4): galho deitado em X; count muda o formato. trepadeira (hera/florida/cascata; 2×0.15×2.4): planta de parede, sai para -Y. horta (alface/repolho/cenoura/beterraba/nabo/milho/tomate/pimentao/berinjela/morango/abobora/melancia; 0.5×0.5×0.4): pé de verdura, legume ou fruta. cogumelo (vermelho/marrom/brilhante/gigante/orelha; 0.14×0.14×0.16): cogumelo; brilhante acende. aquatica (alga/coral/anemona/junco/vitoria_regia; 0.6×0.6×0.8): planta de água, coral ou anêmona. vaso (barro/ceramica/quadrado/cilindro/pendente; 0.36×0.36×0.34): vaso com terra. roupa (camiseta/regata/camisa/moletom/jaqueta/vestido/saia/calca/short/tenis/sapato/bota/luva/meia; 1.05×0.34×0.72): roupa solta, em pé como em manequim invisível. acessorio (chapeu/cowboy/palha/cartola/bone/gorro/bruxo/capacete_moto/capacete_obra/coroa/oculos/oculos_escuros/mascara/tapa_olho/cachecol/gravata/gravata_borboleta/colar/mochila/bolsa/cinto/capa/relogio; 0.3×0.34×0.13): acessório de vestir (wear_item põe no corpo). armadura (elmo/viking/peitoral/ombreira/bracadeira/greva/escudo/escudo_redondo; 0.23×0.3×0.34): peça de armadura (wear_item põe no corpo). arma (espada/katana/adaga/machado/martelo/foice/picareta/lanca/tridente/cajado/varinha/arco; 0.06×0.2×1.05): arma ou ferramenta de fantasia; a origem é o punho. monstro_corpo (bipede/gordo/magro/esqueleto/quadrupede/raptor/serpente/aracnideo/crustaceo/gosma/fantasma/pedra/verme/esfera/polvo/caule; 0.9×0.45×1.05): tronco de monstro. monstro_cabeca (dragao/ogro/ciclope/lobo/caveira/zumbi/inseto/aranha/touro/polvo/demonio/goblin/reptil/alien/ave/cobra/abobora/planta/verme/pedra; 0.36×0.8×0.4): cabeça; origem no pescoço. monstro_pescoco (longo/curto; 0.34×0.75×1.15): pescoço; origem na base. monstro_mandibula (dragao/ogro/lobo/caveira/demonio/reptil/touro/ave/planta; 0.25×0.55×0.14): queixo com dentes e língua; gira em X na origem. monstro_olho (redondo/fenda/composto/brilhante/pedunculo; 0.1×0.1×0.1): olho; detail_color é a íris. monstro_chifre (curvo/carneiro/touro/reto/galhada/cristal; 0.12×0.43×0.29): chifre do lado +X. monstro_orelha (pontuda/lobo/morcego/touro/barbatana; 0.26×0.12×0.2): orelha do lado +X. monstro_braco (musculoso/magro/osso/pedra/pinca/lamina/tentaculo; 0.3×0.35×1.1): braço com garra, do ombro (origem) para baixo, lado +X. monstro_perna (bipede/magra/digitigrada/casco/osso/pedra/inseto/ave/pata; 0.26×0.42×1): perna do quadril (origem) ao chão, lado +X. monstro_asa (morcego/rasgada/penas/inseto; 1.8×0.3×1.25): asa aberta do lado +X. monstro_cauda (reptil/espinhos/seta/escorpiao/lobo/osso/peixe; 0.3×1.42×0.5): cauda para +Y. monstro_tentaculo (chao/erguido; 1.3×0.3×0.4): tentáculo com ventosas. monstro_dorso (espinhos/placas/cristais/juba/barbatana; 0.16×1.1×0.3): fileira nas costas em Y; count = quantos. monstro_casco (tartaruga/espinhosa/caracol; 1.05×1.3×0.5): carapaça.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -35,9 +35,39 @@
             "muralha",
             "torre",
             "rua",
-            "poste",
+            "via",
+            "pintura",
             "semaforo",
+            "poste",
             "placa",
+            "calcada_item",
+            "passarela",
+            "fachada",
+            "estrutura",
+            "platibanda",
+            "telhado_industrial",
+            "letreiro",
+            "revestimento",
+            "divisoria",
+            "forro",
+            "rodape",
+            "porta_automatica",
+            "portao_garagem",
+            "elevador",
+            "claraboia",
+            "marquise",
+            "cobertura",
+            "escada_incendio",
+            "escada_rolante",
+            "rampa",
+            "calha",
+            "ar_condicionado",
+            "caixa_dagua",
+            "heliponto",
+            "bomba_combustivel",
+            "urbano",
+            "andaime",
+            "grua",
             "estante",
             "armario",
             "bancada",
@@ -72,7 +102,34 @@
             "pedra",
             "terreno",
             "agua",
-            "tronco"
+            "tronco",
+            "planta",
+            "folha",
+            "folhas_soltas",
+            "galho",
+            "trepadeira",
+            "horta",
+            "cogumelo",
+            "aquatica",
+            "vaso",
+            "roupa",
+            "acessorio",
+            "armadura",
+            "arma",
+            "monstro_corpo",
+            "monstro_cabeca",
+            "monstro_pescoco",
+            "monstro_mandibula",
+            "monstro_olho",
+            "monstro_chifre",
+            "monstro_orelha",
+            "monstro_braco",
+            "monstro_perna",
+            "monstro_asa",
+            "monstro_cauda",
+            "monstro_tentaculo",
+            "monstro_dorso",
+            "monstro_casco"
           ]
         },
         "style": {
@@ -138,6 +195,13 @@
             "lava",
             "luz",
             "luz_vermelha",
+            "escama",
+            "pele_monstro",
+            "pelo",
+            "osso",
+            "podre",
+            "gosma",
+            "olho",
             "luz_azul"
           ]
         },
@@ -160,6 +224,14 @@
         "second_color": {
           "type": "string",
           "description": "#RRGGBB"
+        },
+        "floors": {
+          "type": "integer",
+          "description": "Andares de fachada, estrutura, escada_incendio e andaime"
+        },
+        "text": {
+          "type": "string",
+          "description": "O que está escrito em letreiro, placa e pintura"
         },
         "count": {
           "type": "integer",
@@ -206,7 +278,7 @@
         },
         "open_deg": {
           "type": "number",
-          "description": "Abertura de porta e portão, 0 a 170"
+          "description": "Abertura de porta, portão e elevador, 0 a 170"
         },
         "overhang_m": {
           "type": "number",
@@ -368,6 +440,9 @@
         "second_color": {
           "type": "string"
         },
+        "text": {
+          "type": "string"
+        },
         "width_m": {
           "type": "number"
         },
@@ -381,6 +456,9 @@
           "type": "number"
         },
         "count": {
+          "type": "integer"
+        },
+        "floors": {
           "type": "integer"
         },
         "openings": {
@@ -612,6 +690,14 @@
         "roof_pitch_deg": {
           "type": "number",
           "description": "Inclinação; padrão 30"
+        },
+        "version": {
+          "type": "string",
+          "enum": [
+            "inteira",
+            "componentes"
+          ],
+          "description": "inteira (padrão): paredes numa malha só, leve. componentes: cada parede, janela, porta, piso e telhado é uma peça solta e ajustável"
         },
         "location_m": {
           "type": "array",

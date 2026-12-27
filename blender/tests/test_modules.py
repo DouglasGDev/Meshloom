@@ -104,8 +104,12 @@ check("manual lista todas as peças", declared["add_module"]["parameters"]["prop
 check("manual lista todos os materiais", declared["add_module"]["parameters"]["properties"]["material"]["enum"] == list(surfaces.SURFACES))
 check("manual lista todos os estilos", all(f"{k} ({'/'.join(v[2])}" in declared["add_module"]["description"] for k, v in M.KINDS.items() if v[2]))
 FLOATING = {"sacada", "telhado"}  # presos no alto: o Z é o do encaixe
+# Origem na junta ou no punho, e não no chão: monstro, roupa e arma.
+JOINT = {*M.modules_monster.KINDS, *M.modules_wear.KINDS}
+LEAFY = set(M.modules_plants.KINDS)  # folha é malha de um lado só, não tem volume
+ONLY = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []  # "-- pecas" ou "-- resto"
 for kind, (_, _, styles, *_rest) in M.KINDS.items():
-    if kind in M.modules_nature.KINDS:  # test_vehicles.py cuida da natureza
+    if kind in M.modules_nature.KINDS or ONLY and "pecas" not in ONLY:  # test_vehicles.py cuida da natureza
         continue
     for style in styles or ("",):
         clean()
@@ -116,8 +120,9 @@ for kind, (_, _, styles, *_rest) in M.KINDS.items():
         obj = bpy.data.objects["SN_Peca"]
         lo, hi = box("SN_Peca")
         want = M.Params(kind, args).size
-        good = healthy(obj) and outward(obj) > 0
-        ground = kind in FLOATING or abs(lo[2]) < 0.03 * max(want)
+        open_skin = kind in LEAFY or kind in ("monstro_asa", "monstro_orelha", "monstro_dorso", "monstro_corpo")
+        good = healthy(obj) and (open_skin or outward(obj) > 0)
+        ground = kind in FLOATING or kind in JOINT or abs(lo[2]) < 0.03 * max(want)
         flipped = inside_out(obj)
         near = kind == "janela" or all(hi[i] - lo[i] < max(want[i] * 1.35, want[i] + 1.05) for i in range(3))
         check(f"peça {kind} {style}", good and ground and near and not flipped, f"{flipped} do avesso; {[round(hi[i] - lo[i], 3) for i in range(3)]} base {lo[2]:.4f} volume {outward(obj):.4f}")

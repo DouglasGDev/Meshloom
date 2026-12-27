@@ -14,10 +14,10 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector
 
-from . import buildkit, modules_build, modules_nature, modules_things, scene, surfaces, tools
+from . import buildkit, modules_build, modules_facade, modules_monster, modules_nature, modules_plants, modules_street, modules_things, modules_wear, scene, surfaces, tools
 
-KINDS = {**modules_build.KINDS, **modules_things.KINDS, **modules_nature.KINDS}
-STYLES = {**modules_build.STYLES, **modules_things.STYLES, **modules_nature.STYLES}
+KINDS = {**modules_build.KINDS, **modules_street.KINDS, **modules_facade.KINDS, **modules_things.KINDS, **modules_nature.KINDS, **modules_plants.KINDS, **modules_wear.KINDS, **modules_monster.KINDS}
+STYLES = {**modules_build.STYLES, **modules_street.STYLES, **modules_facade.STYLES, **modules_things.STYLES, **modules_nature.STYLES, **modules_plants.STYLES, **modules_wear.STYLES, **modules_monster.STYLES}
 MAX_VERTS = 400000
 # Metal polido fino precisa de poucos milímetros; terreno passa de cem.
 MIN_SIZE, MAX_SIZE = 0.001, 1000.0
@@ -41,6 +41,7 @@ class Params:
         size, main, side = own[0] or size, own[1] or main, own[2] or side
         self.W, self.D, self.H = self.size = size
         self.n = args.get("count")
+        self.floors, self.text = args.get("floors"), args.get("text")
         self.main, self.side, self.second = main, side, None
         self.openings, self.path = [], None
         self.open_deg = args.get("open_deg", 0.0)
@@ -88,12 +89,13 @@ def _openings(raw, width, height):
 
 PIECE_KEYS = {
     "kind", "style", "width_m", "depth_m", "height_m", "material", "color", "second_material", "second_color",
-    "detail_material", "detail_color", "count", "openings", "open_deg", "overhang_m", "rail", "path_m", "low_poly",
+    "detail_material", "detail_color", "count", "openings", "open_deg", "overhang_m", "rail", "path_m", "low_poly", "floors", "text",
 }
 # Material do detalhe quando só a cor dele é pedida; fora daqui, é o da peça.
 SECOND = {
     "telhado": "reboco", "portao": "tijolo", "toldo": "tecido", "torre": "telha_plana", "placa": "plastico", "bancada": "marmore",
     "cadeira": "tecido", "cama": "tecido", "luminaria": "tecido", "trilho": "asfalto",
+    **modules_facade.SECOND, **modules_street.SECOND, **modules_monster.SECOND, **modules_wear.SECOND,
 }
 # Ficam em pé em cima de algo: sem apoio por baixo, a tool avisa.
 STANDING = {"mesa", "cadeira", "sofa", "cama", "estante", "armario", "bancada"}
@@ -122,6 +124,10 @@ def _params(args):
         a.n = tools._int(args["count"], "count", 0 if kind == "pistao" else 1, 200)
         if kind == "engrenagem" and a.n < 8:
             raise _error("Engrenagem precisa de 8 dentes ou mais.")
+    if args.get("floors") is not None:
+        a.floors = tools._int(args["floors"], "floors", 1, 120)
+    if args.get("text") is not None:
+        a.text = str(args["text"]).strip()[:24] or None
     a.main = _surface(args.get("material"), args.get("color"), a.main, "material")
     a.side = _surface(args.get("detail_material"), args.get("detail_color"), a.side, "detail_material")
     if args.get("second_material") or args.get("second_color"):
@@ -145,7 +151,7 @@ def _params(args):
 
 
 # Medida única escala a peça toda; nas outras (parede, mesa, estante) cada medida é independente.
-SCALED = {"roda", "engrenagem", "parafuso", "porca", "mola", "helice", "antena", "motor", "pistao", "luminaria", "cadeira"} | modules_nature.SCALED
+SCALED = {"roda", "engrenagem", "parafuso", "porca", "mola", "helice", "antena", "motor", "pistao", "luminaria", "cadeira"} | modules_nature.SCALED | modules_facade.SCALED | modules_plants.SCALED | modules_monster.SCALED | modules_wear.SCALED
 
 
 def _build(a):
@@ -183,7 +189,7 @@ def _turn(value):
     return tools._vec(value, "rotation_deg")
 
 
-def _snap(obj, spec):
+def _snap(obj, spec, mine=None):
     """Encosta a caixa do objeto na de outro, sem sobrepor."""
     if not isinstance(spec, dict) or spec.get("side") not in SIDES:
         raise _error("attach precisa de to e side.", '{"to":"SN_Mesa","side":"top"}; side: ' + ", ".join(SIDES))
@@ -197,7 +203,7 @@ def _snap(obj, spec):
     gap = tools._num(spec.get("gap_m"), "gap_m", -50.0, 200.0, 0.0)
     move = tools._vec(spec.get("shift_m", [0, 0, 0]), "shift_m")
     bpy.context.view_layer.update()
-    mine, box = tools._bbox_world(obj), tools._bbox_world(target)
+    mine, box = mine or tools._bbox_world(obj), tools._bbox_world(target)
     side = spec["side"]
     axis = {"left": 0, "right": 0, "front": 1, "back": 1, "top": 2, "bottom": 2}[side]
     delta = [0.0, 0.0, 0.0]
@@ -352,7 +358,7 @@ def error_not_module(obj):
     return _error(f"{obj.name} não veio do add_module.", hint)
 
 
-JOINED = {"parede", "piso", "muralha", "cerca", "rua", "guarda_corpo", "trilho", "viga", "container", "arco", "painel", "bancada", "armario", "estante"}
+JOINED = {"parede", "piso", "muralha", "cerca", "rua", "guarda_corpo", "trilho", "viga", "container", "arco", "painel", "bancada", "armario", "estante"} | modules_facade.JOINED | modules_street.JOINED
 
 
 def tool_snap_to(args):
@@ -444,7 +450,7 @@ def _rectangles(grid):
     return out
 
 
-HOUSE_KEYS = {
+HOUSE_KEYS = {"version", 
     "name", "plan", "cell_m", "wall_height_m", "floors", "rooms", "doors", "windows", "window_style", "door_style", "wall_material",
     "wall_color", "trim_color", "door_color", "roof", "roof_material", "roof_color", "roof_pitch_deg", "location_m",
 }
@@ -506,9 +512,20 @@ def _doors(raw, runs, letters):
 def tool_build_house(args):
     args = {k: v for k, v in args.items() if v is not None}
     tools._reject_unknown(args, HOUSE_KEYS, 'Ex.: {"name":"SN_Casa","plan":["QQQBB","SSSCC","SSSCC"],"cell_m":1.5}.')
+    if args.get("version", "inteira") not in ("inteira", "componentes"):
+        raise _error("version é inteira ou componentes.", "componentes: cada parede, janela, porta, piso e água do telhado é uma peça ajustável.")
+    if args.pop("version", "inteira") == "componentes":
+        from . import houses
+
+        return houses.add(args)
     name = _free(args.get("name"))
     if len(name) > 30:
         raise _error("name longo demais para nomear as peças.", "Use até 30 caracteres.")
+    return _house(args, name)
+
+
+def _house(args, name, parts=None):
+    """Calcula a casa. Com parts (uma lista), só anota nela as peças soltas: (nome, spec, matriz)."""
     grid = _grid(args.get("plan"), "plan", 40)
     cell = tools._num(args.get("cell_m"), "cell_m", 0.5, 6.0, 1.0)
     height = tools._num(args.get("wall_height_m"), "wall_height_m", 2.0, 8.0, 2.7)
@@ -630,6 +647,17 @@ def tool_build_house(args):
                         posts.add(point)
                         x = s * ((end - start) * cell / 2)
                         walls.box(x - 0.06, x + 0.06, -0.06, 0.06, 0, height, trim, 0.008)
+                    if parts is not None:
+                        tag = f"{'' if level == 0 else f'Andar{level + 1}'}Varanda{len(parts) + 1}"
+                        for i, (x, width) in enumerate(sides):
+                            if width >= 0.25:
+                                parts.append((f"{tag}Grade{'ab'[i]}", {"kind": "guarda_corpo", "width_m": width, "material": "madeira_pintada", "color": trim[1]}, place @ buildkit.shift(x, 0, 0)))
+                        for s, corner in ((-1, start), (1, end)):
+                            point = (corner, line, level) if axis == "x" else (line, corner, level)
+                            if point not in posts:
+                                posts.add(point)
+                                parts.append((f"{tag}Pilar{'ab'[s > 0]}", {"kind": "coluna", "style": "quadrada", "width_m": 0.12, "depth_m": 0.12, "height_m": height, "material": trim[0], "color": trim[1]}, place @ buildkit.shift(s * ((end - start) * cell / 2), 0, 0)))
+                        parts.append((f"{tag}Viga", {"kind": "viga", "style": "madeira", "width_m": (end - start) * cell - 0.116, "depth_m": 0.11, "height_m": 0.198, "material": trim[0], "color": trim[1]}, place @ buildkit.shift(0, 0, height - 0.2)))
                     walls.box(-(end - start) * cell / 2 + 0.058, (end - start) * cell / 2 - 0.058, -0.055, 0.055, height - 0.2, height - 0.002, trim, 0.008)
                 continue
             (e0, p0), (e1, p1) = ends(r)
@@ -669,6 +697,16 @@ def tool_build_house(args):
                 front, back, caps = back, front, caps[::-1]
                 for o in openings:
                     o["x"] = length - o["x"]
+            if parts is not None:
+                tag = f"{'' if level == 0 else f'Andar{level + 1}'}Parede{len([p for p in parts if p[1]['kind'] == 'parede']) + 1:02d}"
+                spec = {"kind": "parede", "width_m": length, "depth_m": t, "height_m": height, "material": front[0], "color": front[1], "second_material": back[0], "second_color": back[1]}
+                if openings:
+                    spec["openings"] = [{"kind": "vao", "x_m": o["x"], "width_m": o["w"], "sill_m": o["z"], "height_m": o["h"]} for o in openings]
+                parts.append((tag, spec, place @ buildkit.shift(length / 2, 0, 0)))
+                for i, o in enumerate(openings):
+                    if o["kind"] == "janela":
+                        gap = 0.0 if o["style"] == "arco" else 0.05
+                        parts.append((f"{tag}Janela{i + 1}", {"kind": "janela", "style": o["style"], "width_m": o["w"], "depth_m": t, "height_m": o["h"] + gap, "material": trim[0], "color": trim[1], "detail_material": trim[0], "detail_color": trim[1]}, place @ buildkit.shift(o["x"], 0, o["z"] - gap)))
             with walls.at(place):
                 modules_build.pierced(walls, length, height, t, openings, front, back, a, caps=caps)
             for o in openings:
@@ -684,6 +722,8 @@ def tool_build_house(args):
                     at = place @ buildkit.shift(o["x"] - s * (o["w"] / 2 - 0.045), 0, 0.005) @ buildkit.turn(0 if s > 0 else 180)
                     swing = tools._num(o["d"].get("open_deg"), "doors.open_deg", 0.0, 170.0, 0.0)
                     pieces.append((f"Porta{len(summary_doors) + 1}" + ("ab"[i] if leaves > 1 else ""), leaf, at @ buildkit.turn(-s * swing)))
+                if parts is not None:
+                    parts.append((f"Porta{len(summary_doors) + 1}", {"kind": "porta", "style": o["style"], "width_m": o["w"], "depth_m": t, "height_m": o["h"], "material": color[0], "color": color[1], "detail_material": trim[0], "detail_color": trim[1], "open_deg": tools._num(o["d"].get("open_deg"), "doors.open_deg", 0.0, 170.0, 0.0)}, place @ buildkit.shift(o["x"], 0, 0)))
                 summary_doors.append({"name": f"{name}_Porta{len(summary_doors) + 1}" + ("a" if leaves > 1 else ""), "between": low + high, "floor": level})
         pieces.append(("" if level == 0 else f"Andar{level + 1}", walls, None))
         ground = buildkit.Build()
@@ -714,6 +754,12 @@ def tool_build_house(args):
             if all(cellat(k, y1) == "." for k in range(x0, x1)):
                 bounds[3] += g
             ground.box(*bounds, z0 - slab, z0 - 0.002, ("concreto", None))
+            if parts is not None:
+                parts.append((f"Laje{level + 1}_{len(parts)}", {"kind": "piso", "material": "concreto", "width_m": bounds[1] - bounds[0], "depth_m": bounds[3] - bounds[2], "height_m": slab - 0.012}, buildkit.shift((bounds[0] + bounds[1]) / 2, (bounds[2] + bounds[3]) / 2, z0 - slab)))
+        if parts is not None:
+            for c in used:
+                for i, (x0, y0, x1, y1) in enumerate(_disjoint(["".join(q if q == c else "." for q in row) for row in grid])):
+                    parts.append((f"{'' if level == 0 else f'Andar{level + 1}'}Piso{c}{i + 1 if i else ''}", {"kind": "piso", "material": look[c][0][0], "color": look[c][0][1], "width_m": (x1 - x0) * cell, "depth_m": (y1 - y0) * cell, "height_m": 0.012}, buildkit.shift(ox + (x0 + x1) / 2 * cell, oy + (y0 + y1) / 2 * cell, z0 - 0.012)))
         pieces.append((f"Piso{level + 1}" if floors > 1 else "Piso", ground, None))
     top = base + floors * storey - slab
     if roof != "nenhum":
@@ -721,6 +767,13 @@ def tool_build_house(args):
         cover.world_uv = True
         if roof == "plano":
             _flat_roof(cover, grid, cell, ox, oy, top, outer, cellat)
+            if parts is not None:
+                for i, (x0, y0, x1, y1) in enumerate(_disjoint(grid)):
+                    parts.append((f"Cobertura{i + 1}", {"kind": "piso", "material": "concreto", "width_m": (x1 - x0) * cell, "depth_m": (y1 - y0) * cell, "height_m": 0.15}, buildkit.shift(ox + (x0 + x1) / 2 * cell, oy + (y0 + y1) / 2 * cell, top)))
+                for i, (axis, line, start, end, low, high) in enumerate([r for r in runs if "." in (r[4], r[5])]):
+                    mid, length = (start + end) / 2 * cell, (end - start) * cell + (0.2 if axis == "x" else -0.2)
+                    at = buildkit.shift(ox + mid, oy + line * cell, top) if axis == "x" else buildkit.shift(ox + line * cell, oy + mid, top) @ buildkit.turn(90)
+                    parts.append((f"Mureta{i + 1}", {"kind": "parede", "width_m": length, "depth_m": 0.2, "height_m": 0.66, "material": outer[0], "color": outer[1]}, at))
         else:
             for x0, y0, x1, y1 in _rectangles(grid):
                 w, d = (x1 - x0) * cell + 0.2, (y1 - y0) * cell + 0.2
@@ -728,8 +781,13 @@ def tool_build_house(args):
                 with cover.at(buildkit.shift(ox + (x0 + x1) / 2 * cell, oy + (y0 + y1) / 2 * cell, top)):
                     cover.box(-w / 2, w / 2, -d / 2, d / 2, 0, 0.004, ("reboco", "#F4F2EC"))
                     modules_build.roof_solid(cover, w, d, rise, 0.5, tiles, outer, roof)
+                if parts is not None:
+                    n = len([p for p in parts if p[1]["kind"] == "telhado"])
+                    parts.append(("Telhado" + (str(n + 1) if n else ""), {"kind": "telhado", "style": roof, "width_m": w, "depth_m": d, "height_m": rise, "material": tiles[0], "color": tiles[1], "second_material": outer[0], "second_color": outer[1], "overhang_m": 0.5}, buildkit.shift(ox + (x0 + x1) / 2 * cell, oy + (y0 + y1) / 2 * cell, top)))
         pieces.append(("Telhado", cover, None))
 
+    if parts is not None:
+        return {"doors": summary_doors, "windows": windows, "storey_m": round(storey, 3), "size_m": [cols * cell, rows * cell], "top_m": top, "cells": {c: kinds[c] for c in used}}
     total = sum(len(p[1].verts) for p in pieces)
     if total > MAX_VERTS * 2:
         raise _error(f"A casa passou de {MAX_VERTS * 2} vértices.", "Use menos andares ou window_style fixa.")

@@ -63,6 +63,14 @@ class Engine {
       this.onExit(code)
     })
     child.on('error', () => {})
+    if (headless && child.pid) {
+      // A vez é do resto da máquina: com a placa ou o processador ocupados, quem espera é o motor.
+      try {
+        os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL)
+      } catch {
+        // Sem permissão para mudar: roda na prioridade normal.
+      }
+    }
     return { ok: true, pid: child.pid }
   }
 

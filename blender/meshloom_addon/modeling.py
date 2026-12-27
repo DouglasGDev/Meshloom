@@ -985,9 +985,9 @@ def tool_duplicate_object(args):
     )
     source = _mesh_object(args.get("object"))
     mode = args.get("mode")
-    whole = "meshloom_vehicle" in source
+    whole = "meshloom_vehicle" in source or "meshloom_set" in source
     if whole and mode == "mirror":
-        raise _error("Veículo não se espelha: a placa e o volante sairiam trocados.", "Use mode linear ou radial.")
+        raise _error("Conjunto montado não se espelha: placa, letreiro e volante sairiam trocados.", "Use mode linear ou radial.")
     if mode not in {"mirror", "radial", "linear"}:
         raise _error(
             "mode precisa ser mirror, radial ou linear.",
@@ -1050,9 +1050,14 @@ def tool_duplicate_object(args):
     index = 2
     for transform in transforms:
         if whole:
-            from . import vehicles
+            from . import assembly, vehicles
 
-            names.append(vehicles.copy_vehicle(source, transform @ world).name)
+            if "meshloom_set" in source:
+                while bpy.data.objects.get(f"{base}_{index}") is not None:
+                    index += 1
+                names.append(assembly.copy(source, f"{base}_{index}", transform @ world).name)
+            else:
+                names.append(vehicles.copy_vehicle(source, transform @ world).name)
             continue
         while bpy.data.objects.get(f"{base}_{index}") is not None:
             index += 1

@@ -34,12 +34,22 @@ const PACKS = {
   modular: {
     label: 'peças modulares, móveis, máquinas e natureza',
     tools: ['add_module', 'edit_module', 'snap_to'],
-    test: /([áa]rvore|floresta|\bmatas?\b|bosque|jardim|jardins|arbusto|\bmoitas?\b|\bflor(?:es)?\b|girassol|tulipa|\bgrama|gramado|capim|\bplantas?\b|\bpedras?\b|\brochas?\b|montanha|\bmorros?\b|colina|\bdunas?\b|deserto|vulc[ãa]o|terreno|paisagem|\bpraias?\b|\blagos?\b|\blagoa|coqueiro|palmeira|pinheiro|natureza|\btree|forest|landscape|\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas?\b|estrada|castelo|muralha|\btorres?\b|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bsala\b|quarto|cozinha|banheiro|escrit[óo]rio|\blojas?\b|restaurante|garagem|fazenda|halloween|cemit[ée]rio|m[óo]dul|\bpe[çc]as?\b|\bkits?\b|\bparedes?\b|telhado|escada|\bportas?\b|port[ãa]o|janela|colunas?\b|cerca|sacada|varanda|m[óo]ve(?:l|is)\b|cadeira|\bmesas?\b|sof[áa]|\bcamas?\b|estante|arm[áa]rio|bancada|c[ôo]moda|poltrona|engrenage|parafuso|\bporcas?\b|\btubo|\bcanos?\b|\bmolas?\b|corrente|esteira|f[áa]brica|ind[úu]stria|industrial|m[áa]quina|\bmotor|pist[ãa]o|treli[çc]a|andaime|cont[êe]iner|container|caixote|barril|palete|\bpainel|antena|h[ée]lice|\basas?\b|\brodas?\b|\btrilhos?\b|\btrem\b|tanque|\bsilo|sci-?fi|espacial|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon|furniture|\bgears?\b|modular)/i,
+    test: /(sem[áa]foro|farol de tr[âa]nsito|\bplacas?\b|cal[çc]ada|rotat[óo]ria|\bpontes?\b|t[úu]ne(?:l|is)\b|passarela|\bcones?\b|\bpostes?\b|\bvasos?\b|\bfolhas?\b|folhagem|\bgalhos?\b|trepadeira|\bhera\b|\bhorta|cogumelo|\bcactos?\b|samambaia|bambu|\bcoral|\balgas?\b|letreiro|\bneon\b|elevador|\bforro|divis[óo]ria|biombo|pergolado|marquise|claraboia|calha\b|caixa.?d.?[áa]gua|ar.?condicionado|\brampas?\b|escada rolante|\bgrua|[áa]rvore|floresta|\bmatas?\b|bosque|jardim|jardins|arbusto|\bmoitas?\b|\bflor(?:es)?\b|girassol|tulipa|\bgrama|gramado|capim|\bplantas?\b|\bpedras?\b|\brochas?\b|montanha|\bmorros?\b|colina|\bdunas?\b|deserto|vulc[ãa]o|terreno|paisagem|\bpraias?\b|\blagos?\b|\blagoa|coqueiro|palmeira|pinheiro|natureza|\btree|forest|landscape|\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas?\b|estrada|castelo|muralha|\btorres?\b|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bsala\b|quarto|cozinha|banheiro|escrit[óo]rio|\blojas?\b|restaurante|garagem|fazenda|halloween|cemit[ée]rio|m[óo]dul|\bpe[çc]as?\b|\bkits?\b|\bparedes?\b|telhado|escada|\bportas?\b|port[ãa]o|janela|colunas?\b|cerca|sacada|varanda|m[óo]ve(?:l|is)\b|cadeira|\bmesas?\b|sof[áa]|\bcamas?\b|estante|arm[áa]rio|bancada|c[ôo]moda|poltrona|engrenage|parafuso|\bporcas?\b|\btubo|\bcanos?\b|\bmolas?\b|corrente|esteira|f[áa]brica|ind[úu]stria|industrial|m[áa]quina|\bmotor|pist[ãa]o|treli[çc]a|andaime|cont[êe]iner|container|caixote|barril|palete|\bpainel|antena|h[ée]lice|\basas?\b|\brodas?\b|\btrilhos?\b|\btrem\b|tanque|\bsilo|sci-?fi|espacial|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon|furniture|\bgears?\b|modular)/i,
   },
   buildings: {
-    label: 'casa pela planta, cidade e cenário pelo mapa',
-    tools: ['build_house', 'build_layout', 'add_module', 'snap_to'],
-    test: /(\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas\b|estradas\b|castelo|muralha|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bquartos\b|fazenda|floresta|bosque|estacionamento|f[áa]brica|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon)/i,
+    label: 'prédio pronto, casa pela planta, cidade e cenário pelo mapa',
+    tools: ['add_building', 'edit_building', 'build_house', 'edit_house', 'build_layout', 'make_version', 'add_module', 'edit_module', 'snap_to'],
+    test: /(\bfachada|arranha-?c[ée]u|\bhot[ée](?:l|is)\b|hospital|\bescolas?\b|\bigreja|shopping|galp[ãa]o|galp[õo]es|celeiro|estufa|posto de gasolina|bombeiros|\bobras?\b|\blojas?\b|\bskyscraper|\btower\b|componentes?\b|picota|\bcas(?:a|as|inha|ar[ãa]o)\b|sobrado|pr[ée]dio|edif[íi]cio|apartamento|arquitetura|planta baixa|\bcidade|\bvilas?\b|bairro|quarteir|\bruas\b|estradas\b|castelo|muralha|masmorra|labirinto|\bfases?\b|cen[áa]rio|\bmapas?\b|\bquartos\b|fazenda|floresta|bosque|estacionamento|f[áa]brica|\bhouse\b|\bbuilding|\bcity\b|\bcastle|dungeon)/i,
+  },
+  monsters: {
+    label: 'monstros de qualquer tipo',
+    tools: ['add_monster', 'edit_monster', 'animate_monster', 'wear_item', 'add_module', 'edit_module', 'make_version'],
+    test: /(monstr|criatura|\bdrag(?:[ãa]o|[õo]es)\b|drag[ãa]ozinho|serpe\b|wyvern|\bhidra|c[ée]rbero|\bgrifo|\bogros?\b|\btrolls?\b|goblin|duende|ciclope|minotauro|dem[ôo]nio|diab|capeta|g[áa]rgula|lobisomem|\byeti\b|p[ée]-?grande|zumbi|zombie|morto-?vivo|esqueleto|caveira|\bgolem|\bslimes?\b|gosma|fantasma|assombra|alien[ií]gena|\baliens?\b|extraterrestre|\bets?\b|kraken|tent[áa]culo|cthulhu|basilisco|\bnaga\b|quimera|abomina[çc]|aberra[çc]|muta(?:nte|[çc])|vampir|m[úu]mia|espantalho|planta carn[ií]vora|beholder|besta\b|\bfera\b|kaiju|godzilla|dinossauro|tiranossauro|aranha gigante|\bboss\b|chef[ãa]o|monster|dragon|demon|ghost|skeleton|creature)/i,
+  },
+  wear: {
+    label: 'roupa, acessório e armadura',
+    tools: ['wear_item', 'edit_human', 'add_module', 'edit_module'],
+    test: /(\broupas?\b|\bvest(?:e|ir|ido|idos|indo|imenta)\b|camis(?:a|eta)|\bblusa|moletom|jaqueta|\bcal[çc]as?\b|\bsaias?\b|\bshorts?\b|sapato|\bt[êe]nis\b|\bbotas\b|\bbota (?:de|preta|marrom)\b|\bluvas?\b|\bmeias?\b|chap[ée]u|\bbon[ée]s?\b|\bgorro|cartola|capacete|\bcoroa|[óo]culos|m[áa]scara|cachecol|gravata|\bcolar\b|mochila|\bbolsas?\b|\bcintos?\b|\bcapas?\b|rel[óo]gio|armadura|\belmo\b|\bescudos?\b|\bespadas?\b|katana|machado|\bmartelo|\blan[çc]as?\b|cajado|varinha|\barco e flecha|cavaleiro|guerreir|samurai|viking|\bbrux[oa]s?\b|\bmagos?\b|uniforme|fantasiad|clothes|outfit|\bhat\b|helmet|armor|sword|shield|knight|wizard)/i,
   },
   kits: {
     label: 'peças prontas em desenho de jogo',
@@ -95,7 +105,7 @@ for (const [pack, { tools }] of Object.entries(PACKS)) {
 }
 
 // Manual curto para janela pequena: a primeira frase diz o que a tool faz, o resto o erro ensina.
-const LONG_MANUALS = new Set(['add_module', 'add_vehicle', 'build_house', 'build_layout', 'add_shape'])
+const LONG_MANUALS = new Set(['add_module', 'add_vehicle', 'add_building', 'add_monster', 'wear_item', 'build_house', 'build_layout', 'add_shape'])
 
 function clip(text, limit) {
   const value = String(text || '')
@@ -110,9 +120,28 @@ function slimSchema(node, limit) {
   if (!node || typeof node !== 'object') return node
   const out = {}
   for (const [key, value] of Object.entries(node)) {
+    if (key === 'enum' && limit <= 80 && value.length > 100) {
+      out[key] = value.filter((item) => !String(item).startsWith('monstro_'))
+      continue
+    }
     out[key] = key === 'description' && typeof value === 'string' ? clip(value, limit) : slimSchema(value, limit)
   }
   return out
+}
+
+// O catálogo de peças passa de 140 linhas: na janela pequena fica o nome com os estilos; a medida
+// padrão já vem certa, e as peças de monstro são do add_monster.
+function slimCatalog(description) {
+  const at = description.indexOf('padrão em m): ')
+  if (at < 0) return description
+  const items = description
+    .slice(at + 14)
+    .split(/\. (?=[a-z_]+ \()/)
+    .filter((item) => !item.startsWith('monstro_'))
+    .map((item) => item.replace(/ \((?:([^;()]*); )?[\d.×]+\): [\s\S]*$/, (_all, styles) => (styles ? ` (${styles})` : '')))
+  // A regra de quando usar já está no prompt.
+  const head = description.slice(0, at).replace(/Primeira escolha[^.]*\. /, '').replace('(estilos; L×P×A ', '(estilos; ')
+  return head + 'padrão em m): ' + items.join(', ')
 }
 
 const slimmed = new WeakMap()
@@ -122,7 +151,7 @@ function slimTool(tool) {
     const long = LONG_MANUALS.has(name)
     slimmed.set(tool, {
       ...tool,
-      function: { name, description: long ? description : clip(description, 230), parameters: slimSchema(parameters, long ? 400 : 80) },
+      function: { name, description: long ? slimCatalog(description) : clip(description, 230), parameters: slimSchema(parameters, name === 'add_module' ? 80 : long ? 400 : 80) },
     })
   }
   return slimmed.get(tool)
@@ -145,6 +174,8 @@ function packsForScene(data) {
     if (obj.armature || obj.shape_keys || obj.shape_key_action) packs.add('people')
     if (obj.action || obj.rigid_body) packs.add('motion')
     if (obj.module === 'veiculo' || obj.module === 'peca_de_veiculo') packs.add('vehicles')
+    else if (String(obj.module || '').startsWith('monstro_')) packs.add('monsters')
+    else if (['fachada', 'estrutura'].includes(obj.module)) packs.add('buildings')
     else if (obj.module) packs.add('modular')
   }
   const audio = data.audio

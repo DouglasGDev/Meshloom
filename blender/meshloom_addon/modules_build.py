@@ -599,9 +599,6 @@ KINDS = {
     "muralha": (muralha, (6.0, 1.2, 5.0), (), ("pedra", None), U, "muro de castelo com ameias"),
     "torre": (torre, (4.0, 4.0, 10.0), ("ameias", "telhado"), ("pedra", None), U, "torre redonda de castelo"),
     "rua": (rua, (10.0, 10.0, 0.27), ("reta", "faixa", "cruzamento", "t", "curva"), ("asfalto", None), ("concreto", None), "trecho de rua com calçada, corre em Y"),
-    "poste": (poste, (0.3, 1.6, 6.0), ("moderno", "classico"), DARK, DARK, "poste de luz"),
-    "semaforo": (semaforo, (0.35, 0.3, 3.4), (), ("metal_escuro", None), DARK, "semáforo; count 1 vermelho, 2 amarelo, 3 verde"),
-    "placa": (placa, (0.6, 0.05, 2.4), ("retangular", "redonda", "pare", "triangular", "losango"), ("plastico", "#C4271C"), METAL, "placa de rua"),
 }
 for _name, _row in list(KINDS.items()):
     KINDS[_name] = (_row[0], _row[1], _row[2], _row[3] if isinstance(_row[3], tuple) else (_row[3], None), _row[4] if isinstance(_row[4], tuple) else (_row[4], None), _row[5])

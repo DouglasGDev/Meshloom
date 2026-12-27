@@ -186,6 +186,75 @@ def _water(rng, c):
     return np.broadcast_to(c, (SIZE, SIZE, 3)) * (1 + 0.06 * n)[..., None], n * 0.018
 
 
+def _cells(rng, count, stretch=1.0):
+    """Células que emendam: (distância ao centro, distância à borda, tom), para escama e pele."""
+    x, y = _grid()
+    k = int(round(count))
+    gy, gx = np.meshgrid(np.arange(k), np.arange(k), indexing="ij")
+    px, py = (gx + 0.5 + rng.uniform(-0.32, 0.32, (k, k))) / k, (gy + 0.5 + rng.uniform(-0.32, 0.32, (k, k))) / k
+    tone = rng.random((k, k))
+    cx, cy = np.floor(x * k).astype(int), np.floor(y * k).astype(int)
+    d1, d2, t = np.full((SIZE, SIZE), 9.0), np.full((SIZE, SIZE), 9.0), np.zeros((SIZE, SIZE))
+    for i in (-1, 0, 1):
+        for j in (-1, 0, 1):
+            ix, iy = (cx + i) % k, (cy + j) % k
+            dx, dy = x - px[iy, ix], y - py[iy, ix]
+            dx, dy = dx - np.round(dx), dy - np.round(dy)
+            d = np.hypot(dx, dy * stretch) * k
+            near = d < d1
+            d2 = np.where(near, d1, np.minimum(d2, d))
+            t = np.where(near, tone[iy, ix], t)
+            d1 = np.where(near, d, d1)
+    return d1, d2 - d1, t
+
+
+def _scales(rng, c):
+    """Escamas em fileiras, como telha."""
+    x, y = _grid()
+    n = 14
+    best, tone, ts = np.zeros((SIZE, SIZE)), np.zeros((SIZE, SIZE)), rng.random((n * 2, n))
+    for layer in range(3):
+        row = np.floor(y * n * 2).astype(int) - layer
+        fx = x * n + (row % 2) * 0.5
+        dx, dy = (fx % 1.0) - 0.5, (y * n * 2 - row) / 2
+        shape = 1 - np.sqrt((dx / 0.55) ** 2 + ((dy - 0.35) / 0.75) ** 2)
+        high = np.where(shape > 0, np.sqrt(np.clip(shape, 0, 1)) * (1 - 0.22 * layer), 0)
+        over = high > best
+        tone = np.where(over, ts[row % (n * 2), np.floor(fx).astype(int) % n], tone)
+        best = np.maximum(best, high)
+    blot = _noise(rng, 5)
+    return c * (0.42 + 0.62 * best + 0.22 * (tone - 0.5) + 0.22 * blot)[..., None], best * 0.012
+
+
+def _hide(rng, c):
+    """Couro vivo: gomos, rugas e manchas."""
+    d, edge, tone = _cells(rng, 22)
+    crease = np.clip(edge * 3.2, 0, 1)
+    blot, fine = _noise(rng, 5), _noise(rng, 90)
+    rgb = c * (0.62 + 0.36 * crease + 0.1 * (tone - 0.5) + 0.07 * fine)[..., None]
+    rgb = rgb * np.stack([1 + 0.2 * blot, 1 + 0.12 * blot, 1 + 0.06 * blot], 2)
+    return rgb, crease * 0.004 + fine * 0.0008
+
+
+def _fur(rng, c):
+    strand, clump, blot = _noise(rng, 150, (1.0, 9.0)), _noise(rng, 34, (1.0, 4.0)), _noise(rng, 5)
+    return c * (0.82 + 0.42 * strand + 0.4 * clump + 0.14 * blot)[..., None], strand * 0.004 + clump * 0.008
+
+
+def _bone(rng, c):
+    crack = np.clip(1 - np.abs(_noise(rng, 14, (1.0, 2.5))) * 26, 0, 1)
+    blot, fine = _noise(rng, 6), _noise(rng, 70)
+    rgb = c * (0.93 + 0.12 * blot + 0.06 * fine - 0.22 * crack)[..., None]
+    return rgb * np.stack([1 + 0 * blot, 0.99 - 0.05 * np.abs(blot), 0.97 - 0.14 * np.abs(blot)], 2), -crack * 0.002 + fine * 0.0006
+
+
+def _rot(rng, c):
+    a, b, veins = _noise(rng, 7), _noise(rng, 30), np.clip(1 - np.abs(_noise(rng, 11)) * 20, 0, 1)
+    sore = np.clip((a - 0.28) * 5, 0, 1)[..., None]
+    rgb = c * (0.86 + 0.24 * b + 0.12 * a - 0.2 * veins)[..., None]
+    return rgb * (1 - sore) + np.array([0.34, 0.08, 0.07]) * (1 + 0.4 * b)[..., None] * sore, b * 0.003 - sore[..., 0] * 0.004
+
+
 # nome: (gerador ou None, tamanho em m [u, v], cor, rugosidade, metal, extras)
 SURFACES = {
     "tijolo": (_brick, (1.0, 0.96), "#A4553A", 0.9, 0, {}),
@@ -232,6 +301,13 @@ SURFACES = {
     "lava": (None, (1, 1), "#FF5A14", 0.8, 0, {"glow": 7.0}),
     "luz": (None, (1, 1), "#FFE3B0", 0.5, 0, {"glow": 6.0}),
     "luz_vermelha": (None, (1, 1), "#FF3524", 0.5, 0, {"glow": 5.0}),
+    "escama": (_scales, (0.7, 0.7), "#4E7A3A", 0.45, 0.0, {"coat": 0.25}),
+    "pele_monstro": (_hide, (0.6, 0.6), "#6E8A5A", 0.6, 0, {}),
+    "pelo": (_fur, (0.5, 0.5), "#5B4A3C", 0.95, 0, {"sheen": 0.4}),
+    "osso": (_bone, (0.7, 0.7), "#E8DFC8", 0.55, 0, {}),
+    "podre": (_rot, (0.8, 0.8), "#7E8F6A", 0.7, 0, {}),
+    "gosma": (None, (1, 1), "#5FD35A", 0.08, 0, {"alpha": 0.68, "coat": 1.0}),
+    "olho": (None, (1, 1), "#F4F1E6", 0.08, 0, {"coat": 1.0}),
     "luz_azul": (None, (1, 1), "#3FA9FF", 0.5, 0, {"glow": 5.0}),
 }
 

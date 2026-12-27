@@ -80,8 +80,7 @@ export default function SetupBox({ setup, step }) {
 
       {setup?.ready && !installing && items.some((item) => item.id === 'ollama' && item.state !== 'ok') && (
         <div className="field-note">
-          Já dá para modelar: feche este quadro e clique em <b>OpenCode</b>, no topo. O modelo é grátis e não pede
-          login.
+          Já dá para modelar no <b>OpenCode</b>: feche este quadro e escreva o pedido. O modelo é grátis e não pede login.
         </div>
       )}
 

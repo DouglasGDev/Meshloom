@@ -68,6 +68,7 @@ export function createInitialState() {
     meshWeights: null,
     setup: null,
     setupStep: null,
+    setupFailures: {},
     logAvailable: false,
     logError: '',
     blenderCommand: null,
@@ -567,7 +568,12 @@ export function applyEvent(state, event, options = {}) {
       break
     }
     case 'setup.progress': {
-      next = { ...next, setupStep: data }
+      const { [data.id]: _past, ...others } = next.setupFailures || {}
+      next = {
+        ...next,
+        setupStep: data,
+        setupFailures: data.phase === 'erro' ? { ...others, [data.id]: data.detail } : others,
+      }
       break
     }
     case 'mesh.progress': {

@@ -2,16 +2,17 @@
 name: casa-e-cidade
 description: Casa, prédio, vila, cidade, castelo, masmorra e fase de jogo montados por planta ou mapa em texto, com tudo encaixado.
 metadata:
-  gatilhos: "casa, casas, sobrado, prédio, edifício, apartamento, planta baixa, loja, cidade, vila, bairro, rua, ruas, estrada, quarteirão, castelo, muralha, torre, masmorra, labirinto, fase, cenário de jogo, mapa, base espacial, fazenda, condomínio"
+  gatilhos: "casa, casas, sobrado, apartamento, planta baixa, cidade, vila, bairro, rua, ruas, estrada, quarteirão, castelo, muralha, torre, masmorra, labirinto, fase, cenário de jogo, mapa, base espacial, fazenda, condomínio"
 ---
 
 # Casa, cidade e mapa
 
-Casa ou prédio é `build_house`; muitas coisas num terreno é `build_layout`. Não levante parede por parede.
+Casa com cômodos é `build_house`; prédio visto de fora é `add_building` (habilidade predio); muitas coisas num terreno é `build_layout`. Não levante parede por parede.
 
 - Desenhe a planta antes: cada letra é um cômodo e a última linha é a frente. Com `cell_m` 1: sala 4 × 4, quarto 3 × 3, cozinha 3 × 3, banheiro 2 × 2, corredor de 1. Todo cômodo precisa tocar um corredor ou a sala.
 - Dois quartos são duas letras: `"rooms":{"R":"quarto"}`. Planta em L ou em T funciona: cada bloco ganha seu telhado.
 - Varanda (V) na frente, telhado de quatro águas, veneziana e uma cor de porta mudam a casa toda. Varie entre casas da mesma rua.
+- `"version":"componentes"` deixa cada parede, janela, porta, piso e telhado como peça solta: ajuste uma com `edit_module` ou a casa toda com `edit_house`. Sem ele a casa sai inteira, mais leve para repetir.
 - Mobiliar: use o X, Y e o Z do piso que o retorno dá. Encoste o fundo do móvel (+Y) na parede: móvel na parede do fundo sem giro; na da esquerda, 90; na da direita, -90; na da frente, 180. Deixe 0,8 m de passagem e a porta livre.
 - Para mostrar o interior, esconda o telhado e filme de cima, a 45 graus.
 - Cidade: `cell_m` 10, `#` rua; prédio com `face` virado para a rua e `on` de calçada ou grama. Quebre a repetição com três ou mais prédios, árvores com `random_turn`, postes e carros.

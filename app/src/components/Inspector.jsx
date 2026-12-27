@@ -61,7 +61,15 @@ function SceneTab({ state }) {
         {scene.objects.map((object) => {
           const active = selected.has(object.name)
           return (
-            <li key={object.name} className={`obj-row ${active ? 'is-selected' : ''}`}>
+            <li
+              key={object.name}
+              className={`obj-row ${active ? 'is-selected' : ''}`}
+              role="button"
+              tabIndex={0}
+              title="Escolher esta peça para ajustar"
+              onClick={() => window.meshloom.scenePick({ object: object.name })}
+              onKeyDown={(event) => event.key === 'Enter' && window.meshloom.scenePick({ object: object.name })}
+            >
               <span className="obj-icon">
                 <Icon name="cube" size={11} />
               </span>

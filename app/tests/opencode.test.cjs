@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
-const { ToolServer, accountEnv, directSpec, explainFailure, findOpencode, parseModels, runConfig } = require('../electron/opencode.cjs')
+const { ToolServer, accountEnv, directSpec, explainFailure, findOpencode, parseModels, pickFreeModel, runConfig } = require('../electron/opencode.cjs')
 const { blenderVersion, supportedBlender } = require('../electron/setup.cjs')
 const { launchSpec } = require('../electron/engine.cjs')
 
@@ -108,6 +108,31 @@ test('modelo grátis roda sem a conta salva; pago e local usam o perfil do usuá
   }
   assert.deepEqual(accountEnv('opencode/gpt-5.4', 'pasta'), {})
   assert.deepEqual(accountEnv('ollama/algo-free', 'pasta'), {})
+})
+
+test('grátis fora do ar é trocado por outro grátis; pago nunca é trocado', () => {
+  const info = [
+    { name: 'opencode/cego-free', free: true, vision: false },
+    { name: 'opencode/olho-free', free: true, vision: true },
+    { name: 'opencode/pago', free: false, vision: true },
+  ]
+  const listing = { ok: true, info, models: info.map((model) => model.name) }
+  assert.equal(pickFreeModel('opencode/sumiu-free', listing), 'opencode/olho-free')
+  assert.equal(pickFreeModel('opencode/cego-free', listing), 'opencode/cego-free')
+  assert.equal(pickFreeModel('opencode/outro-pago', listing), 'opencode/outro-pago')
+  assert.equal(pickFreeModel('opencode/sumiu-free', { ok: false }), 'opencode/sumiu-free')
+  assert.equal(pickFreeModel('opencode/sumiu-free', null), 'opencode/sumiu-free')
+})
+
+test('o terminal embutido desliga as animações, e respeita quem ligar de novo', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-oc-'))
+  const spec = () => directSpec({ base, model: 'opencode/x-free', server: { url: 'http://127.0.0.1:1/mcp', token: 't' }, instructions: 'oi' })
+  const file = path.join(spec().env.XDG_STATE_HOME, 'opencode', 'kv.json')
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { animations_enabled: false, go_upsell_dont_show: true })
+  fs.writeFileSync(file, '{"animations_enabled":true,"go_upsell_dont_show":true,"theme":"x"}')
+  spec()
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { animations_enabled: true, go_upsell_dont_show: true, theme: 'x' })
+  fs.rmSync(base, { recursive: true, force: true })
 })
 
 test('conversa direta soma o Meshloom sem negar o resto e grava as instruções', () => {

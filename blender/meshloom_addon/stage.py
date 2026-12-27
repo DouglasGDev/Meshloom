@@ -11,7 +11,7 @@ import bpy
 import numpy as np
 from mathutils import Euler, Matrix, Vector
 
-from . import cars, modules, scene, sounds, surfaces, tools, vehicles
+from . import assembly, cars, modules, scene, sounds, surfaces, tools, vehicles
 
 error = modules._error
 
@@ -395,6 +395,8 @@ def tool_make_low_poly(args):
         top = top.parent
     if top is not None:  # peça de catálogo tem versão simples própria, melhor que triturar a detalhada
         return vehicles.tool_edit_vehicle({"object": top.name, "low_poly": True})
+    if assembly.TAG in root:
+        return assembly.edit(assembly.read(root)[0], {"object": root.name, "low_poly": True})
     if "meshloom_spec" in root:
         return modules.tool_edit_module({"object": root.name, "low_poly": True})
     root = people.person_rig(root) or root
@@ -565,12 +567,17 @@ def _video_state(cancel=False):
 
 LABELS = {
     "width_m": "Largura", "depth_m": "Profundidade", "height_m": "Altura", "kind": "Peça", "style": "Estilo", "material": "Material", "color": "Cor", "detail_material": "Material do detalhe",
-    "detail_color": "Cor do detalhe", "second_material": "Segundo material", "second_color": "Segunda cor", "count": "Quantidade", "open_deg": "Abertura", "overhang_m": "Beiral", "rail": "Corrimão",
+    "detail_color": "Cor do detalhe", "second_material": "Segundo material", "second_color": "Segunda cor", "count": "Quantidade", "open_deg": "Abertura", "overhang_m": "Beiral", "rail": "Corrimão", "floors": "Andares", "text": "Texto",
 }
 COUNT = {
     "engrenagem": "Dentes", "estante": "Prateleiras", "armario": "Portas ou gavetas", "escada": "Degraus", "sofa": "Lugares", "helice": "Pás", "mola": "Voltas", "roda": "Raios", "pistao": "Extensão (%)",
+    "fachada": "Janelas por andar", "revestimento": "Divisões", "divisoria": "Módulos", "forro": "Ripas", "calha": "Descidas", "andaime": "Vãos", "telhado_industrial": "Dentes",
     "semaforo": "Luz acesa", "arvore": "Formato (semente)", "pedra": "Formato (semente)", "terreno": "Formato (semente)", "arbusto": "Formato (semente)", "flor": "Flores", "capim": "Densidade",
 }
+
+
+FLOORS = {"fachada", "estrutura", "escada_incendio", "andaime"}
+OPENS = {"porta", "portao", "porta_automatica", "portao_garagem", "elevador", "divisoria"}
 
 
 def _field(key, label, kind, value, **extra):
@@ -599,7 +606,11 @@ def _module_fields(obj):
         out.append(_field("second_color", LABELS["second_color"], "color", second[1] or surfaces.SURFACES[second[0]][2]))
     if kind in COUNT or a.n:
         out.append(_field("count", COUNT.get(kind, "Quantidade"), "integer", a.n or 1, min=0 if kind == "pistao" else 8 if kind == "engrenagem" else 1, max=100, step=1))
-    if kind in ("porta", "portao"):
+    if kind in FLOORS:
+        out.append(_field("floors", "Andares", "integer", a.floors or max(1, round(a.H / 3.0)), min=1, max=80, step=1))
+    if kind == "letreiro":
+        out.append(_field("text", "Texto", "text", a.text or "LOJA"))
+    if kind in OPENS:
         out.append(_field("open_deg", "Abertura", "number", a.open_deg, min=0, max=170, step=1, unit="°"))
     return out
 
@@ -677,10 +688,15 @@ def tool_object_form(args):
     if top is not None:
         tool, target, fields = "edit_vehicle", top, _vehicle_fields(top)
         title = "peça do veículo" if obj is not top else "veículo"
+    elif assembly.TAG in obj:
+        family, spec = assembly.read(obj)
+        tool, fields, title = family.tool, family.fields(spec, _field), family.name
     elif "meshloom_spec" in obj:
         tool, fields, title = "edit_module", _module_fields(obj), json.loads(obj["meshloom_spec"])["kind"]
     elif rig is not None:
         tool, target, fields, title = "edit_human", rig, _person_fields(rig), "pessoa"
+    whole = assembly.root_of(obj)
+    whole = whole.name if whole is not None and whole is not obj else None
     place = rig if rig is not None and "meshloom_human" in obj else obj  # quem anda é o esqueleto
     _, strips = tools._audio_strips(bpy.context.scene)
     tracks = [{"name": s.name, "volume": round(s.volume, 2), "frame": int(s.frame_final_start), "mute": s.mute} for s in strips or [] if s.type == "SOUND"]
@@ -693,7 +709,7 @@ def tool_object_form(args):
     return {
         "summary": f"Ficha de {obj.name}.",
         "data": {
-            "object": obj.name, "title": title, "can_copy": obj.type == "MESH" and rig is None and (top is None or obj is top), "copy_step_m": round(obj.dimensions.x + 0.3, 3), "tool": tool, "target": target.name, "fields": fields, "materials": mats, "sounds": tracks,
+            "object": obj.name, "title": title, "can_copy": obj.type == "MESH" and rig is None and (top is None or obj is top), "copy_step_m": round(obj.dimensions.x + 0.3, 3), "tool": tool, "target": target.name, "whole": whole, "fields": fields, "materials": mats, "sounds": tracks,
             "moves": place.name, "transform": {"location_m": [round(v, 3) for v in place.location], "rotation_deg": [round(math.degrees(v), 1) for v in place.rotation_euler], "scale": [round(v, 3) for v in place.scale]},
         },
         "changed": scene.empty_changes(),

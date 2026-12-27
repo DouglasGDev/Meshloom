@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import LocalWarning from './LocalWarning.jsx'
 import SetupBox from './SetupBox.jsx'
 import { clip, fmtBytes, fmtInt, meshWeightsProgress } from '../lib/format.js'
 
 function emptyDraft(config) {
   return {
-    provider: config?.provider || 'ollama',
+    provider: config?.provider || 'opencode',
+    service: config?.service || '',
     baseUrl: config?.baseUrl || 'http://127.0.0.1:11434',
     model: config?.model || '',
     visionModel: config?.visionModel || '',
@@ -17,14 +19,22 @@ function emptyDraft(config) {
   }
 }
 
+const isHosted = (provider) => provider === 'openai' || provider === 'anthropic'
+const LISTED = 80
+
+const PROVIDER_LABELS = {
+  opencode: 'OpenCode (padrão)',
+  api: 'API com chave',
+  ollama: 'neste computador',
+}
+
 const PROVIDER_DEFAULTS = {
   ollama: {
     baseUrl: 'http://127.0.0.1:11434',
     model: 'qwen3-vl:4b-instruct',
     visionModel: 'qwen3-vl:8b-instruct',
   },
-  opencode: { model: '', visionModel: '' },
-  openai: { baseUrl: 'https://api.openai.com/v1', model: '', visionModel: '' },
+  opencode: { model: 'opencode/deepseek-v4.1-flash-free', visionModel: '' },
 }
 
 function motorState(mesh) {
@@ -80,6 +90,9 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
   const [motor, setMotor] = useState(mesh || null)
   const [probing, setProbing] = useState(false)
   const [downloadError, setDownloadError] = useState('')
+  const [forget, setForget] = useState(false)
+  const listing = useRef(0)
+  const [warning, setWarning] = useState(false)
   const firstField = useRef(null)
 
   useEffect(() => {
@@ -91,6 +104,8 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
     setErrors([])
     setSaving(false)
     setDownloadError('')
+    setWarning(false)
+    setForget(false)
     const timer = setTimeout(() => firstField.current?.focus(), 60)
     return () => clearTimeout(timer)
   }, [open, config])
@@ -121,6 +136,8 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
+
+  const keepOpencode = useCallback(() => setWarning(false), [])
 
   if (!open) return null
 
@@ -155,6 +172,11 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
     window.meshloom.meshWeightsCancel().catch(() => {})
   }
 
+  // Escrever filtra a lista; com um modelo já escolhido, ela aparece inteira.
+  const wanted = draft.model.trim().toLowerCase()
+  const exact = (models || []).some((name) => name.toLowerCase() === wanted)
+  const matches = (models || []).filter((name) => !wanted || exact || wanted.split(/\s+/).every((part) => name.toLowerCase().includes(part)))
+  const shownModels = matches.slice(0, LISTED)
   const selectedCaps =
     (modelInfo || []).find((entry) => entry.name === draft.model) || null
 
@@ -173,31 +195,63 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
     }
   }
 
-  const check = async () => {
+  const check = async (values = draft) => {
+    // Trocar de serviço no meio da consulta: só a última resposta vale.
+    const ticket = (listing.current += 1)
     setChecking(true)
     setCheckError('')
     try {
-      const result = await window.meshloom.listModels(draft)
+      const result = await window.meshloom.listModels(values)
+      if (ticket !== listing.current) return
       if (result.ok) {
         setModels(result.models || [])
         setModelInfo(result.info || null)
       } else {
-        setModels([])
+        setModels(null)
         setModelInfo(null)
         setCheckError(result.error || 'Falha ao consultar o provedor.')
       }
     } catch (error) {
-      setCheckError(String(error.message || error))
+      if (ticket === listing.current) setCheckError(String(error.message || error))
     } finally {
-      setChecking(false)
+      if (ticket === listing.current) setChecking(false)
     }
   }
+
+  const services = config?.services || []
+  const hosted = isHosted(draft.provider)
+  const service = services.find((entry) => entry.id === draft.service)
+  const hasSavedKey = !forget && Boolean(config?.savedKeys?.includes(draft.service))
+
+  const chooseService = (id) => {
+    const next = services.find((entry) => entry.id === id)
+    const same = config?.service === id
+    const values = {
+      ...draft,
+      provider: id === 'anthropic' ? 'anthropic' : 'openai',
+      service: id,
+      baseUrl: same ? config.baseUrl : next?.baseUrl || '',
+      model: same ? config.model : next?.model || '',
+      visionModel: same ? config.visionModel : '',
+      vision: true,
+      apiKey: '',
+    }
+    setDraft(values)
+    setForget(false)
+    setModels(null)
+    setModelInfo(null)
+    setCheckError('')
+    if (config?.savedKeys?.includes(id) || id === 'openrouter') void check(values)
+    else listing.current += 1
+  }
+
+  const pickModel = (name, caps) => patch({ model: name, ...(hosted && caps && caps.vision !== null ? { vision: caps.vision } : {}) })
 
   const save = async () => {
     setSaving(true)
     setErrors([])
     try {
-      const result = await window.meshloom.saveSettings(draft)
+      const result = await window.meshloom.saveSettings({ ...draft, forgetKey: forget })
       if (result.ok) {
         onSaved(result.config)
         onClose()
@@ -212,6 +266,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
   }
 
   return (
+    <>
     <div
       className="modal-backdrop"
       role="presentation"
@@ -236,16 +291,19 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
           <section className="field-group">
             <span className="field-label">provedor</span>
             <div className="segmented">
-              {['ollama', 'opencode', 'openai'].map((provider) => (
+              {['opencode', 'api', 'ollama'].map((provider) => (
                 <button
                   key={provider}
                   type="button"
-                  className={draft.provider === provider ? 'is-active' : ''}
-                  onClick={() =>
-                    provider !== draft.provider && switchProvider(provider)
-                  }
+                  className={(hosted ? 'api' : draft.provider) === provider ? 'is-active' : ''}
+                  onClick={() => {
+                    if (provider === (hosted ? 'api' : draft.provider)) return
+                    if (provider === 'api') return chooseService(isHosted(config?.provider) ? config.service : 'openrouter')
+                    if (provider === 'ollama') setWarning(true)
+                    else switchProvider(provider)
+                  }}
                 >
-                  {provider}
+                  {PROVIDER_LABELS[provider]}
                 </button>
               ))}
             </div>
@@ -253,14 +311,60 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
 
           {draft.provider === 'opencode' ? (
             <div className="field-note">
-              O OpenCode conduz o modelo e o Meshloom entrega as ferramentas. O pedido, a cena e as
-              capturas vão para os servidores do modelo escolhido; alguns gratuitos usam esses dados
-              para treino. Os marcados como grátis não pedem login, mas em 26/12/2026 o OpenCode os
-              recusava quando o pedido vinha daqui: use-os pelo botão OpenCode, no topo. Os pagos usam a sua conta do OpenCode.
+              A conversa acontece no terminal do OpenCode, dentro do app. Os modelos marcados como grátis não
+              pedem login e têm um limite de uso; os pagos usam a sua conta do OpenCode. O pedido e as imagens da
+              cena vão para o servidor do modelo, e alguns gratuitos usam esses dados para treino.
+            </div>
+          ) : draft.provider === 'ollama' ? (
+            <div className="field-error">
+              A IA vai usar a placa de vídeo e a memória deste computador. Se ele ficar lento ou travar, volte ao OpenCode.
             </div>
           ) : (
+            <>
+              <label className="field">
+                <span className="field-label">serviço</span>
+                <select value={draft.service} onChange={(event) => chooseService(event.target.value)}>
+                  {services.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="field-row">
+                <label className="field grow">
+                  <span className="field-label">chave {hasSavedKey ? '· salva nesta máquina' : ''}</span>
+                  <input
+                    type="password"
+                    value={draft.apiKey}
+                    placeholder={hasSavedKey ? 'manter a chave salva' : 'cole a chave aqui'}
+                    autoComplete="off"
+                    spellCheck={false}
+                    onChange={(event) => patch({ apiKey: event.target.value })}
+                    onBlur={() => draft.apiKey.trim() && check()}
+                  />
+                </label>
+                {hasSavedKey ? (
+                  <button type="button" className="btn-ghost self-end" onClick={() => setForget(true)}>
+                    Esquecer chave
+                  </button>
+                ) : (
+                  service?.keyUrl && (
+                    <button type="button" className="btn-ghost self-end" onClick={() => window.meshloom.openKeyPage(service.id)}>
+                      Pegar uma chave
+                    </button>
+                  )
+                )}
+              </div>
+              <div className="field-note">
+                A conversa acontece no chat do Meshloom. O uso é cobrado pelo serviço, na sua conta. A chave fica cifrada
+                neste computador e só vai para esse serviço, junto com o pedido e as imagens da cena.
+              </div>
+            </>
+          )}
+          {(draft.provider === 'ollama' || draft.service === 'custom') && draft.provider !== 'opencode' && (
             <label className="field">
-              <span className="field-label">base url</span>
+              <span className="field-label">endereço</span>
               <input
                 ref={firstField}
                 type="text"
@@ -278,10 +382,11 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
                 type="text"
                 value={draft.model}
                 spellCheck={false}
+                placeholder={hosted ? 'escolha na lista ou escreva para filtrar' : ''}
                 onChange={(event) => patch({ model: event.target.value })}
               />
             </label>
-            <button type="button" className="btn-ghost self-end" onClick={check} disabled={checking}>
+            <button type="button" className="btn-ghost self-end" onClick={() => check()} disabled={checking}>
               {checking ? <i className="mini-spinner" /> : <Icon name="refresh" size={11} />}
               listar
             </button>
@@ -290,14 +395,14 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
           {checkError && <div className="field-error">{checkError}</div>}
           {models && models.length > 0 && (
             <div className="model-list">
-              {models.map((name) => {
+              {shownModels.map((name) => {
                 const caps = (modelInfo || []).find((entry) => entry.name === name)
                 return (
                   <button
                     key={name}
                     type="button"
                     className={draft.model === name ? 'is-active' : ''}
-                    onClick={() => patch({ model: name })}
+                    onClick={() => pickModel(name, caps)}
                     title={name}
                   >
                     {clip(name, 34)}
@@ -313,7 +418,14 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
             </div>
           )}
 
-          {draft.provider !== 'opencode' && (
+          {models && matches.length > LISTED && (
+            <div className="field-note">Mostrando {LISTED} de {matches.length}. Escreva parte do nome para filtrar.</div>
+          )}
+          {models && models.length > 0 && matches.length === 0 && (
+            <div className="field-note">Nenhum modelo da lista tem esse nome.</div>
+          )}
+
+          {(draft.provider === 'ollama' || draft.service === 'custom') && draft.provider !== 'opencode' && (
           <label className="field">
             <span className="field-label">modelo de visão (revisão e referência)</span>
             <input
@@ -332,21 +444,6 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
           )}
           {models && models.length === 0 && !checkError && (
             <div className="field-note">O provedor respondeu sem modelos.</div>
-          )}
-
-          {draft.provider === 'openai' && (
-            <label className="field">
-              <span className="field-label">
-                api key {config?.hasApiKey ? '· chave salva' : '· não configurada'}
-              </span>
-              <input
-                type="password"
-                value={draft.apiKey}
-                placeholder={config?.hasApiKey ? 'manter chave atual' : 'sk-…'}
-                autoComplete="off"
-                onChange={(event) => patch({ apiKey: event.target.value })}
-              />
-            </label>
           )}
 
           <div className="field-row">
@@ -498,5 +595,15 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
         </footer>
       </div>
     </div>
+    {warning && (
+      <LocalWarning
+        onCancel={keepOpencode}
+        onConfirm={() => {
+          setWarning(false)
+          switchProvider('ollama')
+        }}
+      />
+    )}
+    </>
   )
 }

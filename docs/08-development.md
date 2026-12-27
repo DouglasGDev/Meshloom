@@ -140,7 +140,7 @@ O addon não tem hot reload. Alterou `tools.py`, `server.py` ou `scene.py`: salv
 
 | Campo | Padrão | Efeito |
 |---|---|---|
-| `provider` | `ollama` | `ollama`, `opencode` ou `openai` |
+| `provider` | `opencode` | `opencode`, `openai`, `anthropic` ou `ollama`. `ollama` só vale com `localOk`, que a tela de aviso grava; sem ele, o app volta ao OpenCode |
 | `baseUrl` | `http://127.0.0.1:11434` | endpoint do provedor |
 | `model` | `qwen3-vl:4b-instruct` | modelo do loop (turno, tools, narração) |
 | `visionModel` | `qwen3-vl:8b-instruct` | modelo da revisão visual e do brief de referência; vazio herda o `model`. Sempre chamado com `VISION_NUM_CTX` (8192) e `VISION_KEEP_ALIVE` (`10s`) |
@@ -192,7 +192,7 @@ O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` p
 | `MESHLOOM_SESSION` | addon | `1` reabre e salva `session.blend`; o app define ao subir o Blender |
 | `MESHLOOM_LIFELINE` | addon | `1` encerra o motor sem janela quando o stdin fecha; o app define |
 | `MESHLOOM_OPENCODE` | app | caminho do executável do OpenCode, na frente da busca no PATH |
-| `MESHLOOM_MIRROR_FPS` | addon | fps do espelho; padrão 24, faixa 1–60 |
+| `MESHLOOM_MIRROR_FPS` | addon | teto de fps do espelho; padrão 24, faixa 1–60 |
 | `MESHLOOM_DISABLE_PYTHON` | addon | `1` desabilita `python_exec` e devolve `POLICY_DENIED` |
 | `MESHLOOM_DEBUG_PORT` | app | habilita o DevTools remoto do Electron na porta |
 | `MESHLOOM_DEV_URL` | app | interno do `scripts/start.js`; aponta o Electron para o Vite. Não defina à mão |
@@ -215,7 +215,9 @@ Os modelos gratuitos do OpenCode só valem dentro do cliente deles ([regra](http
 
 Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um provedor local (`@ai-sdk/openai-compatible` em `http://127.0.0.1:11434/v1`) e um modelo Ollama com `num_ctx` de 32768; o padrão de 4096 corta o prompt.
 
-**Conversa direta (botão OpenCode).** É o caminho dos modelos gratuitos: o usuário conversa no OpenCode de verdade e o Meshloom é só uma ferramenta dele. `opencode:open` em [`main.cjs`](../app/electron/main.cjs) chama `Agent.serveOpencode()`, que serve todas as tools por MCP enquanto a conversa existir, e abre o cliente num terminal embutido (`node-pty` + xterm, [`OpencodeTerminal.jsx`](../app/src/components/OpencodeTerminal.jsx)). `directSpec` passa o servidor por `OPENCODE_CONFIG_CONTENT` e grava as instruções num `AGENTS.md` em `~/.meshloom/opencode/conversa`; shell e edição de arquivo pedem licença. Medido em 2026-12-26 sem conta: `deepseek-v4.1-flash-free` fez vaso, caneca e um abajur com câmera em órbita.
+**Serviços com chave** ([`services.cjs`](../app/electron/services.cjs)). `service` diz qual (`openrouter`, `anthropic`, `openai`, `google`, `groq`, `deepseek`, `mistral`, `xai`, `custom`) e dele saem o endereço e o protocolo: a chave de um serviço nunca vai para outro endereço. Ficam em `keysEnc`, uma por serviço, cifradas pelo `safeStorage`; sem cofre no sistema, só na memória. Claude usa o SDK oficial ([`anthropic.cjs`](../app/electron/anthropic.cjs)): o cache fica antes do bloco de estado da cena, e os blocos de raciocínio não são devolvidos, porque a conversa é reescrita a cada rodada e a API recusaria. Serviço compatível novo é uma linha em `SERVICES`. Testado com servidor falso ([`services.test.cjs`](../app/tests/services.test.cjs)); com chave real, ainda não.
+
+**Conversa direta (padrão).** As animações e a janela de assinatura do OpenCode ficam desligadas (`QUIET`): a janela mandava 300 KB por segundo para a tela. O app abre nela, e `prepareMachine` baixa sozinho o que faltar antes. Se o modelo grátis escolhido sair do ar, `pickFreeModel` usa outro grátis da lista. É o caminho dos modelos gratuitos: o usuário conversa no OpenCode de verdade e o Meshloom é só uma ferramenta dele. `opencode:open` em [`main.cjs`](../app/electron/main.cjs) chama `Agent.serveOpencode()`, que serve todas as tools por MCP enquanto a conversa existir, e abre o cliente num terminal embutido (`node-pty` + xterm, [`OpencodeTerminal.jsx`](../app/src/components/OpencodeTerminal.jsx)). `directSpec` passa o servidor por `OPENCODE_CONFIG_CONTENT` e grava as instruções num `AGENTS.md` em `~/.meshloom/opencode/conversa`; shell e edição de arquivo pedem licença. Medido em 2026-12-26 sem conta: `deepseek-v4.1-flash-free` fez vaso, caneca e um abajur com câmera em órbita.
 
 `node-pty` é dependência opcional: traz binário pronto para Windows e macOS; no Linux precisa compilar, e sem ele só o terminal embutido fica fora.
 
@@ -236,7 +238,7 @@ Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um prov
 
 Versões e hashes ficam em `SOURCES`; arquivo com hash diferente não é instalado. Os quatro primeiros vão para `~/.meshloom/programas` (`MESHLOOM_PROGRAMS_DIR` muda o lugar): não pedem administrador, winget nem Node, e não mexem no que o usuário já tem. Um Blender em Arquivos de Programas vem antes do baixado; o OpenCode baixado vem antes do da máquina, por ser a versão testada.
 
-**Instalar o básico** traz os quatro primeiros, e com eles o app já é dado como pronto (`isReady`): dá para modelar pelo botão OpenCode sem a IA local.
+**Instalar o básico** traz os quatro primeiros, e com eles o app já é dado como pronto (`isReady`): dá para modelar no OpenCode sem a IA local.
 
 ### 6.2.1 Instalador do Windows
 
@@ -327,7 +329,7 @@ O addon também emite eventos assíncronos para os controllers: `plan.updated`, 
 
 O canal visual descarta frames antigos em vez de enfileirar (latest-wins); um write lento nunca trava a main thread. O frame RGBA cru segue por `MessagePort` até o renderer e é pintado com `ImageData`/`putImageData` ([`Mirror.jsx`](../app/src/components/Mirror.jsx)); não há encode no Blender nem worker WebP no build atual.
 
-**Main thread** — o socket só enfileira. `bpy.app.timers.register(self._drain, first_interval=0.01, persistent=True)` drena a fila; `_mirror_tick` captura no intervalo do `MESHLOOM_MIRROR_FPS`; `_stats_tick` publica estatísticas. O guard em `server.py` aborta o drain se o timer cair fora da main thread, e nenhuma chamada `bpy` é feita na thread do socket.
+**Main thread** — o socket só enfileira. `bpy.app.timers.register(self._drain, first_interval=0.01, persistent=True)` drena a fila; `_mirror_tick` captura só quando a cena (`depsgraph_update_post`) ou a vista (`capture.view_state`) muda, até o teto do `MESHLOOM_MIRROR_FPS`, e ocupa a placa no máximo 45% do tempo; depois da última mudança redesenha cinco vezes, cada vez mais espaçado, porque textura e shader carregam sem avisar, e para. Com a janela minimizada o app manda `P` pelo canal e nada é desenhado; `_stats_tick` publica estatísticas. O guard em `server.py` aborta o drain se o timer cair fora da main thread, e nenhuma chamada `bpy` é feita na thread do socket.
 
 ## 8. Tools implementadas
 

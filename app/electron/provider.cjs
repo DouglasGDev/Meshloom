@@ -1,4 +1,8 @@
 const { normalizeOpenAIBase } = require('./config.cjs')
+const { explainStatus, openSchema } = require('./services.cjs')
+
+// Modelo que só aceita a temperatura padrão: descoberto na primeira recusa, lembrado depois.
+const fixedTemperature = new Set()
 
 function normalizeToolCalls(calls, prefix) {
   const now = Date.now()
@@ -162,21 +166,32 @@ async function streamOpenAI({ config, messages, tools, signal, onDelta, onActivi
   const headers = { 'content-type': 'application/json' }
   if (config.apiKey) headers.authorization = 'Bearer ' + config.apiKey
   const url = normalizeOpenAIBase(config.baseUrl) + '/chat/completions'
-  const res = await fetch(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: config.model,
-      messages: toOpenAIMessages(messages),
-      tools,
-      stream: true,
-      temperature: config.temperature,
-    }),
-    signal,
-  })
+  const key = `${config.baseUrl}|${config.model}`
+  const ask = () =>
+    fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model: config.model,
+        messages: toOpenAIMessages(messages),
+        ...(tools && tools.length ? { tools: tools.map((tool) => ({ ...tool, function: { ...tool.function, parameters: openSchema(tool.function.parameters) } })) } : {}),
+        stream: true,
+        ...(fixedTemperature.has(key) ? {} : { temperature: config.temperature }),
+      }),
+      signal,
+    })
+  let res = await ask()
   if (!res.ok) {
-    const detail = (await res.text()).slice(0, 500)
-    throw new Error(`Provedor HTTP ${res.status}: ${detail}`)
+    let detail = (await res.text()).slice(0, 500)
+    if (res.status === 400 && /temperature/i.test(detail) && !fixedTemperature.has(key)) {
+      fixedTemperature.add(key)
+      res = await ask()
+      if (!res.ok) detail = (await res.text()).slice(0, 500)
+    }
+    if (!res.ok) {
+      if (config.service && config.service !== 'custom' && !/context/i.test(detail)) throw explainStatus(res.status, detail, config.service)
+      throw new Error(`Provedor HTTP ${res.status}: ${detail}`)
+    }
   }
   const contentType = res.headers.get('content-type') || ''
   if (!contentType.includes('text/event-stream')) {
@@ -271,6 +286,9 @@ async function streamOpenAI({ config, messages, tools, signal, onDelta, onActivi
 }
 
 async function streamChat(options) {
+  if (options.config.provider === 'anthropic') {
+    return require('./anthropic.cjs').streamAnthropic(options)
+  }
   if (options.config.provider === 'openai') {
     return streamOpenAI(options)
   }

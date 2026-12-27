@@ -79,4 +79,70 @@ check("socketpair entrega o quadro completo", bytes(got) == frame, f"n={len(got)
 real.close()
 sock_b.close()
 
+
+# --- espelho sob demanda: cena parada não pode gastar a placa ---
+class FakeLink:
+    alive, paused = True, False
+
+    def __init__(self):
+        self.frames = 0
+
+    def push_frame(self, data):
+        self.frames += 1
+
+
+bridge = server.Server() if hasattr(server, "Server") else server.MeshloomServer()
+state = {"key": 0, "moving": []}
+real_state, real_capture, real_clock = server.capture.view_state, server.capture.capture, server.time.perf_counter
+clock = {"now": 100.0}
+
+
+def fake_capture(moving=False):
+    state["moving"].append(moving)
+    return b"x", 5.0
+
+
+server.capture.view_state = lambda: state["key"]
+server.capture.capture = fake_capture
+server.time.perf_counter = lambda: clock["now"]
+
+
+def run(seconds):
+    before = bridge.mirror.frames
+    end = clock["now"] + seconds
+    while clock["now"] < end:
+        clock["now"] += max(0.001, bridge._mirror_tick())
+    return bridge.mirror.frames - before
+
+
+try:
+    bridge.mirror = FakeLink()
+    run(30)
+    check("cena parada para de desenhar", run(60) == 0)
+    state["key"] = 1
+    first = run(1.0)
+    check("mexer na vista desenha na hora", 1 <= first <= 3, first)
+    bridge._on_view_change()
+    check("mudança na cena desenha de novo", run(0.1) == 1 and state["moving"][-1] is True)
+    check("depois assenta com poucos quadros", 1 <= run(60) <= 5 and state["moving"][-1] is False)
+    bridge.mirror.paused = True
+    bridge._on_view_change()
+    check("janela minimizada não desenha", run(10) == 0)
+    bridge.mirror.paused = False
+    check("ao voltar, desenha", run(0.1) == 1)
+
+    def moving_view(ms, seconds):
+        server.capture.capture = lambda moving=False: (b"x", ms)
+        before, end = bridge.mirror.frames, clock["now"] + seconds
+        while clock["now"] < end:
+            state["key"] += 1
+            clock["now"] += ms / 1000.0 + bridge._mirror_tick()
+        return (bridge.mirror.frames - before) / seconds
+
+    fast, slow = moving_view(4.0, 5), moving_view(100.0, 10)
+    check("placa boa chega perto de 24 fps", 20 <= fast <= 25, round(fast, 1))
+    check("placa fraca fica no máximo metade do tempo desenhando", slow * 0.1 <= 0.5, round(slow, 1))
+finally:
+    server.capture.view_state, server.capture.capture, server.time.perf_counter = real_state, real_capture, real_clock
+
 print("RESULT", "PASS" if not failures else "FAIL", failures)

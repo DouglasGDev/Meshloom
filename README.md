@@ -14,12 +14,9 @@ Não é um gerador que devolve um arquivo no fim. O agente cria peça por peça 
 
 Como o instalador ainda não tem assinatura digital paga, o Windows pode mostrar "O Windows protegeu o computador": clique em **Mais informações** e em **Executar assim mesmo**.
 
-Na primeira vez, o app mostra o que falta na máquina e instala com um clique:
+Na primeira vez, o app baixa sozinho o que faltar na máquina (menos de 1 GB, das fontes oficiais): Blender, OpenCode, o acervo de pessoas e animais, as peças prontas e os sons. Ele já abre na conversa do **OpenCode com um modelo grátis**, sem login: é só escrever o pedido.
 
-- **Instalar o básico** (menos de 1 GB para baixar): Blender, OpenCode com um modelo grátis pela internet, o acervo de pessoas e animais, as peças prontas e os sons.
-- **Instalar tudo, com IA local** (mais uns 12 GB): também o Ollama e os modelos que rodam na sua placa de vídeo.
-
-O Blender trabalha escondido: você não precisa abrir nem saber usar.
+O Blender trabalha escondido: você não precisa abrir nem saber usar. Com a cena parada, ele não gasta a placa de vídeo; em placa mais fraca, o Meshloom reduz sozinho a taxa de quadros e os efeitos da vista.
 
 <details>
 <summary><b>Prefere rodar pelo código?</b></summary>
@@ -40,11 +37,15 @@ Depois, escolha quem vai modelar:
 
 | Opção | Como | Bom para |
 |---|---|---|
-| **OpenCode, grátis** | botão **OpenCode** no topo: o terminal abre dentro do app, sem login | começar já, mesmo sem placa de vídeo forte |
-| **Modelo local** | escreva no chat; usa o Ollama | a conversa e a cena não saem da sua máquina |
-| **Sua chave** | Ajustes → `openai` | qualquer API compatível com a da OpenAI |
+| **OpenCode, grátis** (padrão) | o app já abre nele, sem login | começar já, mesmo sem placa de vídeo forte |
+| **Sua chave** | Ajustes → **API com chave**: Anthropic, OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI ou outra compatível | não ficar preso ao limite grátis |
+| **Modelo local** | Ajustes → **neste computador**; usa o Ollama e baixa uns 12 GB | a conversa e a cena não saem da sua máquina |
 
-No OpenCode, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O uso grátis tem limite: depois de muito uso no mesmo dia, ele para no meio e pode levar horas para voltar. A cena fica salva, e dá para continuar depois ou trocar para o modelo local. O OpenCode pode mudar os modelos grátis e o limite quando quiser.
+O modelo local usa a sua placa de vídeo, a memória e o processador, e pode deixar o computador lento ou travar. Por isso o app pede confirmação antes de ligar.
+
+Com chave, escolha o serviço, cole a chave, escolha o modelo na lista e salve: a conversa passa para o chat do Meshloom. O serviço cobra o uso na sua conta; o OpenRouter também tem modelos grátis. Cada chave fica cifrada no seu computador e só vai para o serviço dela.
+
+No OpenCode e com chave, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O uso grátis tem limite: depois de muito uso no mesmo dia, ele para no meio, e o app avisa quando volta. A cena fica salva, e dá para continuar depois ou trocar para o modelo local. O OpenCode pode mudar os modelos grátis e o limite quando quiser.
 
 Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impressão 3D), FBX, OBJ e `.blend`, na pasta `.meshloom\exports` do seu usuário.
 
@@ -100,7 +101,7 @@ Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impress�
 
 ![Lago com montanha nevada ao fundo e cena de estrada em low poly](docs/media/natureza.jpg)
 
-- **Natureza:** árvores de 8 tipos com folha e casca, arbusto, flor, capim, pedra, montanha, dunas e lago. Cada número de semente dá uma planta diferente.
+- **Natureza:** árvores de 8 tipos com folha e casca, 17 plantas de vaso, horta, trepadeira, cogumelo, coral, folha solta, arbusto, flor, capim, pedra, montanha, dunas e lago. Cada número de semente dá uma planta diferente.
 - **Luz pronta:** dia, manhã, fim de tarde, noite, interior e três estúdios, já no tamanho da cena.
 - **Low poly:** qualquer peça tem versão leve e facetada, para jogo. Pessoa, animal e modelo importado também convertem, e a animação continua.
 
@@ -125,13 +126,33 @@ Clique numa peça e abra a aba **Ajustar**: medida, cor, material, estilo, posi�
 
 </details>
 
+### Prédios, ruas e cidades
+
+![Cruzamento com semáforos, prédios, lojas e um dinossauro ao fundo](docs/media/cidade.jpg)
+
+"Um hotel de 12 andares com letreiro." "Um cruzamento com semáforo." São 21 tipos de prédio prontos: residencial, comercial, torre de vidro, arranha-céu, hospital, escola, igreja, shopping, galpão, posto, obra e outros.
+
+- **Inteiro ou em componentes:** cada fachada, laje, cobertura, toldo e letreiro é uma peça solta. A casa também: cada parede, janela, porta, piso e telhado. Peça "junta tudo numa peça só" ou "separa em componentes" e fique com as duas versões.
+- **Componentes:** 13 fachadas, letreiro com o seu texto, elevador, escada rolante, portão, forro, divisória, revestimento, marquise, ar-condicionado, caixa-d'água, andaime, grua.
+- **Rua:** avenida, rotatória, ponte, túnel, semáforo de braço e de pedestre, placa com texto, pintura, poste, banca, cone, passarela.
+
+### Monstros, roupas e armaduras
+
+![Dragão, cavaleiro, maga, ogro, golem, esqueleto, goblin, aranha e slime](docs/media/monstros.jpg)
+
+"Um dragão azul de duas cabeças com chifre de carneiro." São 36 monstros prontos, e o tipo **livre** monta qualquer outro: 16 corpos, 20 cabeças, chifres, asas, braços, pernas, caudas, cascos e 21 peles.
+
+- **Peça por peça:** troque só a cabeça, a asa ou o olho; o resto fica.
+- **Movimento:** parado, andar, voar, atacar e rugir, em ciclo que repete.
+- **Vestir:** 43 peças, de chapéu, óculos e mochila a armadura completa, capa e espada, no tamanho de cada corpo, de criança a ogro. Seguem a pose.
+
 ### Peças modulares
 
 ![Casa com varanda, apartamento mobiliado, castelo e fábrica](docs/media/pecas.jpg)
 
 "Uma casa de dois quartos com varanda." "Um castelo com quatro torres." "Uma linha de produção." A IA monta com peças que já se encaixam, em medida real e com textura.
 
-- **56 peças com medida, estilo, material e cor à escolha:** parede, telhado, escada, móvel, bancada, rua, torre, engrenagem, tubo, roda, esteira, contêiner e outras.
+- **113 peças em mais de 480 variações, com medida, material e cor à escolha:** parede, telhado, escada, móvel, bancada, torre, engrenagem, tubo, roda, esteira, contêiner e outras.
 - **Casa pela planta:** cada letra é um cômodo; paredes, portas, janelas, pisos e telhado saem prontos.
 - **Cidade, castelo ou fase de jogo pelo mapa:** ruas e muralhas se ligam sozinhas, com curva e cruzamento.
 - **854 peças prontas em estilo de jogo:** cidade, masmorra, restaurante, base espacial, halloween e vila medieval.
@@ -148,7 +169,7 @@ As quatro cenas foram montadas por script com as mesmas ferramentas que a IA usa
 
 As receitas são as **habilidades** do Meshloom, em [`app/skills`](app/skills): medidas reais, método e um exemplo testado no Blender. A que combina com o pedido entra sozinha na conversa, e o modelo abre as outras quando precisa.
 
-- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, low poly, ambiente, casa e cidade, peças modulares, personagem, rosto e cabelo, animal, robô, material e luz.
+- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, low poly, ambiente, casa e cidade, prédio, rua, peças modulares, personagem, monstro, roupa e equipamento, rosto e cabelo, animal, robô, material e luz.
 - **Animar:** objeto com peso, dobradiça e mecanismo, loop, caminhada, gesto, câmera, sonoplastia.
 
 Para ensinar algo novo, crie uma pasta com um `SKILL.md`; o formato está em [Desenvolvimento](docs/08-development.md).
@@ -167,7 +188,7 @@ Esta cena foi montada por [um script](blender/examples/reading_corner.py) que s�
 1. **O Blender é o palco.** O viewport do usuário é a saída principal do produto; a UI do Meshloom é a mesa de trabalho ao redor dele.
 2. **Vivacidade é uma propriedade de sistemas, não um efeito de UI.** Exige narração, despacho imediato de tools, eventos de cena, checkpoints (alvo) e transparência de espera — cinco camadas que se cobrem.
 3. **O LLM é o componente mais lento.** Nenhum feedback visual pode depender de um turno do modelo. O Blender fala primeiro; o modelo narra e decide.
-4. **Model-agnostic de verdade.** O mesmo contrato funciona hoje com Ollama, OpenAI e OpenCode; Anthropic, Gemini, Grok, DeepSeek, LM Studio, llama.cpp e vLLM são alvo, não código atual. Modelos locais recebem toolsets menores e decodificação restrita.
+4. **Model-agnostic de verdade.** O mesmo contrato funciona hoje com OpenCode, Ollama, Anthropic, OpenAI e os serviços compatíveis com ela (OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI, LM Studio). Modelos locais recebem toolsets menores e decodificação restrita.
 
 ## Não-negociável
 
@@ -197,7 +218,7 @@ Electron (React 19)  ──  Agent Runtime  ──  Provider (Ollama/OpenAI)
 - MCP externo é alvo na camada de tools; o fio do Blender é um protocolo binário próprio, porque MCP não tem canal de vídeo.
 - Event log em SQLite: histórico, retomada da sessão e auditoria; branching é alvo.
 - Undo nativo por tool; snapshot por beat é alvo.
-- Espelho 640×360 a 24 fps por padrão (`MESHLOOM_MIRROR_FPS`, 1–60); o usuário pode trabalhar no Blender em outro monitor.
+- Espelho 640×360 a até 24 fps (`MESHLOOM_MIRROR_FPS`, 1–60), desenhado só quando a cena ou a vista muda; o usuário pode trabalhar no Blender em outro monitor.
 - O espelho é controlável sem passar pelo modelo: linha do tempo (play/pause, arrastar para um quadro, repetir), orbitar, clicar para selecionar, arrastar peça e o player de áudio no card da voz — cada um vai direto ao addon por IPC, e o quadro voltando no evento `playback` mantém a UI sincronizada com um play iniciado dentro do próprio Blender.
 
 ## Documentos
@@ -222,15 +243,15 @@ cd app
 npm start
 ```
 
-`npm start` instala as dependências do Node que faltarem, compila o renderer e abre o Electron. O resto o app confere sozinho no quadro **esta máquina**, em Ajustes: Blender, o motor do provedor escolhido (Ollama e seus modelos, ou OpenCode) e o Rhubarb. Faltando algo essencial, os Ajustes abrem nesse quadro e instalam com um clique, das fontes oficiais.
+`npm start` instala as dependências do Node que faltarem, compila o renderer e abre o Electron. O resto o app confere sozinho no quadro **esta máquina**, em Ajustes: Blender, o motor do provedor escolhido (Ollama e seus modelos, ou OpenCode) e o Rhubarb. No OpenCode, que é o padrão, o que faltar é baixado sozinho ao abrir; nos outros provedores, os Ajustes abrem nesse quadro e instalam com um clique. Tudo vem das fontes oficiais.
 
 O Blender roda **sem janela**: o app sobe o motor em segundo plano, mostra o espelho ao vivo e salva a cena em `~/.meshloom/session.blend`, de onde ela volta na próxima abertura. Para mexer com a mão, clique em **Blender 5.x** no topo: a mesma cena abre na janela do Blender, e ao fechá-la o motor sem janela volta.
 
 Provedores, em Ajustes:
 
-- **ollama** (padrão): modelo local, nada sai da máquina. A velocidade depende da placa e do que mais a estiver usando.
-- **opencode**: o [OpenCode](https://opencode.ai) conduz o modelo no chat do Meshloom, com os modelos locais ou pagos configurados nele. Os gratuitos são recusados por este caminho (medido em 2026-12-26); para eles, use o botão **OpenCode** no topo, que abre o OpenCode de verdade com as ferramentas do Meshloom.
-- **openai**: qualquer API compatível, com chave.
+- **ollama** (nos Ajustes, "neste computador"): modelo local, nada sai da máquina. Pede confirmação, porque usa a placa e a memória e pode travar o computador.
+- **opencode** (padrão): abre direto o terminal dele, com um modelo grátis. No chat do Meshloom, o [OpenCode](https://opencode.ai) conduz o modelo com os modelos locais ou pagos configurados nele. Os gratuitos são recusados por este caminho (medido em 2026-12-26); para eles, use o botão **OpenCode** no topo, que abre o OpenCode de verdade com as ferramentas do Meshloom.
+- **API com chave**: Claude pelo SDK oficial da Anthropic; OpenAI, OpenRouter, Gemini, Groq, DeepSeek, Mistral, xAI e qualquer outra pela API compatível com a da OpenAI.
 
 Um exemplo do que as tools de modelagem fazem está em [`blender/examples/reading_corner.py`](blender/examples/reading_corner.py): poltrona, mesa torneada, luminária, chaleira, livros e planta, só com chamadas de tool.
 
@@ -259,7 +280,7 @@ blender --background --factory-startup --python blender/tests/test_living.py
 blender --background --factory-startup --python blender/tests/test_modules.py
 ```
 
-São 20 arquivos e 1628 checks em 2026-12-27 (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 21 arquivos em 2026-12-27; o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('meshloom', {
   readArtifact: (filePath) => ipcRenderer.invoke('artifact:read', filePath),
   getSettings: () => ipcRenderer.invoke('settings:get'),
   saveSettings: (settings) => ipcRenderer.invoke('settings:save', settings),
+  openKeyPage: (service) => ipcRenderer.invoke('service:key-page', service),
   listModels: (draft) => ipcRenderer.invoke('models:list', draft),
   meshStatus: (force) => ipcRenderer.invoke('mesh:status', force),
   meshWeightsDownload: () => ipcRenderer.invoke('mesh:weights:download'),

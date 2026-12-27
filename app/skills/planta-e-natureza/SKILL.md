@@ -2,13 +2,14 @@
 name: planta-e-natureza
 description: Árvore, flor, arbusto, grama, pedra, montanha, lago e paisagem inteira, com variação natural.
 metadata:
-  gatilhos: "árvore, planta, flor, folha, folhagem, galho, arbusto, grama, floresta, jardim, pedra, rocha, montanha, terreno, cacto, coqueiro, palmeira, natureza, paisagem, praia, lago"
+  gatilhos: "vaso, horta, trepadeira, hera, cogumelo, samambaia, suculenta, bambu, coral, alga, árvore, planta, flor, folha, folhagem, galho, arbusto, grama, floresta, jardim, pedra, rocha, montanha, terreno, cacto, coqueiro, palmeira, natureza, paisagem, praia, lago"
 ---
 
 # Planta e natureza
 
 `add_module` tem tudo pronto, com casca, folha e pedra de verdade:
 
+- Peças menores: `planta` (17 espécies em vaso), `folha` (10 formatos, para montar planta própria), `galho`, `trepadeira` na parede, `folhas_soltas` no chão, `horta` (12 verduras e frutas), `cogumelo`, `aquatica` (alga, coral, vitória-régia) e `vaso`.
 - `arvore`: carvalho, pinheiro, palmeira, betula, cipreste, seca, desenho. `detail_color` muda a folha (#C8641E é outono).
 - `arbusto`: natural, florido, topiaria, cerca_viva. `flor`: margarida, tulipa, girassol, com `count` flores. `capim`: gramado ou trigo.
 - `pedra`, `tronco` (tora ou toco), `terreno` (colinas, montanha, dunas, vulcao), `agua` (mar ou lago).

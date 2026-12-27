@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, MessageChannelMain, session: electronSession } = require('electron')
+const { app, BrowserWindow, ipcMain, MessageChannelMain, session: electronSession, shell } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Bridge } = require('./bridge.cjs')
@@ -9,7 +9,8 @@ const { loadConfig, publicConfig, saveConfig, listModels } = require('./config.c
 const { saveReferenceImages, mimeForPath } = require('./references.cjs')
 const { createSeekQueue } = require('./playback.cjs')
 const { Engine, launchSpec, stateDir } = require('./engine.cjs')
-const { DIRECT_MODEL, directSpec, findOpencode } = require('./opencode.cjs')
+const { SERVICES } = require('./services.cjs')
+const { DIRECT_MODEL, directSpec, findOpencode, listOpencodeModels, pickFreeModel } = require('./opencode.cjs')
 const { checkMachine, installMissing } = require('./setup.cjs')
 const { discover, statusBrief, ensureCheckpoint, CHECKPOINT } = require('./meshgen.cjs')
 
@@ -54,6 +55,9 @@ let playbackLive = null
 const PANEL_TOOLS = new Set([
   'edit_module',
   'edit_vehicle',
+  'edit_building',
+  'edit_house',
+  'edit_monster',
   'edit_human',
   'edit_sound',
   'set_transform',
@@ -184,6 +188,8 @@ function createWindow() {
     },
   })
   win.once('ready-to-show', () => win.show())
+  for (const event of ['minimize', 'hide']) win.on(event, () => mirror && mirror.setPaused(true))
+  for (const event of ['restore', 'show']) win.on(event, () => mirror && mirror.setPaused(false))
   const devUrl = process.env.MESHLOOM_DEV_URL
   if (devUrl) {
     win.loadURL(devUrl)
@@ -365,17 +371,23 @@ function setupIpc() {
     const result = saveConfig(draft)
     if (result.ok) {
       const provider = config.provider
-      const switched = result.config.model !== config.model || result.config.visionModel !== config.visionModel
+      const switched = result.config.provider !== config.provider || result.config.service !== config.service || result.config.model !== config.model || result.config.visionModel !== config.visionModel
       config = result.config
       emit({ type: 'settings.updated', data: publicConfig(config) })
       if (switched) {
         warmedWithContext = false
         warmModels()
       }
-      if (switched || provider !== config.provider) void refreshSetup()
+      if (switched || provider !== config.provider) void prepareMachine()
       return { ok: true, config: publicConfig(config) }
     }
     return { ok: false, errors: result.errors || [] }
+  })
+
+  // Só as páginas da nossa lista abrem no navegador do usuário.
+  ipcMain.handle('service:key-page', (_event, id) => {
+    const service = Object.hasOwn(SERVICES, String(id)) ? SERVICES[id] : null
+    if (service && service.keyUrl) void shell.openExternal(service.keyUrl)
   })
 
   ipcMain.handle('models:list', async (_event, draft) => {
@@ -613,14 +625,26 @@ function setupIpc() {
     const { server, instructions } = await agent.serveOpencode()
     closeTerminal()
     directServer = server
-    const model = config.provider === 'opencode' && config.model ? config.model : DIRECT_MODEL
+    const wanted = config.provider === 'opencode' && config.model ? config.model : DIRECT_MODEL
+    const patience = new Promise((resolve) => setTimeout(resolve, 8000, null))
+    const model = pickFreeModel(wanted, await Promise.race([opencodeModels(), patience]))
     try {
       const { cwd, env, args } = directSpec({ base: path.join(STATE_DIR, 'opencode'), model, server, instructions })
       const { cols, rows } = terminalSize(size)
       const child = require('node-pty').spawn(exe, args, { name: 'xterm-256color', cwd, env, cols, rows })
       terminal = child
+      // Junta o que chega em 30 ms: menos idas à tela, sem atraso que se note.
+      let pending = ''
+      let timer = null
       child.onData((data) => {
-        if (terminal === child) sendTerminal('terminal:data', data)
+        pending += data
+        timer =
+          timer ||
+          setTimeout(() => {
+            if (terminal === child) sendTerminal('terminal:data', pending)
+            pending = ''
+            timer = null
+          }, 30)
       })
       child.onExit(({ exitCode }) => {
         if (terminal !== child) return
@@ -645,37 +669,7 @@ function setupIpc() {
 
   ipcMain.handle('setup:check', () => refreshSetup())
 
-  ipcMain.handle('setup:install', async (_event, basicsOnly) => {
-    if (installing) return { ok: false, error: 'A instalação já está rodando.' }
-    installing = true
-    try {
-      setupStatus = await installMissing({
-        getConfig: () => {
-          config = loadConfig()
-          return config
-        },
-        basicsOnly: Boolean(basicsOnly),
-        onStatus: (status) => emit({ type: 'setup.status', data: (setupStatus = status) }),
-        onProgress: (step) => {
-          emit({ type: 'setup.progress', data: step })
-          // Blender chegou: o espelho liga já, sem esperar os downloads que faltam.
-          if (step.id !== 'blender' || step.phase !== 'pronto') return
-          config = loadConfig()
-          emit({ type: 'settings.updated', data: publicConfig(config) })
-          if (!bridge.connected) startEngine()
-        },
-      })
-      emit({ type: 'setup.status', data: setupStatus })
-      emit({ type: 'settings.updated', data: publicConfig(config) })
-      if (!bridge.connected) startEngine()
-      warmModels()
-      return { ok: true, status: setupStatus }
-    } catch (error) {
-      return { ok: false, error: String((error && error.message) || error) }
-    } finally {
-      installing = false
-    }
-  })
+  ipcMain.handle('setup:install', (_event, basicsOnly) => installNow(Boolean(basicsOnly)))
 }
 
 function sendTerminal(channel, payload) {
@@ -694,6 +688,58 @@ function closeTerminal() {
   if (child) child.kill()
   if (directServer) directServer.close()
   directServer = null
+}
+
+// Uma consulta por abertura do app; se falhar, a próxima conversa tenta de novo.
+let modelListing = null
+function opencodeModels() {
+  modelListing =
+    modelListing ||
+    listOpencodeModels().then((result) => {
+      if (!result.ok) modelListing = null
+      return result
+    })
+  return modelListing
+}
+
+// No caminho padrão ninguém precisa abrir os Ajustes: o que faltar é baixado ao abrir o app.
+async function prepareMachine() {
+  const status = await refreshSetup()
+  if (config.provider === 'ollama') return
+  if (findOpencode()) void opencodeModels()
+  if (status.items.some((item) => item.basic && item.installable && item.state !== 'ok')) await installNow(true)
+}
+
+async function installNow(basicsOnly) {
+  if (installing) return { ok: false, error: 'A instalação já está rodando.' }
+  installing = true
+  try {
+    setupStatus = await installMissing({
+      getConfig: () => {
+        config = loadConfig()
+        return config
+      },
+      basicsOnly,
+      onStatus: (status) => emit({ type: 'setup.status', data: (setupStatus = status) }),
+      onProgress: (step) => {
+        emit({ type: 'setup.progress', data: step })
+        // Blender chegou: o espelho liga já, sem esperar os downloads que faltam.
+        if (step.id !== 'blender' || step.phase !== 'pronto') return
+        config = loadConfig()
+        emit({ type: 'settings.updated', data: publicConfig(config) })
+        if (!bridge.connected) startEngine()
+      },
+    })
+    emit({ type: 'setup.status', data: setupStatus })
+    emit({ type: 'settings.updated', data: publicConfig(config) })
+    if (!bridge.connected) startEngine()
+    warmModels()
+    return { ok: true, status: setupStatus }
+  } catch (error) {
+    return { ok: false, error: String((error && error.message) || error) }
+  } finally {
+    installing = false
+  }
 }
 
 async function refreshSetup() {
@@ -799,7 +845,7 @@ app.whenReady().then(() => {
   wireBridge()
   wireMirror()
   void warmModels()
-  void refreshSetup()
+  void prepareMachine()
   // Só sobe motor próprio se nenhum Blender já estiver atendendo.
   void bridge.waitForConnection(1500).then((ok) => {
     if (!ok && !quitting) startEngine()

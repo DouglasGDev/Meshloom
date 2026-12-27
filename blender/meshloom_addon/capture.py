@@ -90,6 +90,45 @@ def view_ray(space, region, u, v):
     return near, (far - near).normalized()
 
 
+def view_state():
+    """O que muda a imagem sem passar pela cena: câmera do editor, sombreamento e overlay."""
+    if bpy.app.background:
+        # Sem laço de janela ninguém reavalia a cena. Sem mudança pendente isto custa 1 µs; com
+        # mudança, chama depsgraph_update_post e o servidor sabe que precisa redesenhar.
+        bpy.context.view_layer.update()
+    _, _, space, region = scene_mod.find_view3d()
+    if space is None:
+        raise RuntimeError("Nenhuma área 3D encontrada na janela do Blender.")
+    r3d, shading, overlay = space.region_3d, space.shading, space.overlay
+    sc = bpy.context.scene
+    return (
+        tuple(r3d.view_location), tuple(r3d.view_rotation), r3d.view_distance, r3d.view_perspective,
+        space.lens, shading.type, shading.light, shading.color_type, shading.show_shadows,
+        shading.show_cavity, overlay.show_overlays, overlay.show_bones, overlay.show_floor,
+        sc.frame_current, scene_mod.rev(), sc.camera.name if sc.camera else "",
+        tuple(o.name for o in bpy.context.selected_objects[:20]),
+    )
+
+
+def go_light():
+    """Placa que não acompanha: tira sombra e contorno da vista sólida. Render e foto não mudam."""
+    _, _, space, _ = scene_mod.find_view3d()
+    if not bpy.app.background or space is None or not space.shading.show_shadows:
+        return False
+    space.shading.show_shadows = False
+    space.shading.show_cavity = False
+    return True
+
+
+def _samples(moving):
+    """Uma amostra enquanto mexe, a imagem limpa quando para."""
+    eevee = bpy.context.scene.eevee
+    wanted = 1 if moving else 16
+    if bpy.app.background and eevee.taa_samples != wanted:
+        eevee.taa_samples = wanted
+        bpy.context.view_layer.update()
+
+
 def _draw_into(offscreen, space, region, width, height):
     view = space.region_3d
     if bpy.app.background:
@@ -120,11 +159,13 @@ def _flip_rows(data, width, height):
     )
 
 
-def capture(width=MIRROR_WIDTH, height=MIRROR_HEIGHT):
+def capture(width=MIRROR_WIDTH, height=MIRROR_HEIGHT, moving=False):
     """Return (rgba_top_down, elapsed_ms). Must run on the main thread."""
     _, _, space, region = scene_mod.find_view3d()
     if space is None or region is None:
         raise RuntimeError("Nenhuma área 3D encontrada na janela do Blender.")
+    if space.shading.type in ("MATERIAL", "RENDERED"):
+        _samples(moving)
     t0 = time.perf_counter()
     offscreen = _get_offscreen(width, height)
     raw = _draw_into(offscreen, space, region, width, height)

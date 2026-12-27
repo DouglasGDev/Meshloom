@@ -1497,3 +1497,23 @@ Schema em [`catalog_schemas.json`](../blender/meshloom_addon/catalog_schemas.jso
 - **Painel Ajustar**: `object_form` devolve os campos da peça e o app edita pelas mesmas tools, com lista fechada em [`main.cjs`](../app/electron/main.cjs). `scene_sound` entrega a mixagem, que o app toca em sincronia com o quadro.
 
 Testes: [`test_vehicles.py`](../blender/tests/test_vehicles.py) e [`test_sound_stage.py`](../blender/tests/test_sound_stage.py). Os de som pulam sem a biblioteca.
+
+## 22. Implementado: conjuntos em componentes, prédios, monstros e roupa
+
+| Tool | O que faz |
+|---|---|
+| `add_building` / `edit_building` | 21 tipos de prédio, com fachada, térreo, cobertura e acessórios trocáveis |
+| `build_house` com `version` componentes / `edit_house` | a mesma planta com cada parede, janela, porta, piso e telhado solto |
+| `add_monster` / `edit_monster` / `animate_monster` | 36 monstros e o tipo livre; ciclo de parado, andar, voar, atacar e rugir |
+| `wear_item` | veste acessório, armadura ou arma em pessoa ou monstro, no tamanho do corpo |
+| `make_version` | junta um conjunto numa malha só ou separa em componentes |
+
+- **Conjunto** ([`assembly.py`](../blender/meshloom_addon/assembly.py)): uma raiz com a receita e peças que são módulos comuns do `add_module`. Tipo novo é uma `Family` com `check` (valida e completa), `plan` (devolve as `Piece`) e `fields` (painel). Cada peça guarda a receita que veio do conjunto (`meshloom_own`) e a atual (`meshloom_spec`): ao refazer, a diferença entre as duas é o que a pessoa mudou, e é somada ao molde novo. Lugar, malha editada e animação também ficam; `reset` refaz tudo.
+- **Prédio** ([`buildings.py`](../blender/meshloom_addon/buildings.py)): tipo novo é uma linha em `KINDS`. A peça `fachada` ([`modules_facade.py`](../blender/meshloom_addon/modules_facade.py)) cobre vários andares com `floors` e `count`, então uma torre de 24 andares são 17 objetos.
+- **Carne** ([`organic.py`](../blender/meshloom_addon/organic.py)): bolas, membros e cortes num campo de distância, virando quads lisos por rede de superfície em numpy. Roupa é a mesma pele cortada nas aberturas e engrossada para dentro (`hollow`, `open`).
+- **Monstro** ([`monsters.py`](../blender/meshloom_addon/monsters.py), [`modules_monster.py`](../blender/meshloom_addon/modules_monster.py)): a origem de cada peça é a junta. `BODY` e `HEAD` dizem onde cada uma se prende; cabeça nova é um ramo em `cabeca` e uma linha em `HEAD`. A raiz é o corpo, no alto das pernas; `location_m` continua sendo o chão (`lift`).
+- **Vestir** ([`wear.py`](../blender/meshloom_addon/wear.py)): em pessoa, mede a malha presa a cada osso, com a roupa, porque a pele coberta não existe; em monstro, usa a peça. `edit_human` refaz a pessoa e veste tudo de novo.
+- **Versões** ([`houses.py`](../blender/meshloom_addon/houses.py)): ao juntar, cada face guarda de que peça veio, e separar devolve as mesmas peças. Malha sem essa marca se separa por ilhas soltas, ou por material se passar de 160 ilhas.
+- **Rua e plantas**: [`modules_street.py`](../blender/meshloom_addon/modules_street.py) usa as alturas da `rua` (asfalto 0,12, calçada 0,27); [`modules_plants.py`](../blender/meshloom_addon/modules_plants.py) tem folha solta para montar planta própria.
+
+Testes: [`test_sets.py`](../blender/tests/test_sets.py) (`-- predios`, `-- monstros` ou `-- resto` roda uma parte).

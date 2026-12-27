@@ -241,6 +241,28 @@ function directConfig({ url, token }) {
   return { mcp: { meshloom: mcpEntry({ url, token }) }, permission: { bash: 'deny', edit: 'deny', external_directory: 'deny' } }
 }
 
+// A janela de limite do OpenCode é uma animação de tela cheia, a uns 300 KB por segundo, e isso trava
+// máquina fraca. Usa as preferências dele mesmo ("toggle animations" e "don't show again"), num
+// estado só nosso: o limite continua escrito na conversa, o Meshloom avisa e cita a assinatura, e o
+// que a pessoa mudar ali dentro continua valendo.
+const QUIET = { animations_enabled: false, go_upsell_dont_show: true }
+
+function quietState(base) {
+  const home = path.join(base, 'estado')
+  const file = path.join(home, 'opencode', 'kv.json')
+  let saved = {}
+  try {
+    saved = JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    // Primeira vez, ou arquivo ilegível: começa do zero.
+  }
+  if (Object.keys(QUIET).some((key) => !(key in saved))) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, JSON.stringify({ ...QUIET, ...saved }), 'utf8')
+  }
+  return home
+}
+
 function directSpec({ base, model, server, instructions }) {
   const cwd = path.join(base, 'conversa')
   fs.mkdirSync(cwd, { recursive: true })
@@ -248,8 +270,16 @@ function directSpec({ base, model, server, instructions }) {
   return {
     cwd,
     args: ['-m', model],
-    env: childEnv({ ...accountEnv(model, base), OPENCODE_CONFIG_CONTENT: JSON.stringify(directConfig(server)) }),
+    env: childEnv({ XDG_STATE_HOME: quietState(base), ...accountEnv(model, base), OPENCODE_CONFIG_CONTENT: JSON.stringify(directConfig(server)) }),
   }
+}
+
+// Os grátis mudam com o tempo. Se o escolhido saiu do ar, vai outro grátis, de preferência com visão.
+function pickFreeModel(wanted, listing) {
+  if (!isFreeModel(wanted) || !listing || !listing.ok || listing.models.includes(wanted)) return wanted
+  const free = listing.info.filter((model) => model.free)
+  const pick = free.find((model) => model.vision) || free[0]
+  return pick ? pick.name : wanted
 }
 
 function explainFailure(text) {
@@ -379,6 +409,7 @@ module.exports = {
   findOpencode,
   listOpencodeModels,
   parseModels,
+  pickFreeModel,
   runConfig,
   runOpencode,
 }

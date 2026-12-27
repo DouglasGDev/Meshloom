@@ -55,6 +55,24 @@ function NumberField({ field, busy, onCommit }) {
   )
 }
 
+// Texto livre (letreiro, placa): aplica no Enter ou ao sair.
+function TextField({ field, busy, onCommit }) {
+  const [draft, setDraft] = useState(field.value)
+  useEffect(() => setDraft(field.value), [field.value])
+  return (
+    <input
+      type="text"
+      value={draft}
+      maxLength={24}
+      disabled={busy}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => draft !== field.value && onCommit(draft)}
+      onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+      aria-label={field.label}
+    />
+  )
+}
+
 function ColorField({ field, busy, onCommit }) {
   const [draft, setDraft] = useState(field.value)
   const timer = useRef(0)
@@ -126,6 +144,8 @@ function Field({ field, busy, onCommit }) {
           onChange={(event) => onCommit(event.target.checked)}
           aria-label={field.label}
         />
+      ) : field.type === 'text' ? (
+        <TextField field={field} busy={busy} onCommit={onCommit} />
       ) : field.type === 'color' ? (
         <ColorField field={field} busy={busy} onCommit={onCommit} />
       ) : (
@@ -214,7 +234,7 @@ export default function AdjustTab({ state }) {
     return (
       <div className="ins-empty">
         <Icon name="move" size={18} />
-        <span>Clique numa peça na vista para ajustar medida, cor, estilo e posição.</span>
+        <span>Clique numa peça na vista ou na lista da aba Cena para ajustar medida, cor, estilo e posição.</span>
       </div>
     )
   }
@@ -227,6 +247,11 @@ export default function AdjustTab({ state }) {
         <span>{pretty(form.title)}</span>
         {busy && <em>aplicando…</em>}
       </header>
+      {form.whole && (
+        <button type="button" className="btn-ghost adj-whole" onClick={() => window.meshloom.scenePick({ object: form.whole })}>
+          Ajustar o conjunto {form.whole}
+        </button>
+      )}
       {error && (
         <div className="adj-error">
           <span>{error}</span>

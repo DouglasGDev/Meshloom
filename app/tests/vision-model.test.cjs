@@ -1,7 +1,12 @@
 const test = require('node:test')
 const assert = require('node:assert')
+const fs = require('node:fs')
 const http = require('node:http')
+const os = require('node:os')
+const path = require('node:path')
+const { execFileSync } = require('node:child_process')
 const { parseCapabilities, modelCapabilities, DEFAULTS, VISION_KEEP_ALIVE } = require('../electron/config.cjs')
+const { isFreeModel } = require('../electron/opencode.cjs')
 const { streamChat } = require('../electron/provider.cjs')
 const { buildSystemPrompt } = require('../electron/prompt.cjs')
 const { Agent } = require('../electron/agent.cjs')
@@ -75,13 +80,31 @@ test('capabilities do provedor viram visão, tools e thinking', () => {
   assert.equal(parseCapabilities(null).vision, false)
 })
 
-test('padrão do Meshloom é um modelo que vê, sem raciocínio, e revisa por um maior', () => {
-  assert.equal(DEFAULTS.model, 'qwen3-vl:4b-instruct')
-  assert.equal(DEFAULTS.visionModel, 'qwen3-vl:8b-instruct')
+test('padrão do Meshloom é o OpenCode com um modelo grátis, que não pede login', () => {
+  assert.equal(DEFAULTS.provider, 'opencode')
+  assert.ok(isFreeModel(DEFAULTS.model))
   assert.equal(DEFAULTS.vision, true)
   assert.equal(DEFAULTS.think, false)
-  assert.match(DEFAULTS.model, /instruct$/)
-  assert.match(DEFAULTS.visionModel, /instruct$/)
+})
+
+test('modelo local gravado sem o aviso volta ao padrão; confirmado, fica', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mesh-cfg-'))
+  const env = { ...process.env, USERPROFILE: home, HOME: home }
+  for (const key of Object.keys(env)) if (/^MESHLOOM_/.test(key)) delete env[key]
+  const run = (code) =>
+    JSON.parse(execFileSync(process.execPath, ['-e', `const c=require('./electron/config.cjs');${code}`], { cwd: path.join(__dirname, '..'), env }))
+  const file = path.join(home, '.meshloom', 'config.json')
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const old = { provider: 'ollama', model: 'qwen3-vl:4b-instruct', temperature: 0.4 }
+  fs.writeFileSync(file, JSON.stringify(old))
+  const show = 'const x=c.loadConfig();console.log(JSON.stringify([x.provider,x.model,x.temperature]))'
+  assert.deepEqual(run(show), ['opencode', DEFAULTS.model, 0.4])
+  // Mexer em outra coisa não reativa o local por baixo.
+  run('console.log(JSON.stringify(c.saveConfig({temperature:0.2}).ok))')
+  assert.deepEqual(run(show), ['opencode', DEFAULTS.model, 0.2])
+  run("console.log(JSON.stringify(c.saveConfig({provider:'ollama',model:'m:1'}).ok))")
+  assert.deepEqual(run(show), ['ollama', 'm:1', 0.2])
+  fs.rmSync(home, { recursive: true, force: true })
 })
 
 test('modelCapabilities lê /api/show do Ollama e marca o que é cego', async () => {

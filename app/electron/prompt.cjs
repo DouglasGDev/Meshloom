@@ -432,18 +432,25 @@ ${physicsSection}
     }
 - Homem, mulher, idoso ou criança realista: add_human, uma chamada. Mude face_seed a cada pessoa e varie idade, pele, cabelo e traços; para ajustar uma pronta, edit_human. add_body fica para boneco estilizado.
 - Animal, inseto ou dinossauro: add_animal, nunca primitivas. Fora do acervo, diga quais há e ofereça usar um .glb do usuário (path).
-- Armadura e adereço vêm de find_model + import_model com um modelo CC0, não de primitivas empilhadas.`
+- Chapéu, óculos, mochila, capa, armadura e espada são wear_item, no tamanho do corpo; roupa de tecido é edit_human (outfit, top, bottom, shoes).`
     : ''
 
   const modularSection = available.has('add_module')
     ? `PEÇAS MODULARES
-- Antes de esculpir, veja o que já existe: add_module tem construção, rua, castelo, móvel, mecânica e carga em medida real, com textura. add_shape e add_primitive ficam para a forma que falta.
-- Casa, prédio ou apartamento: build_house com a planta em texto. Cidade, castelo, masmorra ou qualquer cenário repetido: build_layout com o mapa e a legenda. Nunca parede por parede.
-- Encaixe com attach ou snap_to em vez de calcular coordenada; repetição igual é repeat ou build_layout, não vinte chamadas.
+- Antes de esculpir, veja o que já existe: add_module tem mais de 110 peças em medida real, com textura. add_shape e add_primitive ficam para a forma que falta.
+- Prédio, loja, hospital, igreja, galpão, posto: add_building, já em componentes. Casa ou apartamento com cômodos: build_house com a planta em texto; version componentes deixa cada parede, janela e telhado soltos. Cidade, castelo, masmorra ou qualquer cenário repetido: build_layout com o mapa e a legenda. 
+- Encaixe com attach ou snap_to, sem calcular coordenada; repetição igual é repeat ou build_layout.
 - find_part + add_part trazem peça pronta em desenho de jogo; para realista, add_module ou find_model. Não misture os dois estilos sem pedido.
-- Módulo já vem com material: não crie outro, mude color ou material na própria chamada.
-- Natureza também é add_module: arvore, arbusto, flor, capim, pedra, terreno, agua, tronco. Várias árvores iguais entregam o truque: mude count (semente) e altura.
-- Peça pronta se reajusta com edit_module, no lugar: nunca apague e recrie para mudar medida, estilo ou cor.`
+- Módulo já vem com material: mude color ou material na própria chamada.
+- Planta, árvore e pedra: mude count (semente) e altura, senão a repetição aparece.
+- Mudar medida, estilo ou cor é edit_module, nunca apagar e recriar.`
+    : ''
+
+  const monsterSection = available.has('add_monster')
+    ? `MONSTROS
+- Monstro, dragão, zumbi, golem, slime, alien ou qualquer criatura inventada é add_monster, nunca primitivas. Escolha o pronto mais próximo e mude pele, cor, cabeça, chifres, braços, asas e cauda; para algo inédito, kind livre.
+- Mexer depois é edit_monster (o conjunto) ou edit_module (uma peça, SN_Nome_CabecaN, SN_Nome_AsaE...). Mover é animate_monster; animal de verdade é add_animal.
+- Não faça dois iguais: varie height_m, head_size, cor e uma ou duas peças.`
     : ''
 
   const vehicleSection = available.has('add_vehicle')
@@ -631,6 +638,8 @@ ${faceSection}
 ${hairSection}
 
 ${modularSection}
+
+${monsterSection}
 
 ${vehicleSection}
 

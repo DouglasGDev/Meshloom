@@ -161,7 +161,7 @@ Regra: uma tool em lote é aceitável **somente** se emitir progresso e diffs po
 
 > No build atual não há encode WebP/sharp: o frame RGBA cru vai do addon ao renderer por `MessagePort` e é pintado com `ImageData`. O encode em worker Node descrito abaixo é alvo, não implementado.
 
-- `GPUOffScreen` em 640×360, 24 fps por padrão (`MESHLOOM_MIRROR_FPS`, 1–60), sem overlays do Blender.
+- `GPUOffScreen` em 640×360, até 24 fps (`MESHLOOM_MIRROR_FPS`, 1–60), sem overlays do Blender. Medido em 2026-12-27 com 39 objetos e 314 mil triângulos, cena parada: de 421 quadros em 20 s para 5; no app, o Electron caiu de 40% para 2% de um núcleo e o Blender de 7% para menos de 1%.
 - RGBA cru no socket visual (≈900 KB/frame, 11 MB/s em loopback — irrelevante).
 - Encode WebP/JPEG em worker Node (sharp), 4–10 ms; `MessagePort` com `ArrayBuffer` transferível para o renderer.
 - Sem fila: se o worker ou o renderer estiver ocupado, descarta. Latência de exibição > throughput.

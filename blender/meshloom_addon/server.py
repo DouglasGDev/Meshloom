@@ -30,6 +30,12 @@ def _mirror_fps():
 
 
 MIRROR_INTERVAL = 1.0 / _mirror_fps()
+# Textura e shader carregam sem avisar: depois da última mudança o espelho redesenha nestas
+# esperas (em segundos) e para. Cena parada não gasta a placa.
+SETTLE = (0.4, 0.8, 1.6, 4.0, 8.0)
+# Parte do tempo em que a placa pode ficar no espelho; o resto é do resto da máquina.
+MIRROR_DUTY = 0.45
+SLOW_FRAME_MS = 45.0
 PLAYBACK_INTERVAL = 1.0 / 15.0
 PLAYBACK_IDLE_INTERVAL = 0.25
 DEFAULT_TIMEOUT_MS = 30000
@@ -119,6 +125,7 @@ class MirrorLink:
         self.sock = sock
         self.lock = threading.Lock()
         self.wake = threading.Condition(self.lock)
+        self.paused = False
         self.frame = None
         self.alive = True
         self.sent = 0
@@ -200,6 +207,13 @@ class MeshloomServer:
         self.touched = False
         self.unsaved = False
         self.seen_rev = self.saved_rev
+        self.save_seconds = 0.0
+        self.wake = threading.Event()
+        self.view_dirty = True
+        self.view_key = None
+        self.settled = 0
+        self.drawn_at = 0.0
+        self.slow_frames = 0
 
     # -- lifecycle ---------------------------------------------------------
 
@@ -230,6 +244,7 @@ class MeshloomServer:
         t1.start()
         t2.start()
         t3.start()
+        bpy.app.handlers.depsgraph_update_post.append(self._on_view_change)
         if not bpy.app.background:
             bpy.app.handlers.depsgraph_update_post.append(self._on_depsgraph)
             for fn, first in self._ticks():
@@ -260,9 +275,13 @@ class MeshloomServer:
         if self.touched:
             self.touched, self.unsaved, self.changed_at = False, True, now
         unsaved = self.unsaved or self.saved_rev != self.seen_rev
-        if unsaved and now - self.changed_at >= AUTOSAVE_AFTER:
+        # Cena pesada demora a gravar e trava o motor enquanto grava: espera mais entre uma e outra.
+        if unsaved and now - self.changed_at >= max(AUTOSAVE_AFTER, 10.0 * self.save_seconds):
             self.save_session()
         return 1.0
+
+    def _on_view_change(self, *_):
+        self.view_dirty = True
 
     def _on_depsgraph(self, *_):
         # Edição feita à mão na janela não passa pelas tools nem mexe na rev.
@@ -272,11 +291,13 @@ class MeshloomServer:
     def save_session(self):
         """Cena em disco para o app reabrir de onde parou, com ou sem janela."""
         temporary = SESSION_PATH + ".tmp.blend"
+        started = time.perf_counter()
         try:
             bpy.ops.wm.save_as_mainfile(filepath=temporary, copy=True, check_existing=False)
             os.replace(temporary, SESSION_PATH)
             self.saved_rev = self.seen_rev = scene.rev()
             self.unsaved = self.touched = False
+            self.save_seconds = time.perf_counter() - started
         except Exception:
             log("sessão não salva:\n" + traceback.format_exc())
 
@@ -307,7 +328,14 @@ class MeshloomServer:
                         else:
                             item[1] = time.perf_counter() + interval
                 scene.step_headless_playback()
-                time.sleep(0.002)
+                if scene.is_playing():
+                    time.sleep(0.002)
+                    continue
+                # Parado, dorme até o próximo compromisso; pedido novo acorda na hora.
+                nap = min(item[1] for item in due if item[0] is not None and item[0] != self._drain)
+                if self.wake.wait(max(0.001, min(0.25, nap - time.perf_counter()))):
+                    self.wake.clear()
+                    due[0][1] = 0.0
         except KeyboardInterrupt:
             pass
         if os.environ.get("MESHLOOM_SESSION") == "1" and scene.rev() != self.saved_rev:
@@ -319,8 +347,9 @@ class MeshloomServer:
         log("encerrando servidor")
         self.events.put(None)
         updates = bpy.app.handlers.depsgraph_update_post
-        if self._on_depsgraph in updates:
-            updates.remove(self._on_depsgraph)
+        for handler in (self._on_depsgraph, self._on_view_change):
+            if handler in updates:
+                updates.remove(handler)
         for fn, _ in self._ticks():
             try:
                 if bpy.app.timers.is_registered(fn):
@@ -482,6 +511,7 @@ class MeshloomServer:
                     continue
                 try:
                     self.queue.put(call, timeout=0.5)
+                    self.wake.set()
                 except queue.Full:
                     link.send_json(
                         {
@@ -714,6 +744,8 @@ class MeshloomServer:
                     continue
                 if not data:
                     break
+                # Janela do app minimizada: P pausa o espelho, R retoma.
+                link.paused = data[-1:] == b"P"
         except OSError:
             pass
         finally:
@@ -723,17 +755,37 @@ class MeshloomServer:
             link.close()
 
     def _mirror_tick(self):
+        """Desenha quando algo muda; parada, a cena não custa nada à placa."""
         if self.stop_event.is_set():
             return None
         with self.mirror_lock:
             link = self.mirror
-        if link is None or not link.alive:
+        if link is None or not link.alive or link.paused:
+            self.view_key = None
             return MIRROR_INTERVAL
+        now = time.perf_counter()
         try:
-            frame, ms = capture.capture()
+            key = (id(link), capture.view_state())
+        except Exception:
+            log("vista ilegível:\n" + traceback.format_exc())
+            return 1.0
+        moving = self.view_dirty or key != self.view_key
+        if moving:
+            self.settled = 0
+        elif self.settled >= len(SETTLE) or now - self.drawn_at < SETTLE[self.settled]:
+            return MIRROR_INTERVAL
+        else:
+            self.settled += 1
+        try:
+            frame, ms = capture.capture(moving=moving)
         except Exception:
             log("captura falhou:\n" + traceback.format_exc())
-            return MIRROR_INTERVAL
+            return 1.0
+        if ms > 1000.0:
+            log(f"quadro demorado do espelho: {ms / 1000.0:.1f} s")
+        self.view_key = key
+        self.view_dirty = False
+        self.drawn_at = time.perf_counter()
         self.seq = (self.seq + 1) & 0xFFFFFFFF
         header = FRAME_HEADER.pack(
             MAGIC, capture.MIRROR_WIDTH, capture.MIRROR_HEIGHT, self.seq, len(frame)
@@ -741,7 +793,12 @@ class MeshloomServer:
         link.push_frame(header + frame)
         self.stats["frames"] += 1
         self.stats["frame_ms"] = ms
-        return MIRROR_INTERVAL
+        # O primeiro quadro de cada coisa compila shader; só lentidão seguida conta.
+        self.slow_frames = self.slow_frames + 1 if moving and ms > SLOW_FRAME_MS else 0
+        if self.slow_frames >= 8 and capture.go_light():
+            log(f"espelho a {ms:.0f} ms por quadro: sombra e contorno desligados na vista")
+            self.slow_frames = 0
+        return max(MIRROR_INTERVAL - ms / 1000.0, ms / 1000.0 * (1.0 / MIRROR_DUTY - 1.0))
 
     def _stats_tick(self):
         if self.stop_event.is_set():

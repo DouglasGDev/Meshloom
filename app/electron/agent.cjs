@@ -164,6 +164,14 @@ const TIMEOUTS = {
   find_part: 60000,
   add_part: 60000,
   edit_module: 60000,
+  add_building: 120000,
+  edit_building: 120000,
+  edit_house: 120000,
+  make_version: 180000,
+  add_monster: 120000,
+  edit_monster: 120000,
+  animate_monster: 60000,
+  wear_item: 60000,
   add_vehicle: 60000,
   edit_vehicle: 60000,
   drive_vehicle: 180000,
@@ -1512,7 +1520,9 @@ function estimateTokens({ messages, tools }) {
 }
 
 function contextBudget(config) {
-  const numCtx = Number(config && config.numCtx) || 32768
+  // num_ctx é do modelo local. Serviço com chave tem janela larga, e resumir cedo perde contexto e cache.
+  const hosted = Boolean(config && config.service && config.service !== 'custom')
+  const numCtx = Math.max(hosted ? 100000 : 0, Number(config && config.numCtx) || 32768)
   return Math.max(1024, numCtx - CONTEXT_OUTPUT_RESERVE)
 }
 
@@ -1649,7 +1659,7 @@ function compactMessages({ messages, tools, budget, hard = false }) {
 
 function isContextOverflow(error) {
   const text = String((error && error.message) || error || '')
-  return /exceeds the available context size|context (?:length|window) too long|maximum context length/i.test(
+  return /exceeds the available context size|context (?:length|window) too long|maximum context length|prompt is too long|context_length_exceeded/i.test(
     text
   )
 }
@@ -1671,6 +1681,8 @@ const OBJECT_CREATORS = new Set([
   'add_animal',
   'add_module',
   'add_vehicle',
+  'add_building',
+  'add_monster',
   'build_house',
   'build_layout',
   'add_part',
@@ -3020,9 +3032,9 @@ class Agent {
             scope: 'llm',
             message: String((error && error.message) || error),
             hint:
-              config.provider === 'ollama'
+              (error && error.hint) || (config.provider === 'ollama'
                 ? 'Confira se o Ollama está rodando e se o modelo existe.'
-                : 'Confira a URL, a chave e o modelo do provedor.',
+                : 'Confira a URL, a chave e o modelo do provedor.'),
           },
         })
         endReason = 'error'

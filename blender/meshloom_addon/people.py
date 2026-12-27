@@ -1100,6 +1100,9 @@ def tool_edit_human(args):
         "action": rig.animation_data.action if rig.animation_data else None, "talk": keys.animation_data.action if keys and keys.animation_data else None,
         "values": {b.name: b.value for b in keys.key_blocks} if keys else {}, "pose": {b.name: b.matrix_basis.copy() for b in rig.pose.bones},
     }
+    from . import wear
+
+    worn = wear.undress(rig)
     before = scene.snapshot_state()
     # Constrói com outro nome primeiro: se um argumento estiver errado, a pessoa antiga continua.
     result = tool_add_human({**look, **changes, "name": "SN_Troca_" + name[3:][:30]})
@@ -1127,6 +1130,8 @@ def tool_edit_human(args):
             if hasattr(action, "slots") and len(action.slots):
                 owner.animation_data.action_slot = action.slots[0]
     bpy.context.view_layer.update()
+    for item in worn:
+        wear.tool_wear_item({**item, "object": name})
     scene.select_only(person)
     changed = scene.diff_state(before, scene.snapshot_state())
     scene.bump()

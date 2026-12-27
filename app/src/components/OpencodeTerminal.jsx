@@ -1,22 +1,47 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import Icon from './Icons.jsx'
 
+// O aviso é lido da tela pronta: no fluxo bruto as letras chegam soltas e fora de ordem.
+function screenText(term) {
+  const buffer = term.buffer.active
+  const lines = []
+  for (let row = 0; row < term.rows; row += 1) lines.push(buffer.getLine(buffer.viewportY + row)?.translateToString(true) || '')
+  return lines.join(' ').replace(/\s+/g, ' ')
+}
+
+const LIMIT = /usage exceeded|limit reached|limit exceeded|usage limit|FreeUsageLimit/i
+
+// "[retrying in 1h 9m attempt #1]" diz quando ele volta.
+function limitOn(text) {
+  if (!LIMIT.test(text)) return ''
+  const wait = /retrying in ((?:\d+\s*[dhms]\s*)+)/i.exec(text)
+  return wait ? 'em ' + wait[1].trim() : 'mais tarde'
+}
+
 // O painel fica montado mesmo fechado: esconder não pode derrubar a conversa.
-export default function OpencodeTerminal({ open, connected, onClose, onMissing }) {
+export default function OpencodeTerminal({ open, connected, setup, step, failures, model: wanted, onClose, onOpenSettings }) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
   const fitRef = useRef(null)
   const startedRef = useRef(false)
   const [note, setNote] = useState('')
   const [model, setModel] = useState('')
+  const [limited, setLimited] = useState('')
+  const items = setup?.items || []
+  const label = (id) => items.find((item) => item.id === id)?.label || id
+  const installed = items.some((item) => item.id === 'opencode' && item.state === 'ok')
+  const failed = Object.entries(failures || {})
+  const running = step?.phase === 'instalando'
 
   const start = useCallback(async () => {
     const term = termRef.current
     startedRef.current = true
     setNote('')
+    setLimited('')
     term.reset()
     fitRef.current.fit()
     try {
@@ -26,13 +51,12 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
         term.focus()
         return
       }
-      if (result?.code === 'OPENCODE_MISSING') onMissing()
       setNote(result?.error || 'O OpenCode não abriu.')
     } catch (error) {
       setNote(String(error?.message || error))
     }
     startedRef.current = false
-  }, [onMissing])
+  }, [])
 
   useEffect(() => {
     if (!open || termRef.current) return
@@ -46,6 +70,14 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(hostRef.current)
+    // Desenha o texto na placa; sem ela (ou se o contexto cair) o xterm volta ao modo comum.
+    try {
+      const webgl = new WebglAddon()
+      webgl.onContextLoss(() => webgl.dispose())
+      term.loadAddon(webgl)
+    } catch {
+      // Máquina sem WebGL2: o terminal funciona igual, só mais devagar.
+    }
     // Ctrl+V e Ctrl+C com seleção ficam com o navegador, que cola e copia; o resto é do OpenCode.
     term.attachCustomKeyEventHandler((event) => {
       const key = event.key.toLowerCase()
@@ -53,8 +85,16 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
     })
     term.onData((data) => window.meshloom.terminalInput(data))
     term.onResize(({ cols, rows }) => window.meshloom.terminalResize({ cols, rows }))
+    let watch = 0
     window.meshloom.onTerminal({
-      data: (data) => term.write(data),
+      data: (data) => {
+        watch = watch || setTimeout(() => {
+          watch = 0
+          const back = limitOn(screenText(term))
+          if (back) setLimited(back)
+        }, 1000)
+        term.write(data)
+      },
       exit: () => {
         startedRef.current = false
         setNote('O OpenCode foi encerrado.')
@@ -68,10 +108,20 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
   }, [open])
 
   useEffect(() => {
-    if (!open || !connected) return
+    if (!open || !connected || !installed) return
     if (startedRef.current) termRef.current.focus()
     else if (!note) start()
-  }, [open, connected, note, start])
+  }, [open, connected, installed, note, start])
+
+  // Trocou o modelo nos Ajustes: a conversa recomeça com ele.
+  const wantedRef = useRef(wanted)
+  useEffect(() => {
+    if (wantedRef.current === wanted) return
+    wantedRef.current = wanted
+    if (wanted && startedRef.current) start()
+  }, [wanted, start])
+
+  const retry = () => window.meshloom.setupInstall(true).catch(() => {})
 
   return (
     <section className="panel terminal-panel" aria-label="Terminal do OpenCode">
@@ -85,7 +135,7 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
             type="button"
             className="icon-btn"
             onClick={start}
-            disabled={!connected}
+            disabled={!connected || !installed}
             title="Começar outra conversa"
             aria-label="Começar outra conversa"
           >
@@ -102,7 +152,38 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
           </button>
         </div>
       </header>
-      {!connected && <div className="terminal-note">Esperando o motor do Blender ligar.</div>}
+      {running && (
+        <div className="terminal-note" role="status">
+          <span>
+            Preparando o Meshloom, só na primeira vez. <b>{label(step.id)}</b>: {step.detail || 'baixando'}
+          </span>
+          <i className="mini-spinner" />
+        </div>
+      )}
+      {!running && failed.length > 0 && (
+        <div className="terminal-note" role="alert">
+          <span>
+            Não deu para instalar {label(failed[0][0])}: {failed[0][1]}
+          </span>
+          <button type="button" className="btn-solid" onClick={retry}>
+            Tentar de novo
+          </button>
+        </div>
+      )}
+      {!running && !failed.length && !connected && (
+        <div className="terminal-note">Ligando o Blender. Leva alguns segundos.</div>
+      )}
+      {limited && (
+        <div className="terminal-note" role="alert">
+          <span>
+            O limite grátis do OpenCode acabou por enquanto e volta sozinho {limited}. Para seguir agora, use uma chave
+            sua (Anthropic, OpenAI, OpenRouter, Gemini e outros) ou assine o plano do OpenCode.
+          </span>
+          <button type="button" className="btn-ghost" onClick={onOpenSettings}>
+            Usar minha chave
+          </button>
+        </div>
+      )}
       {connected && note && (
         <div className="terminal-note">
           <span>{note}</span>
@@ -112,6 +193,10 @@ export default function OpencodeTerminal({ open, connected, onClose, onMissing }
         </div>
       )}
       <div className="terminal-host" ref={hostRef} />
+      <footer className="terminal-foot">
+        {/-free$|big-pickle$/.test(model) ? 'Modelo grátis pela internet, sem login. ' : ''}
+        Seu pedido e as imagens da cena vão para o servidor do modelo.
+      </footer>
     </section>
   )
 }

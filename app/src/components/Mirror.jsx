@@ -201,6 +201,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
   }
 
   useEffect(() => {
+    // Um pintor por quadro que chega: sem quadro novo a tela não acorda a placa.
     let raf = 0
     let pending = null
     let frames = 0
@@ -208,8 +209,10 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
     const unsubscribe = window.meshloom.onFrame((frame) => {
       pending = frame
       frames += 1
+      if (!raf) raf = requestAnimationFrame(paint)
     })
-    const tick = (now) => {
+    const paint = () => {
+      raf = 0
       if (pending) {
         const frame = pending
         pending = null
@@ -235,19 +238,21 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
           }
         }
       }
-      if (now - windowStart >= 1000) {
-        setFps(Math.round((frames * 1000 * 10) / (now - windowStart)) / 10)
-        frames = 0
-        windowStart = now
-      }
-      raf = requestAnimationFrame(tick)
     }
-    raf = requestAnimationFrame(tick)
+    const meter = setInterval(() => {
+      const now = performance.now()
+      setFps(Math.round((frames * 10000) / (now - windowStart)) / 10)
+      frames = 0
+      windowStart = now
+    }, 1000)
     return () => {
+      clearInterval(meter)
       cancelAnimationFrame(raf)
       unsubscribe()
     }
   }, [])
+
+  const preparing = state.setupStep?.phase === 'instalando' ? state.setupStep : null
 
   const launch = () => {
     if (blenderCommand && blenderCommand.ok === false) {
@@ -288,8 +293,11 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
           <span className="vp-chip">
             {mirror?.width || 640}×{mirror?.height || 360}
           </span>
-          <span className={`vp-chip ${fps >= 8 ? 'good' : ''}`}>
-            {fps ? `${String(fps).replace('.', ',')} fps` : '— fps'}
+          <span
+            className={`vp-chip ${!fps || fps >= 8 ? 'good' : ''}`}
+            title="Com a cena parada o Blender não redesenha, para não gastar a placa de vídeo."
+          >
+            {fps ? `${String(fps).replace('.', ',')} fps` : 'parado'}
           </span>
           {stats?.capture_ms !== undefined && (
             <span className="vp-chip">{fmtMs(stats.capture_ms)}</span>
@@ -312,8 +320,12 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
               <Icon name="display" size={19} />
             </span>
             <div className="vp-offline-copy">
-              <b>Motor do Blender desligado</b>
-              <span>{blender?.lastError || 'Aguardando o addon publicar a sessão.'}</span>
+              <b>{preparing ? 'Preparando o Meshloom, só na primeira vez' : 'Motor do Blender desligado'}</b>
+              <span>
+                {preparing
+                  ? `${(state.setup?.items || []).find((item) => item.id === preparing.id)?.label || preparing.id}: ${preparing.detail || 'baixando'}`
+                  : blender?.lastError || 'Aguardando o addon publicar a sessão.'}
+              </span>
             </div>
             <div className="vp-offline-actions">
               <button type="button" className="btn-ghost" onClick={onRetry}>

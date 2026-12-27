@@ -329,6 +329,1572 @@
     }
   },
   {
+    "name": "add_building",
+    "description": "Prédio pronto, em tamanho real, montado em componentes: fachadas da frente, dos lados e do fundo, lajes, cobertura, letreiro, marquise, caixa-d'água... Cada um se ajusta com edit_module. Frente para -Y. Tipos: predio_residencial (prédio de apartamentos com sacada); predio_popular (conjunto habitacional simples); predio_comercial (escritórios com lojas no térreo); torre_vidro (torre corporativa de vidro); arranha_ceu (arranha-céu em degraus, clássico); predio_classico (prédio antigo com cornija); predio_tijolo (prédio de tijolo com escada de incêndio); sobrado_loja (loja embaixo e moradia em cima); hotel (hotel com marquise); escola (escola); hospital (hospital); bombeiros (quartel de bombeiros ou garagem de ambulância); shopping (shopping ou loja grande); galpao (galpão ou centro de distribuição); fabrica (fábrica de tijolo com telhado em serra); estacionamento (edifício-garagem aberto); obra (prédio em construção); igreja (igreja com torre e cruz); celeiro (celeiro de fazenda); estufa (estufa de vidro); posto (posto de gasolina com bombas e loja). Casa com cômodos por dentro é build_house.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "predio_residencial",
+            "predio_popular",
+            "predio_comercial",
+            "torre_vidro",
+            "arranha_ceu",
+            "predio_classico",
+            "predio_tijolo",
+            "sobrado_loja",
+            "hotel",
+            "escola",
+            "hospital",
+            "bombeiros",
+            "shopping",
+            "galpao",
+            "fabrica",
+            "estacionamento",
+            "obra",
+            "igreja",
+            "celeiro",
+            "estufa",
+            "posto"
+          ],
+          "description": "Tipo"
+        },
+        "floors": {
+          "type": "integer"
+        },
+        "width_m": {
+          "type": "number",
+          "description": "Frente"
+        },
+        "depth_m": {
+          "type": "number",
+          "description": "Fundo"
+        },
+        "floor_height_m": {
+          "type": "number",
+          "description": "Pé-direito dos andares"
+        },
+        "ground_height_m": {
+          "type": "number",
+          "description": "Pé-direito do térreo"
+        },
+        "facade": {
+          "type": "string",
+          "enum": [
+            "residencial",
+            "sacada",
+            "comercial",
+            "vidro",
+            "classica",
+            "industrial",
+            "brise",
+            "loja",
+            "portaria",
+            "garagem",
+            "cega",
+            "chapa",
+            "aberta"
+          ],
+          "description": "Fachada dos andares"
+        },
+        "side_facade": {
+          "type": "string",
+          "enum": [
+            "residencial",
+            "sacada",
+            "comercial",
+            "vidro",
+            "classica",
+            "industrial",
+            "brise",
+            "loja",
+            "portaria",
+            "garagem",
+            "cega",
+            "chapa",
+            "aberta"
+          ],
+          "description": "Laterais e fundo"
+        },
+        "ground": {
+          "type": "string",
+          "enum": [
+            "residencial",
+            "sacada",
+            "comercial",
+            "vidro",
+            "classica",
+            "industrial",
+            "brise",
+            "loja",
+            "portaria",
+            "garagem",
+            "cega",
+            "chapa",
+            "aberta"
+          ],
+          "description": "Térreo na frente"
+        },
+        "material": {
+          "type": "string",
+          "enum": [
+            "tijolo",
+            "pedra",
+            "reboco",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "telha",
+            "telha_plana",
+            "azulejo",
+            "piso_ceramico",
+            "marmore",
+            "metal",
+            "metal_escuro",
+            "metal_pintado",
+            "ferrugem",
+            "latao",
+            "asfalto",
+            "grama",
+            "terra",
+            "tecido",
+            "couro",
+            "plastico",
+            "borracha",
+            "vidro",
+            "vidro_escuro",
+            "lataria",
+            "preto_brilhante",
+            "plastico_preto",
+            "cromado",
+            "lanterna",
+            "farol",
+            "casca",
+            "casca_clara",
+            "folha",
+            "petala",
+            "rocha",
+            "areia",
+            "neve",
+            "agua",
+            "lava",
+            "luz",
+            "luz_vermelha",
+            "escama",
+            "pele_monstro",
+            "pelo",
+            "osso",
+            "podre",
+            "gosma",
+            "olho",
+            "luz_azul"
+          ],
+          "description": "Parede"
+        },
+        "color": {
+          "type": "string",
+          "description": "#RRGGBB da parede"
+        },
+        "trim_color": {
+          "type": "string",
+          "description": "#RRGGBB dos caixilhos"
+        },
+        "second_color": {
+          "type": "string",
+          "description": "#RRGGBB de faixa, sacada, toldo e portão"
+        },
+        "roof": {
+          "type": "string",
+          "enum": [
+            "plano",
+            "cornija",
+            "guarda_vidro",
+            "duas_aguas",
+            "quatro_aguas",
+            "uma_agua",
+            "shed",
+            "arco",
+            "nenhum"
+          ],
+          "description": "Cobertura"
+        },
+        "roof_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "extras": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "caixa_dagua",
+              "ar_condicionado",
+              "antena",
+              "heliponto",
+              "letreiro",
+              "marquise",
+              "toldo",
+              "escada_incendio",
+              "placas_solares",
+              "claraboia",
+              "chamine",
+              "calcada",
+              "jardineiras",
+              "andaime",
+              "grua",
+              "totem"
+            ]
+          },
+          "description": "Troca a lista de acessórios: caixa_dagua: caixa-d'água no telhado; ar_condicionado: máquinas de ar no telhado; antena: torre de antena; heliponto: heliponto; letreiro: letreiro na frente (sign); marquise: marquise na entrada; toldo: toldos no térreo; escada_incendio: escada de incêndio na lateral; placas_solares: placas solares; claraboia: claraboia; chamine: chaminé; calcada: calçada em volta; jardineiras: jardineiras na frente; andaime: andaime na frente; grua: grua ao lado; totem: totem na rua"
+        },
+        "sign": {
+          "type": "string",
+          "description": "Texto do letreiro"
+        },
+        "tiers": {
+          "type": "integer",
+          "description": "Blocos que afinam para cima, 1 a 5"
+        },
+        "split_floors": {
+          "type": "boolean",
+          "description": "true: cada andar vira peças próprias, para mudar um andar só"
+        },
+        "low_poly": {
+          "type": "boolean",
+          "description": "true: versão leve"
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro no chão"
+        },
+        "rotation_deg": {
+          "description": "Giro em Z, ou [x,y,z]",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "attach": {
+          "type": "object",
+          "description": "Encosta em outra peça sem calcular coordenada: {\"to\":\"SN_Mesa\",\"side\":\"top\"}. front é -Y. align start/center/end no lado; gap_m folga; shift_m ajuste fino.",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "side"
+          ],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "front",
+                "back",
+                "top",
+                "bottom"
+              ]
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "gap_m": {
+              "type": "number"
+            },
+            "shift_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "edit_building",
+    "description": "Refaz um prédio do add_building com outra altura, fachada, cor, cobertura ou acessório. O que alguém mudou numa peça fica.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome do prédio ou de uma peça dele"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "predio_residencial",
+            "predio_popular",
+            "predio_comercial",
+            "torre_vidro",
+            "arranha_ceu",
+            "predio_classico",
+            "predio_tijolo",
+            "sobrado_loja",
+            "hotel",
+            "escola",
+            "hospital",
+            "bombeiros",
+            "shopping",
+            "galpao",
+            "fabrica",
+            "estacionamento",
+            "obra",
+            "igreja",
+            "celeiro",
+            "estufa",
+            "posto"
+          ]
+        },
+        "floors": {
+          "type": "integer"
+        },
+        "width_m": {
+          "type": "number"
+        },
+        "depth_m": {
+          "type": "number"
+        },
+        "floor_height_m": {
+          "type": "number"
+        },
+        "ground_height_m": {
+          "type": "number"
+        },
+        "facade": {
+          "type": "string",
+          "enum": [
+            "residencial",
+            "sacada",
+            "comercial",
+            "vidro",
+            "classica",
+            "industrial",
+            "brise",
+            "loja",
+            "portaria",
+            "garagem",
+            "cega",
+            "chapa",
+            "aberta"
+          ]
+        },
+        "side_facade": {
+          "type": "string",
+          "enum": [
+            "residencial",
+            "sacada",
+            "comercial",
+            "vidro",
+            "classica",
+            "industrial",
+            "brise",
+            "loja",
+            "portaria",
+            "garagem",
+            "cega",
+            "chapa",
+            "aberta"
+          ]
+        },
+        "ground": {
+          "type": "string",
+          "enum": [
+            "residencial",
+            "sacada",
+            "comercial",
+            "vidro",
+            "classica",
+            "industrial",
+            "brise",
+            "loja",
+            "portaria",
+            "garagem",
+            "cega",
+            "chapa",
+            "aberta"
+          ]
+        },
+        "material": {
+          "type": "string",
+          "enum": [
+            "tijolo",
+            "pedra",
+            "reboco",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "telha",
+            "telha_plana",
+            "azulejo",
+            "piso_ceramico",
+            "marmore",
+            "metal",
+            "metal_escuro",
+            "metal_pintado",
+            "ferrugem",
+            "latao",
+            "asfalto",
+            "grama",
+            "terra",
+            "tecido",
+            "couro",
+            "plastico",
+            "borracha",
+            "vidro",
+            "vidro_escuro",
+            "lataria",
+            "preto_brilhante",
+            "plastico_preto",
+            "cromado",
+            "lanterna",
+            "farol",
+            "casca",
+            "casca_clara",
+            "folha",
+            "petala",
+            "rocha",
+            "areia",
+            "neve",
+            "agua",
+            "lava",
+            "luz",
+            "luz_vermelha",
+            "escama",
+            "pele_monstro",
+            "pelo",
+            "osso",
+            "podre",
+            "gosma",
+            "olho",
+            "luz_azul"
+          ]
+        },
+        "color": {
+          "type": "string"
+        },
+        "trim_color": {
+          "type": "string"
+        },
+        "second_color": {
+          "type": "string"
+        },
+        "roof": {
+          "type": "string",
+          "enum": [
+            "plano",
+            "cornija",
+            "guarda_vidro",
+            "duas_aguas",
+            "quatro_aguas",
+            "uma_agua",
+            "shed",
+            "arco",
+            "nenhum"
+          ]
+        },
+        "roof_color": {
+          "type": "string"
+        },
+        "extras": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "caixa_dagua",
+              "ar_condicionado",
+              "antena",
+              "heliponto",
+              "letreiro",
+              "marquise",
+              "toldo",
+              "escada_incendio",
+              "placas_solares",
+              "claraboia",
+              "chamine",
+              "calcada",
+              "jardineiras",
+              "andaime",
+              "grua",
+              "totem"
+            ]
+          }
+        },
+        "sign": {
+          "type": "string"
+        },
+        "tiers": {
+          "type": "integer"
+        },
+        "split_floors": {
+          "type": "boolean"
+        },
+        "low_poly": {
+          "type": "boolean"
+        },
+        "reset": {
+          "type": "boolean",
+          "description": "Refaz do molde, inclusive o que foi mudado à mão"
+        }
+      }
+    }
+  },
+  {
+    "name": "edit_house",
+    "description": "Muda uma casa do build_house em componentes: planta, andares, cores, janelas, portas, telhado. O que alguém mudou numa peça fica.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome da casa ou de uma peça dela"
+        },
+        "plan": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "floors": {
+          "type": "integer"
+        },
+        "cell_m": {
+          "type": "number"
+        },
+        "wall_height_m": {
+          "type": "number"
+        },
+        "wall_material": {
+          "type": "string"
+        },
+        "wall_color": {
+          "type": "string"
+        },
+        "trim_color": {
+          "type": "string"
+        },
+        "door_color": {
+          "type": "string"
+        },
+        "window_style": {
+          "type": "string"
+        },
+        "door_style": {
+          "type": "string"
+        },
+        "roof": {
+          "type": "string"
+        },
+        "roof_material": {
+          "type": "string"
+        },
+        "roof_color": {
+          "type": "string"
+        },
+        "roof_pitch_deg": {
+          "type": "number"
+        },
+        "rooms": {
+          "type": "object"
+        },
+        "doors": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "windows": {
+          "type": "boolean"
+        },
+        "reset": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  {
+    "name": "make_version",
+    "description": "Faz a outra versão de um conjunto pronto (prédio, casa, monstro, veículo, modelo importado): inteira junta tudo numa malha só, para exportar ou repetir; componentes separa em peças soltas com nome.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "version"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "version": {
+          "type": "string",
+          "enum": [
+            "inteira",
+            "componentes"
+          ],
+          "description": "Qual versão criar"
+        },
+        "name": {
+          "type": "string",
+          "description": "SN_Nome da versão nova"
+        },
+        "keep_original": {
+          "type": "boolean",
+          "description": "Padrão true: guarda as duas, lado a lado; false troca"
+        }
+      }
+    }
+  },
+  {
+    "name": "add_monster",
+    "description": "Monstro de qualquer tipo, montado em peças separadas: corpo, cabeça, mandíbula, olhos, chifres, braços, pernas, asas, cauda. Prontos: dragao (dragão alado); serpe (dragão de duas patas); hidra (hidra de cinco cabeças); cerbero (cão de três cabeças); grifo (grifo); tiranossauro (dinossauro carnívoro); tartaruga_titan (tartaruga gigante); ogro (ogro barrigudo); troll (troll); goblin (goblin); ciclope (ciclope); minotauro (minotauro); demonio (demônio alado); gargula (gárgula de pedra); lobisomem (lobisomem); yeti (yeti); zumbi (zumbi); esqueleto (esqueleto); golem (golem de pedra); slime (gosma viva); fantasma (fantasma); aranha (aranha gigante); escorpiao (escorpião gigante); caranguejo (caranguejo gigante); inseto_gigante (inseto com lâminas); naga (serpente com braços); basilisco (serpente gigante); verme_gigante (verme de areia); kraken (polvo colossal); horror_abissal (deus antigo com cara de polvo); criatura_do_pantano (homem-peixe); alienigena (alienígena cinza); planta_carnivora (planta carnívora); espantalho (espantalho com cabeça de abóbora); observador (olho flutuante com tentáculos); aberracao (mistura grotesca). Todo campo muda qualquer um deles; livre começa do zero e você escolhe cada peça. Frente para -Y.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "dragao",
+            "serpe",
+            "hidra",
+            "cerbero",
+            "grifo",
+            "tiranossauro",
+            "tartaruga_titan",
+            "ogro",
+            "troll",
+            "goblin",
+            "ciclope",
+            "minotauro",
+            "demonio",
+            "gargula",
+            "lobisomem",
+            "yeti",
+            "zumbi",
+            "esqueleto",
+            "golem",
+            "slime",
+            "fantasma",
+            "aranha",
+            "escorpiao",
+            "caranguejo",
+            "inseto_gigante",
+            "naga",
+            "basilisco",
+            "verme_gigante",
+            "kraken",
+            "horror_abissal",
+            "criatura_do_pantano",
+            "alienigena",
+            "planta_carnivora",
+            "espantalho",
+            "observador",
+            "aberracao",
+            "livre"
+          ],
+          "description": "Monstro"
+        },
+        "height_m": {
+          "type": "number",
+          "description": "Altura total"
+        },
+        "body": {
+          "type": "string",
+          "enum": [
+            "bipede",
+            "gordo",
+            "magro",
+            "esqueleto",
+            "quadrupede",
+            "raptor",
+            "serpente",
+            "aracnideo",
+            "crustaceo",
+            "gosma",
+            "fantasma",
+            "pedra",
+            "verme",
+            "esfera",
+            "polvo",
+            "caule"
+          ],
+          "description": "Tronco"
+        },
+        "head": {
+          "type": "string",
+          "enum": [
+            "dragao",
+            "ogro",
+            "ciclope",
+            "lobo",
+            "caveira",
+            "zumbi",
+            "inseto",
+            "aranha",
+            "touro",
+            "polvo",
+            "demonio",
+            "goblin",
+            "reptil",
+            "alien",
+            "ave",
+            "cobra",
+            "abobora",
+            "planta",
+            "verme",
+            "pedra",
+            "nenhum"
+          ],
+          "description": "Cabeça"
+        },
+        "heads": {
+          "type": "integer",
+          "description": "Quantas cabeças, 0 a 9"
+        },
+        "neck": {
+          "type": "string",
+          "enum": [
+            "longo",
+            "curto",
+            "nenhum"
+          ],
+          "description": "Pescoço"
+        },
+        "eyes": {
+          "type": "string",
+          "enum": [
+            "redondo",
+            "fenda",
+            "composto",
+            "brilhante",
+            "pedunculo",
+            "nenhum"
+          ],
+          "description": "Olhos"
+        },
+        "eye_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "horns": {
+          "type": "string",
+          "enum": [
+            "curvo",
+            "carneiro",
+            "touro",
+            "reto",
+            "galhada",
+            "cristal",
+            "nenhum"
+          ],
+          "description": "Chifres"
+        },
+        "horn_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "ears": {
+          "type": "string",
+          "enum": [
+            "pontuda",
+            "lobo",
+            "morcego",
+            "touro",
+            "barbatana",
+            "nenhum"
+          ],
+          "description": "Orelhas"
+        },
+        "arms": {
+          "type": "string",
+          "enum": [
+            "musculoso",
+            "magro",
+            "osso",
+            "pedra",
+            "pinca",
+            "lamina",
+            "tentaculo",
+            "nenhum"
+          ],
+          "description": "Braços"
+        },
+        "arm_pairs": {
+          "type": "integer",
+          "description": "0 a 3"
+        },
+        "legs": {
+          "type": "string",
+          "enum": [
+            "bipede",
+            "magra",
+            "digitigrada",
+            "casco",
+            "osso",
+            "pedra",
+            "inseto",
+            "ave",
+            "pata",
+            "nenhum"
+          ],
+          "description": "Pernas"
+        },
+        "leg_pairs": {
+          "type": "integer",
+          "description": "Conforme o corpo: 1, 2 ou 4"
+        },
+        "wings": {
+          "type": "string",
+          "enum": [
+            "morcego",
+            "rasgada",
+            "penas",
+            "inseto",
+            "nenhum"
+          ],
+          "description": "Asas"
+        },
+        "tail": {
+          "type": "string",
+          "enum": [
+            "reptil",
+            "espinhos",
+            "seta",
+            "escorpiao",
+            "lobo",
+            "osso",
+            "peixe",
+            "nenhum"
+          ],
+          "description": "Cauda"
+        },
+        "back": {
+          "type": "string",
+          "enum": [
+            "espinhos",
+            "placas",
+            "cristais",
+            "juba",
+            "barbatana",
+            "nenhum"
+          ],
+          "description": "Costas"
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "tartaruga",
+            "espinhosa",
+            "caracol",
+            "nenhum"
+          ],
+          "description": "Carapaça"
+        },
+        "tentacles": {
+          "type": "integer",
+          "description": "0 a 12 em volta da base"
+        },
+        "skin": {
+          "type": "string",
+          "enum": [
+            "pele_monstro",
+            "escama",
+            "pelo",
+            "osso",
+            "podre",
+            "rocha",
+            "gosma",
+            "lava",
+            "folha",
+            "casca",
+            "metal",
+            "metal_escuro",
+            "cromado",
+            "tecido",
+            "couro",
+            "vidro",
+            "neve",
+            "plastico",
+            "lataria",
+            "ferrugem",
+            "marmore"
+          ],
+          "description": "Pele"
+        },
+        "color": {
+          "type": "string",
+          "description": "#RRGGBB da pele"
+        },
+        "second_color": {
+          "type": "string",
+          "description": "#RRGGBB da barriga e da membrana da asa"
+        },
+        "claw_color": {
+          "type": "string",
+          "description": "#RRGGBB de garra e dente"
+        },
+        "back_color": {
+          "type": "string",
+          "description": "#RRGGBB da crista ou juba"
+        },
+        "head_size": {
+          "type": "number",
+          "description": "1 é o normal"
+        },
+        "arm_size": {
+          "type": "number",
+          "description": "1 é o normal"
+        },
+        "leg_size": {
+          "type": "number",
+          "description": "1 é o normal"
+        },
+        "wing_size": {
+          "type": "number",
+          "description": "1 é o normal"
+        },
+        "mouth_open_deg": {
+          "type": "number",
+          "description": "0 a 45"
+        },
+        "low_poly": {
+          "type": "boolean",
+          "description": "true: facetado e leve"
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3,
+          "description": "Centro no chão"
+        },
+        "rotation_deg": {
+          "description": "Giro em Z, ou [x,y,z]",
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          ]
+        },
+        "attach": {
+          "type": "object",
+          "description": "Encosta em outra peça sem calcular coordenada: {\"to\":\"SN_Mesa\",\"side\":\"top\"}. front é -Y. align start/center/end no lado; gap_m folga; shift_m ajuste fino.",
+          "additionalProperties": false,
+          "required": [
+            "to",
+            "side"
+          ],
+          "properties": {
+            "to": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "left",
+                "right",
+                "front",
+                "back",
+                "top",
+                "bottom"
+              ]
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "start",
+                "center",
+                "end"
+              ]
+            },
+            "gap_m": {
+              "type": "number"
+            },
+            "shift_m": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 3,
+              "maxItems": 3
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "edit_monster",
+    "description": "Troca peças, cor, tamanho ou quantidade num monstro do add_monster. O que alguém mudou numa peça fica.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome do monstro ou de uma peça dele"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "dragao",
+            "serpe",
+            "hidra",
+            "cerbero",
+            "grifo",
+            "tiranossauro",
+            "tartaruga_titan",
+            "ogro",
+            "troll",
+            "goblin",
+            "ciclope",
+            "minotauro",
+            "demonio",
+            "gargula",
+            "lobisomem",
+            "yeti",
+            "zumbi",
+            "esqueleto",
+            "golem",
+            "slime",
+            "fantasma",
+            "aranha",
+            "escorpiao",
+            "caranguejo",
+            "inseto_gigante",
+            "naga",
+            "basilisco",
+            "verme_gigante",
+            "kraken",
+            "horror_abissal",
+            "criatura_do_pantano",
+            "alienigena",
+            "planta_carnivora",
+            "espantalho",
+            "observador",
+            "aberracao",
+            "livre"
+          ]
+        },
+        "height_m": {
+          "type": "number"
+        },
+        "body": {
+          "type": "string",
+          "enum": [
+            "bipede",
+            "gordo",
+            "magro",
+            "esqueleto",
+            "quadrupede",
+            "raptor",
+            "serpente",
+            "aracnideo",
+            "crustaceo",
+            "gosma",
+            "fantasma",
+            "pedra",
+            "verme",
+            "esfera",
+            "polvo",
+            "caule"
+          ]
+        },
+        "head": {
+          "type": "string",
+          "enum": [
+            "dragao",
+            "ogro",
+            "ciclope",
+            "lobo",
+            "caveira",
+            "zumbi",
+            "inseto",
+            "aranha",
+            "touro",
+            "polvo",
+            "demonio",
+            "goblin",
+            "reptil",
+            "alien",
+            "ave",
+            "cobra",
+            "abobora",
+            "planta",
+            "verme",
+            "pedra",
+            "nenhum"
+          ]
+        },
+        "heads": {
+          "type": "integer"
+        },
+        "neck": {
+          "type": "string",
+          "enum": [
+            "longo",
+            "curto",
+            "nenhum"
+          ]
+        },
+        "eyes": {
+          "type": "string",
+          "enum": [
+            "redondo",
+            "fenda",
+            "composto",
+            "brilhante",
+            "pedunculo",
+            "nenhum"
+          ]
+        },
+        "eye_color": {
+          "type": "string"
+        },
+        "horns": {
+          "type": "string",
+          "enum": [
+            "curvo",
+            "carneiro",
+            "touro",
+            "reto",
+            "galhada",
+            "cristal",
+            "nenhum"
+          ]
+        },
+        "horn_color": {
+          "type": "string"
+        },
+        "ears": {
+          "type": "string",
+          "enum": [
+            "pontuda",
+            "lobo",
+            "morcego",
+            "touro",
+            "barbatana",
+            "nenhum"
+          ]
+        },
+        "arms": {
+          "type": "string",
+          "enum": [
+            "musculoso",
+            "magro",
+            "osso",
+            "pedra",
+            "pinca",
+            "lamina",
+            "tentaculo",
+            "nenhum"
+          ]
+        },
+        "arm_pairs": {
+          "type": "integer"
+        },
+        "legs": {
+          "type": "string",
+          "enum": [
+            "bipede",
+            "magra",
+            "digitigrada",
+            "casco",
+            "osso",
+            "pedra",
+            "inseto",
+            "ave",
+            "pata",
+            "nenhum"
+          ]
+        },
+        "leg_pairs": {
+          "type": "integer"
+        },
+        "wings": {
+          "type": "string",
+          "enum": [
+            "morcego",
+            "rasgada",
+            "penas",
+            "inseto",
+            "nenhum"
+          ]
+        },
+        "tail": {
+          "type": "string",
+          "enum": [
+            "reptil",
+            "espinhos",
+            "seta",
+            "escorpiao",
+            "lobo",
+            "osso",
+            "peixe",
+            "nenhum"
+          ]
+        },
+        "back": {
+          "type": "string",
+          "enum": [
+            "espinhos",
+            "placas",
+            "cristais",
+            "juba",
+            "barbatana",
+            "nenhum"
+          ]
+        },
+        "shell": {
+          "type": "string",
+          "enum": [
+            "tartaruga",
+            "espinhosa",
+            "caracol",
+            "nenhum"
+          ]
+        },
+        "tentacles": {
+          "type": "integer"
+        },
+        "skin": {
+          "type": "string",
+          "enum": [
+            "pele_monstro",
+            "escama",
+            "pelo",
+            "osso",
+            "podre",
+            "rocha",
+            "gosma",
+            "lava",
+            "folha",
+            "casca",
+            "metal",
+            "metal_escuro",
+            "cromado",
+            "tecido",
+            "couro",
+            "vidro",
+            "neve",
+            "plastico",
+            "lataria",
+            "ferrugem",
+            "marmore"
+          ]
+        },
+        "color": {
+          "type": "string"
+        },
+        "second_color": {
+          "type": "string"
+        },
+        "claw_color": {
+          "type": "string"
+        },
+        "back_color": {
+          "type": "string"
+        },
+        "head_size": {
+          "type": "number"
+        },
+        "arm_size": {
+          "type": "number"
+        },
+        "leg_size": {
+          "type": "number"
+        },
+        "wing_size": {
+          "type": "number"
+        },
+        "mouth_open_deg": {
+          "type": "number"
+        },
+        "low_poly": {
+          "type": "boolean"
+        },
+        "reset": {
+          "type": "boolean",
+          "description": "Refaz do molde, inclusive o que foi mudado à mão"
+        }
+      }
+    }
+  },
+  {
+    "name": "animate_monster",
+    "description": "Anima um monstro do add_monster num ciclo que repete sem salto: pernas, asas, boca, cauda e tentáculos juntos.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "parado",
+            "andar",
+            "voar",
+            "atacar",
+            "rugir"
+          ],
+          "description": "O que ele faz"
+        },
+        "frame_start": {
+          "type": "integer"
+        },
+        "frame_end": {
+          "type": "integer"
+        },
+        "cycle_frames": {
+          "type": "integer",
+          "description": "Quadros de um ciclo; sem ele, pelo tamanho do bicho"
+        },
+        "distance_m": {
+          "type": "number",
+          "description": "Quanto anda para a frente no total"
+        },
+        "strength": {
+          "type": "number",
+          "description": "0.1 a 2; 1 é o normal"
+        }
+      }
+    }
+  },
+  {
+    "name": "wear_item",
+    "description": "Veste uma peça em pessoa do add_human ou em monstro, no tamanho e no lugar certos do corpo, presa ao osso: chapeu, cowboy, palha, cartola, bone, gorro, bruxo, capacete_moto, capacete_obra, coroa, oculos, oculos_escuros, mascara, tapa_olho, cachecol, gravata, gravata_borboleta, colar, mochila, bolsa, cinto, capa, relogio, elmo, viking, peitoral, ombreira, bracadeira, greva, escudo, escudo_redondo, espada, katana, adaga, machado, martelo, foice, picareta, lanca, tridente, cajado, varinha, arco. Blusa, calça, vestido e sapato de pessoa são de edit_human (outfit, top, bottom, shoes).",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "item"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "SN_Nome da pessoa ou do monstro"
+        },
+        "item": {
+          "type": "string",
+          "enum": [
+            "chapeu",
+            "cowboy",
+            "palha",
+            "cartola",
+            "bone",
+            "gorro",
+            "bruxo",
+            "capacete_moto",
+            "capacete_obra",
+            "coroa",
+            "oculos",
+            "oculos_escuros",
+            "mascara",
+            "tapa_olho",
+            "cachecol",
+            "gravata",
+            "gravata_borboleta",
+            "colar",
+            "mochila",
+            "bolsa",
+            "cinto",
+            "capa",
+            "relogio",
+            "elmo",
+            "viking",
+            "peitoral",
+            "ombreira",
+            "bracadeira",
+            "greva",
+            "escudo",
+            "escudo_redondo",
+            "espada",
+            "katana",
+            "adaga",
+            "machado",
+            "martelo",
+            "foice",
+            "picareta",
+            "lanca",
+            "tridente",
+            "cajado",
+            "varinha",
+            "arco"
+          ],
+          "description": "A peça"
+        },
+        "side": {
+          "type": "string",
+          "enum": [
+            "esquerda",
+            "direita",
+            "ambos"
+          ],
+          "description": "Peças de mão, pulso, ombro, braço e canela"
+        },
+        "color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "material": {
+          "type": "string",
+          "enum": [
+            "tijolo",
+            "pedra",
+            "reboco",
+            "concreto",
+            "madeira",
+            "madeira_escura",
+            "madeira_pintada",
+            "assoalho",
+            "telha",
+            "telha_plana",
+            "azulejo",
+            "piso_ceramico",
+            "marmore",
+            "metal",
+            "metal_escuro",
+            "metal_pintado",
+            "ferrugem",
+            "latao",
+            "asfalto",
+            "grama",
+            "terra",
+            "tecido",
+            "couro",
+            "plastico",
+            "borracha",
+            "vidro",
+            "vidro_escuro",
+            "lataria",
+            "preto_brilhante",
+            "plastico_preto",
+            "cromado",
+            "lanterna",
+            "farol",
+            "casca",
+            "casca_clara",
+            "folha",
+            "petala",
+            "rocha",
+            "areia",
+            "neve",
+            "agua",
+            "lava",
+            "luz",
+            "luz_vermelha",
+            "escama",
+            "pele_monstro",
+            "pelo",
+            "osso",
+            "podre",
+            "gosma",
+            "olho",
+            "luz_azul"
+          ],
+          "description": "Material"
+        },
+        "detail_color": {
+          "type": "string",
+          "description": "#RRGGBB"
+        },
+        "second_color": {
+          "type": "string",
+          "description": "#RRGGBB: fita, forro, detalhe"
+        },
+        "scale": {
+          "type": "number",
+          "description": "1 é o tamanho do corpo"
+        },
+        "name": {
+          "type": "string",
+          "description": "SN_Nome; opcional"
+        },
+        "keep_hair": {
+          "type": "boolean",
+          "description": "Chapéu esconde o cabelo; true mostra"
+        }
+      }
+    }
+  },
+  {
     "name": "find_sound",
     "description": "Procura na biblioteca de sons livres: carro, moto, caminhão, trem, avião, passos por piso, risada, choro, 30 animais, casa, chuva, vento, explosão, máquina. Busca em português. Devolve o id classe/evento.",
     "parameters": {

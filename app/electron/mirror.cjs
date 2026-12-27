@@ -117,6 +117,7 @@ class MirrorClient extends EventEmitter {
           height: message.height,
           lastError: '',
         })
+        if (this.paused) socket.write('P')
         this.emit('ready', message)
         socket.removeListener('data', onData)
         socket.on('data', (data) => this.onBinary(data))
@@ -178,6 +179,12 @@ class MirrorClient extends EventEmitter {
         buffer: frame,
       })
     }
+  }
+
+  // Janela minimizada ninguém vê: o Blender para de desenhar até ela voltar.
+  setPaused(paused) {
+    this.paused = paused
+    if (this.connected && this.socket) this.socket.write(paused ? 'P' : 'R')
   }
 
   setStatus(patch) {

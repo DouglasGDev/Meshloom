@@ -50,9 +50,9 @@ export default function Telemetry({ state }) {
       />
       <Metric
         label="espelho"
-        value={stats ? `${String(stats.mirror_fps ?? 0).replace('.', ',')} fps` : '—'}
+        value={!stats ? '—' : stats.mirror_fps ? `${String(stats.mirror_fps).replace('.', ',')} fps` : 'parado'}
         hint={stats ? `captura ${fmtMs(stats.capture_ms)}` : 'sem telemetria'}
-        tone={stats && stats.mirror_fps >= 8 ? 'is-good' : stats ? 'is-warn' : ''}
+        tone={stats && stats.mirror_fps >= 8 ? 'is-good' : ''}
       />
       <Metric
         label="cena"

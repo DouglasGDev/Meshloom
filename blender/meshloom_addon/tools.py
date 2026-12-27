@@ -788,6 +788,15 @@ def tool_delete_object(args):
         changed = scene.diff_state(before, scene.snapshot_state())
         scene.bump()
         return {"summary": f"{name} removido com {len(gone) - 1} peças.", "data": {"removed": gone}, "changed": changed}
+    if assembly.TAG in obj:  # prédio ou monstro sai inteiro
+        tree = [obj, *obj.children_recursive]
+        gone, actions = [o.name for o in tree], scene.actions_of(tree)
+        assembly.remove(obj)
+        scene.purge_actions(actions)
+        bpy.context.view_layer.update()
+        changed = scene.diff_state(before, scene.snapshot_state())
+        scene.bump()
+        return {"summary": f"{name} removido com {len(gone) - 1} peças.", "data": {"removed": gone}, "changed": changed}
     children = [child.name for child in obj.children]
     for child_name in children:
         _parent(bpy.data.objects[child_name], None)
@@ -3347,6 +3356,11 @@ def tool_orbit_view(args):
 
 
 def tool_pick_object(args):
+    if args.get("object") is not None:  # escolhido pelo nome, na lista do app
+        obj = _lookup(args["object"])
+        scene.select_only(obj)
+        scene.bump()
+        return {"summary": f"Selecionado {obj.name}.", "data": {"picked": obj.name}, "changed": {"added": [], "modified": [], "removed": []}}
     space, region = _view3d()
     u = _num(args.get("u"), "u", 0.0, 1.0)
     v = _num(args.get("v"), "v", 0.0, 1.0)
@@ -10071,9 +10085,9 @@ SCHEMAS = [
 
 
 # Fica no fim porque modeling usa os helpers daqui (_lookup, _vec, ToolError...).
-from . import animals, modeling, modules, parts, people, sounds, stage, vehicles  # noqa: E402
+from . import animals, assembly, buildings, houses, modeling, modules, monsters, parts, people, sounds, stage, vehicles, wear  # noqa: E402
 
-for _module in (modeling, people, animals, modules, parts, vehicles, sounds, stage):
+for _module in (modeling, people, animals, modules, parts, buildings, houses, monsters, wear, vehicles, sounds, stage):
     HANDLERS.update(_module.HANDLERS)
     MUTATING.update(_module.MUTATING)
     SCHEMAS.extend(getattr(_module, "SCHEMAS", []))  # os de parts vêm no arquivo de modules
