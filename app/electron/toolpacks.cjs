@@ -9,6 +9,8 @@ const PACKS = {
   people: {
     label: 'personagem, rosto, cabelo e ossos',
     tools: [
+      'add_human',
+      'edit_human',
       'add_body',
       'add_face',
       'add_hair',
@@ -23,6 +25,11 @@ const PACKS = {
       'refine_mesh',
     ],
     test: /\b(personage\w*|pessoa\w*|humano\w*|humana\w*|homem|homens|mulher\w*|menin[oa]\w*|garot[oa]\w*|crian[çc]a\w*|corpo humano|rosto\w*|cabe[çc]a\w*|cabelo\w*|careca|face humana|busto|avatar|rob[ôo]s?|criatura\w*|anima(?:l|is)|bra[çc]os? e pernas?|esqueleto|armadura|ossos?|rig\w*|pose|posar|visemes?|l[áa]bios?|lip.?sync|piscar|express[ãa]o|character|person|human|face)\b/i,
+  },
+  animals: {
+    label: 'animais realistas',
+    tools: ['add_animal', 'animate_animal'],
+    test: /(\banima(?:l|is)\b|\bbich(?:o|inho)s?\b|criatura|dinossauro|tiranossauro|t-?rex\b|pterod|cachorr|\bc[ãa](?:o|es)\b|\bgat[oa]s?\b|cavalo|[ée]gua\b|\bvacas?\b|\bbois?\b|coelh|beija-?flor|\baves?\b|p[áa]ssaro|gaivota|galinha|\bgalos?\b|\bpeixes?\b|lagart|joaninha|borboleta|camelo|dromed|caranguejo|\bveados?\b|\bcervos?\b|golfinho|tubar[ãa]o|tubar[õo]es|elefante|\bsapos?\b|girafa|\bcabras?\b|\bporcos?\b|coruja|\barara|papagaio|pinguim|pinguins|\bursos?\b|rinoceronte|ovelha|\bcobras?\b|aranha|estrela-?do-?mar|jabuti|tartaruga|\blobos?\b|\ble[ãa]o|\ble[õo]es|leoa|on[çc]a|raposa|\bratos?\b|crocodilo|jacar[ée]|baleia|\borcas?\b|arraia|\braia|[áa]gua-?viva|abelha|escorpi|pav[ãa]o|corvo|morcego|\bdogs?\b|\bcats?\b|\bhorse|\banimals?\b)/i,
   },
   motion: {
     label: 'animação e física',

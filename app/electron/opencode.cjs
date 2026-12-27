@@ -235,9 +235,10 @@ function runConfig({ url, token, prompt }) {
 }
 
 // O OpenCode do usuário, como ele é, com o Meshloom somado às ferramentas. Vai por variável
-// de ambiente: a configuração salva dele não muda. Shell e edição de arquivo pedem licença.
+// de ambiente: a configuração salva dele não muda. Shell, edição e pasta de fora ficam negados:
+// o modelo que tentava uma dessas deixava a peça parada esperando um clique.
 function directConfig({ url, token }) {
-  return { mcp: { meshloom: mcpEntry({ url, token }) }, permission: { bash: 'ask', edit: 'ask' } }
+  return { mcp: { meshloom: mcpEntry({ url, token }) }, permission: { bash: 'deny', edit: 'deny', external_directory: 'deny' } }
 }
 
 function directSpec({ base, model, server, instructions }) {

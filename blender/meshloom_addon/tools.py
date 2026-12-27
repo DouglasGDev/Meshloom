@@ -762,6 +762,24 @@ def tool_delete_object(args):
         )
     obj = _lookup(name)
     before = scene.snapshot_state()
+    from . import animals, people
+
+    if "meshloom_animal" in obj:
+        gone = animals.remove_animal(obj)
+        bpy.context.view_layer.update()
+        changed = scene.diff_state(before, scene.snapshot_state())
+        scene.bump()
+        return {"summary": f"{name} removido inteiro.", "data": {"removed": gone}, "changed": changed}
+    rig = people.person_rig(obj)
+    if rig is not None and (obj == rig or "meshloom_human" in obj):
+        # Pessoa sai inteira: cabelo, roupa e física não servem sem ela.
+        actions = scene.actions_of([rig, *rig.children_recursive])
+        gone = people.remove_person(rig)
+        scene.purge_actions(actions)
+        bpy.context.view_layer.update()
+        changed = scene.diff_state(before, scene.snapshot_state())
+        scene.bump()
+        return {"summary": f"{name} removido com {len(gone) - 1} partes (roupa, cabelo, esqueleto).", "data": {"removed": gone}, "changed": changed}
     children = [child.name for child in obj.children]
     for child_name in children:
         _parent(bpy.data.objects[child_name], None)
@@ -10045,11 +10063,12 @@ SCHEMAS = [
 
 
 # Fica no fim porque modeling usa os helpers daqui (_lookup, _vec, ToolError...).
-from . import modeling  # noqa: E402
+from . import animals, modeling, people  # noqa: E402
 
-HANDLERS.update(modeling.HANDLERS)
-MUTATING.update(modeling.MUTATING)
-SCHEMAS.extend(modeling.SCHEMAS)
+for _module in (modeling, people, animals):
+    HANDLERS.update(_module.HANDLERS)
+    MUTATING.update(_module.MUTATING)
+    SCHEMAS.extend(_module.SCHEMAS)
 
 
 def tool_names():

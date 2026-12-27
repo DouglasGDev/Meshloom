@@ -40,6 +40,14 @@ const SOURCES = {
     root: 'Rhubarb-Lip-Sync-1.14.0-Windows',
     needGb: 0.5,
   },
+  // Pessoas (CC0) e animais (CC0 e CC BY), montados por blender/acervo. O arquivo-marca leva o
+  // número da versão: acervo novo troca o nome e o app baixa de novo.
+  acervo: {
+    url: 'https://github.com/DouglasGDev/Meshloom/releases/download/acervo-1/acervo-1.zip',
+    hash: '5be533ffb12e0ae5955ff4219722962e921b03b7367d7d41e9cb1c3bf0b3dc2e',
+    root: 'acervo',
+    needGb: 0.8,
+  },
   ollama: {
     url: 'https://github.com/ollama/ollama/releases/download/v0.40.26/OllamaSetup.exe',
     hash: 'c9863bd8abebee1edc956b10513ee80e553e8a9e23c23b3b2ba342e9d4ffcd66',
@@ -48,7 +56,8 @@ const SOURCES = {
 }
 
 // Com estes o app já modela, pelo modelo grátis do OpenCode. O resto é a IA local.
-const BASICS = ['blender', 'opencode', 'rhubarb']
+const BASICS = ['blender', 'opencode', 'rhubarb', 'acervo']
+const ACERVO_MARK = 'acervo-1.txt'
 
 function blenderVersion(text) {
   const match = /Blender (\d+)\.(\d+)(?:\.(\d+))?/.exec(String(text || ''))
@@ -152,6 +161,18 @@ function checkRhubarb() {
   }
 }
 
+function checkAcervo() {
+  const ok = fs.existsSync(path.join(process.env.MESHLOOM_ACERVO_DIR || programPath('acervo'), ACERVO_MARK))
+  return {
+    id: 'acervo',
+    label: 'Pessoas e animais',
+    required: false,
+    installable: WINDOWS,
+    state: ok ? 'ok' : 'missing',
+    detail: ok ? 'instalado' : 'sem ele não há gente nem bicho realista',
+  }
+}
+
 // Pronto = tem Blender e pelo menos um caminho até um modelo: o provedor escolhido ou o OpenCode.
 function isReady(items) {
   const ok = (id) => items.some((item) => item.id === id && item.state === 'ok')
@@ -164,6 +185,7 @@ async function checkMachine(config) {
       checkBlender(config),
       checkOpencode(config.provider === 'opencode'),
       checkRhubarb(),
+      checkAcervo(),
       config.provider === 'ollama' ? checkOllama(config) : [],
     ])
   )
@@ -245,6 +267,7 @@ function installItem(id, config, onLine) {
   if (id === 'ollama') return startOllama(config, onLine)
   if (id === 'opencode') return installOpencode(onLine)
   if (id === 'rhubarb') return installRhubarb(onLine)
+  if (id === 'acervo') return installArchive('acervo', SOURCES.acervo, ACERVO_MARK, onLine)
   if (id.startsWith('model:') && wantedModels(config).includes(id.slice(6))) return pullModel(config, id.slice(6), onLine)
   throw new Error('Item desconhecido: ' + id)
 }

@@ -54,7 +54,10 @@ def setup_viewport():
         return
     space.shading.type = "SOLID"
     space.shading.light = "STUDIO"
-    space.shading.color_type = "MATERIAL"
+    # Textura na cor sólida: pele, roupa e pelagem aparecem; material sem imagem mostra a cor dele.
+    space.shading.color_type = "TEXTURE"
+    # Sem janela ninguém clica em osso, e os palitos pretos cobriam a pessoa no espelho.
+    space.overlay.show_bones = not bpy.app.background
     space.shading.show_shadows = True
     space.shading.show_cavity = True
     space.shading.cavity_type = "BOTH"
@@ -121,22 +124,56 @@ def frame_session():
         view.view_location = eye + forward * depth
 
 
-def _subject_bounds():
-    """Caixa do assunto: piso, parede e fundo infinito não contam, senão a peça some."""
-    boxes = [box for box in map(world_bounds, meshloom_objects()) if box]
-    boxes.sort(key=lambda box: max(box[1][i] - box[0][i] for i in range(3)))
+def subject_objects():
+    """Malhas do assunto: piso, parede e fundo infinito não contam, senão a peça some."""
+    boxes = [(obj, box) for obj, box in ((o, world_bounds(o)) for o in meshloom_objects()) if box]
+    boxes.sort(key=lambda item: max(item[1][1][i] - item[1][0][i] for i in range(3)))
     low = high = None
-    for count, box in enumerate(boxes):
+    kept = []
+    for obj, box in boxes:
         size = max(box[1][i] - box[0][i] for i in range(3))
-        if count >= 2 and size > 6 * max(high - low):
-            break
+        if len(kept) >= 2:
+            now = max(high - low)
+            if size > 6 * now:
+                break
+            # Chão, calçada e gramado: finos, largos e por baixo de todo o resto.
+            flat = box[1][2] - box[0][2] < 0.05 * size
+            if flat and size > 2.5 * now and box[1][2] <= low[2] + 0.05 * now:
+                continue
         low = Vector(box[0]) if low is None else Vector(map(min, low, box[0]))
         high = Vector(box[1]) if high is None else Vector(map(max, high, box[1]))
-    return low, high
+        kept.append(obj)
+    return kept, low, high
+
+
+def _subject_bounds():
+    return subject_objects()[1:]
+
+
+def show_color_textures():
+    """O modo sólido desenha o nó de imagem ativo: garante que seja o da cor, não o do relevo."""
+    for obj in meshloom_objects():
+        for slot in obj.material_slots:
+            tree = slot.material.node_tree if slot.material else None
+            bsdf = next((n for n in tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if tree else None
+            if bsdf is None:
+                continue
+            todo, seen, image = [bsdf.inputs["Base Color"]], set(), None
+            while todo and image is None:
+                for link in todo.pop(0).links:
+                    node = link.from_node
+                    if node.type == "TEX_IMAGE":
+                        image = node
+                    elif node.name not in seen:
+                        seen.add(node.name)
+                        todo.extend(node.inputs)
+            if image is not None and tree.nodes.active != image:
+                tree.nodes.active = image
 
 
 def follow_work():
     """Sem janela, a vista acompanha a peça que cresce, até o usuário girar o espelho."""
+    show_color_textures()
     if not bpy.app.background or not _state.get("follow", True):
         return
     _, _, space, _ = find_view3d()
@@ -435,8 +472,27 @@ def audio_state(sc=None):
     return sounds
 
 
+def actions_of(objects):
+    """Ações presas aos objetos e às formas deles, soltas ou em faixas da NLA."""
+    found = set()
+    for obj in objects:
+        keys = getattr(obj.data, "shape_keys", None)
+        for owner in (obj, keys):
+            anim = owner.animation_data if owner else None
+            if anim:
+                found |= {anim.action} | {s.action for t in anim.nla_tracks for s in t.strips}
+    return found - {None}
+
+
+def purge_actions(actions):
+    """Apaga as que ficaram sem dono: o exportador de GLB leva toda ação que sobra no arquivo."""
+    for action in actions:
+        if action.users - action.use_fake_user <= 0:
+            bpy.data.actions.remove(action)
+
+
 def snapshot_state():
-    return {obj.name: object_state(obj) for obj in meshloom_objects()}
+    return {obj.name: object_state(obj) for obj in [obj for obj in meshloom_objects() if "meshloom_part" not in obj]}
 
 
 def diff_state(before, after):
@@ -508,7 +564,9 @@ def digest(include=None, max_objects=300):
     # não podia ser a exceção que ensina ao modelo que a cena está vazia.
     total_tris = 0
     for obj in all_objects:
-        if "objects" in include and len(objects) < max(1, max_objects):
+        if "meshloom_part" in obj:  # peça interna de um animal: conta no total, não na lista
+            total_tris += triangles(obj) if obj.type == "MESH" else 0
+        elif "objects" in include and len(objects) < max(1, max_objects):
             item = object_state(obj)
             if "hierarchy" not in include:
                 item.pop("parent", None)

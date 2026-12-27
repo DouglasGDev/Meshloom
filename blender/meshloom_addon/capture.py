@@ -224,24 +224,15 @@ _VIEWS = {
 }
 
 
-def _collection_bounds():
-    from mathutils import Vector
-
-    mins = [float("inf")] * 3
-    maxs = [float("-inf")] * 3
-    for obj in scene_mod.meshloom_objects():
-        if obj.type != "MESH" or obj.hide_viewport:
-            continue
-        for corner in obj.bound_box:
-            world = obj.matrix_world @ Vector(corner)
-            for axis in range(3):
-                mins[axis] = min(mins[axis], world[axis])
-                maxs[axis] = max(maxs[axis], world[axis])
-    if mins[0] == float("inf"):
-        return None, None
-    center = [(mins[axis] + maxs[axis]) * 0.5 for axis in range(3)]
-    half = [(maxs[axis] - mins[axis]) * 0.5 for axis in range(3)]
-    return center, half
+def _subject_corners():
+    """Cantos, no mundo, da caixa de cada malha do assunto, já com pose e modificadores."""
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    points = []
+    for obj in scene_mod.subject_objects()[0]:
+        if obj.type == "MESH" and not obj.hide_viewport:
+            shown = obj.evaluated_get(depsgraph)
+            points += [shown.matrix_world @ Vector(corner) for corner in shown.bound_box]
+    return points
 
 
 def _set_view(space, view, region=None):
@@ -259,22 +250,29 @@ def _set_view(space, view, region=None):
         (math.radians(rot[0]), math.radians(rot[1]), math.radians(rot[2])), "XYZ"
     ).to_quaternion()
     region_3d.view_rotation = rotation
-    center, half = _collection_bounds()
-    if center is None:
+    points = _subject_corners()
+    if not points:
         region_3d.view_location = (0.0, 0.0, 1.0)
         region_3d.view_distance = 12.0
         return {"fallback": True, "distance": 12.0}
-    region_3d.view_location = tuple(center)
     lens = float(getattr(space, "lens", 50.0) or 50.0)
-    tan_h = 18.0 / max(1.0, lens)
+    tan_h = 36.0 / max(1.0, lens)  # sensor de 36 mm com o zoom 2 do editor, como em view_matrices
     aspect = (region.height / max(1, region.width)) if region is not None else 0.58
     tan_v = max(0.05, tan_h * aspect)
-    right = rotation @ Vector((1.0, 0.0, 0.0))
-    up = rotation @ Vector((0.0, 1.0, 0.0))
-    extent_x = sum(abs(right[i]) * half[i] for i in range(3))
-    extent_y = sum(abs(up[i]) * half[i] for i in range(3))
-    needed = max(extent_x / tan_h, extent_y / tan_v)
-    distance = max(0.35, needed * 1.35)
+    # Enquadra pelo que a vista enxerga: cantos no eixo dela, não a caixa do mundo.
+    local = [rotation.inverted() @ point for point in points]
+    low = [min(p[i] for p in local) for i in range(3)]
+    high = [max(p[i] for p in local) for i in range(3)]
+    middle = Vector([(low[i] + high[i]) * 0.5 for i in range(3)])
+    center = rotation @ middle
+    half = [(high[i] - low[i]) * 0.5 for i in range(3)]
+    region_3d.view_location = tuple(center)
+    ahead = 1.0 if view == "iso" else 0.0  # em perspectiva o que está à frente ocupa mais
+    needed = max(
+        max(abs(p.x - middle.x) / tan_h, abs(p.y - middle.y) / tan_v) + ahead * (p.z - middle.z)
+        for p in local
+    )
+    distance = max(0.2, needed * 1.15)
     region_3d.view_distance = distance
     return {
         "lens": round(lens, 1),

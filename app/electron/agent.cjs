@@ -152,6 +152,10 @@ const TIMEOUTS = {
   web_search: 30000,
   web_fetch: 30000,
   import_model: 90000,
+  add_human: 90000,
+  edit_human: 90000,
+  add_animal: 90000,
+  animate_animal: 30000,
 }
 
 function makeId(prefix) {
@@ -1646,6 +1650,8 @@ const NARRATION_STOP = 3
 const OBJECT_CREATORS = new Set([
   'add_primitive',
   'add_shape',
+  'add_human',
+  'add_animal',
   'add_body',
   'add_face',
   'add_hair',

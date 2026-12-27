@@ -324,7 +324,7 @@ ${hasRig ? '- Personagem ou objeto articulado com pedido de animação: add_arma
     ? `MATERIAIS E TEXTURAS
 - Você cria e aplica materiais: create_material, assign_material, uv_unwrap, set_shading, find_texture e download_texture são suas ferramentas. Nunca diga que materiais ou texturas terão de ser aplicados por outra pessoa.
 - create_material: nome SN_Mat_*; base_color é hex sRGB (#RRGGBB); preset fabric, wood, leather, metal, glass, plastic, skin, hair ou custom. Sem preset, use custom.
-- Gente: pele é preset "skin" no add_body/add_face${hasHair ? ', e cabelo é a casca de add_hair — ela mesma monta o material "hair" anisotrópico, então você não cria material de cabelo antes' : ' e cabelo é preset "hair" na malha do cabelo'}. O catálogo CC0 (Poly Haven) não tem textura de pele nem de cabelo e não tem corpo humano — find_texture/find_model com "pele", "skin", "cabelo", "rosto", "humano" ou "personagem" devolvem CATALOG_HAS_NO_HUMAN_ASSET de propósito. Madeira, couro, pedra ou fruta no lugar de pele são erro, não solução: use os presets e coordenadas reais de corpo.
+- Gente realista é add_human, que já traz pele, olhos, cabelo e roupa: não crie material para ela. No boneco estilizado, pele é preset "skin" no add_body/add_face${hasHair ? ', e cabelo é a casca de add_hair — ela mesma monta o material "hair" anisotrópico, então você não cria material de cabelo antes' : ' e cabelo é preset "hair" na malha do cabelo'}. O catálogo CC0 (Poly Haven) não tem textura de pele nem de cabelo e não tem corpo humano — find_texture/find_model com "pele", "skin", "cabelo", "rosto", "humano" ou "personagem" devolvem CATALOG_HAS_NO_HUMAN_ASSET de propósito. Madeira, couro, pedra ou fruta no lugar de pele são erro, não solução: use os presets e coordenadas reais de corpo.
 - Textura real: find_texture {"query": "madeira escura"} devolve ids; download_texture {"id": "<id>"} baixa o difuso e devolve um path absoluto; passe esse path em create_material {"texture": "image", "image_path": "<path>"}. Nunca invente caminhos e nunca use path que não veio de download_texture. Se busca ou download falharem (sem rede, nada encontrado), caia para textura procedural e diga isso em uma frase.
 - Textura: texture "noise" para tecido/orgânico, "wave" para veios de madeira, "voronoi" para couro, "image" com o path devolvido por download_texture. texture_scale controla a escala; bump_strength (0–1) controla o relevo.
 - Valores PBR reais: tecido roughness 0.80–0.95 com sheen; madeira 0.35–0.55; couro 0.45–0.65; metal metallic 1.0 e roughness 0.15–0.35; metal pintado 0.4–0.6; vidro transmission 1.0 e roughness 0.05–0.15; pele subsurface 0.20–0.35 e roughness 0.35–0.55 (o preset já faz isso); cabelo roughness 0.20–0.40 com anisotropic 0.5–0.8 e coat 0.3–0.5.
@@ -416,7 +416,9 @@ ${physicsSection}
         ? '; cabelo não é roupa e nunca é esfera achatada na cabeça — é add_hair sobre o crânio.'
         : '. Este addon não anunciou add_hair: diga que falta a tool de cabelo em vez de empilhar primitivas na cabeça.'
     }
-- O que add_body não faz (armaduras, roupas largas, criaturas não-humanas) vem de find_model + import_model com um modelo CC0, não de primitivas empilhadas.`
+- Homem, mulher, idoso ou criança realista: add_human, uma chamada. Mude face_seed a cada pessoa e varie idade, pele, cabelo e traços; para ajustar uma pronta, edit_human. add_body fica para boneco estilizado.
+- Animal, inseto ou dinossauro: add_animal, nunca primitivas. Fora do acervo, diga quais há e ofereça usar um .glb do usuário (path).
+- Armadura e adereço vêm de find_model + import_model com um modelo CC0, não de primitivas empilhadas.`
     : ''
 
   const hairSection = hasHair

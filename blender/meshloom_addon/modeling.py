@@ -1111,6 +1111,41 @@ def _glb_stats(path):
     }
 
 
+def _with_ribbons(chosen, fmt):
+    """Troca o cabelo em fios por fitas na exportação: GLB, FBX e OBJ não guardam Curves."""
+    if fmt == "blend":
+        return chosen, []
+    from . import hair
+
+    strands = {o for o in chosen if o.type == "CURVES"}
+    for o in chosen:
+        if o.type == "ARMATURE":
+            strands |= {c for c in o.children if c.type == "CURVES" and not c.hide_render}
+    chosen = [o for o in chosen if o.type != "CURVES"]
+    if fmt == "stl":
+        return chosen, []
+    made = []
+    for source in sorted(strands, key=lambda o: o.name):
+        verts, faces = hair.ribbons(source)
+        mesh = bpy.data.meshes.new(source.name + "_Fitas")
+        mesh.from_pydata(verts.tolist(), [], faces.tolist())
+        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+        for slot in source.material_slots:
+            mesh.materials.append(slot.material)
+        obj = bpy.data.objects.new(source.name + "_Fitas", mesh)
+        scene.ensure_collection().objects.link(obj)
+        rig = source.parent
+        if rig is not None and rig.type == "ARMATURE":
+            obj.parent = rig
+            obj.vertex_groups.new(name=source.parent_bone or "head").add(range(len(verts)), 1.0, "REPLACE")
+            obj.modifiers.new("Meshloom_Armature", "ARMATURE").object = rig
+        else:
+            obj.matrix_world = source.matrix_world
+        made.append(obj)
+    bpy.context.view_layer.update()
+    return chosen + made, made
+
+
 def tool_export_model(args):
     tools._reject_unknown(args, {"objects", "filename", "format"}, "O arquivo vai para a pasta exports.")
     fmt = str(args.get("format", "glb")).lower()
@@ -1118,24 +1153,46 @@ def tool_export_model(args):
         raise _error(f"format precisa ser um de {', '.join(EXPORT_FORMATS)}.")
     names = args.get("objects")
     if names is None:
-        chosen = [o for o in scene.meshloom_objects() if o.type in {"MESH", "ARMATURE", "EMPTY"}]
+        chosen = [o for o in scene.meshloom_objects() if o.type in {"MESH", "ARMATURE", "EMPTY", "CURVES"}]
     else:
         if not isinstance(names, list) or not names:
             raise _error("objects precisa ser uma lista de nomes SN_*.")
         chosen = [tools._lookup(n) for n in names]
+        # Pessoa e animal são um conjunto: pedir o nome leva esqueleto, roupa e peças.
+        from . import animals, people
+
+        for o in list(chosen):
+            top = people.person_rig(o) if "meshloom_human" in o or "meshloom_look" in o else animals.animal_root(o)
+            if top is not None:
+                chosen += [c for c in (top, *top.children_recursive) if c not in chosen and not c.hide_render]
     if not any(o.type == "MESH" for o in chosen):
         raise _error("Não há malha para exportar.", "Modele algo antes ou confira os nomes no digest.")
     stem = args.get("filename") or (chosen[0].name if len(chosen) == 1 else "Meshloom")
     if not isinstance(stem, str) or not re.match(r"^\w[\w\- ]{0,63}$", stem):
         raise _error("filename: só letras, números, espaço, - e _, sem pasta nem extensão.")
     path = os.path.join(export_dir(), stem + EXPORT_FORMATS[fmt])
+    had_hair = any(o.type == "CURVES" or any(c.type == "CURVES" for c in o.children) for o in chosen)
+    chosen, ribbons = _with_ribbons(chosen, fmt)
     if os.path.exists(path):  # nunca sobrescreve um trabalho anterior
         path = os.path.join(
             export_dir(), f"{stem}_{time.strftime('%Y%m%d-%H%M%S')}{EXPORT_FORMATS[fmt]}"
         )
+    names_out = [o.name for o in chosen]
+    ribbons_out, hair_left = len(ribbons), fmt == "stl" and had_hair
     selected = [o for o in bpy.context.view_layer.objects if o.select_get()]
     active = bpy.context.view_layer.objects.active
+    # O exportador percorre todos os quadros de todos os clipes. O cabelo já virou fita: simular
+    # os fios a cada quadro só faria a exportação passar de segundos para minutos.
+    asleep = [
+        m
+        for o in (bpy.data.objects if fmt != "blend" else ())
+        if o.type == "CURVES" or o.name.endswith("_Colisor")
+        for m in o.modifiers
+        if m.show_viewport
+    ]
     try:
+        for m in asleep:
+            m.show_viewport = False
         for o in selected:
             o.select_set(False)
         for o in chosen:
@@ -1144,7 +1201,14 @@ def tool_export_model(args):
             bpy.ops.wm.save_as_mainfile(filepath=path, copy=True, check_existing=False)
         elif fmt == "glb":
             bpy.ops.export_scene.gltf(
-                filepath=path, export_format="GLB", use_selection=True, export_apply=True
+                filepath=path,
+                export_format="GLB",
+                use_selection=True,
+                export_apply=True,
+                # Com outro esqueleto animado na cena, o exportador poria os clipes dele neste.
+                export_anim_single_armature=not scene.actions_of(
+                    o for o in bpy.data.objects if o.type == "ARMATURE" and o not in chosen
+                ),
             )
         elif fmt == "fbx":
             bpy.ops.export_scene.fbx(filepath=path, use_selection=True)
@@ -1155,14 +1219,21 @@ def tool_export_model(args):
     except Exception as exc:
         raise tools.ToolError("EXPORT_FAILED", f"A exportação falhou: {exc}")
     finally:
+        for m in asleep:
+            m.show_viewport = True
         for o in chosen:
             o.select_set(False)
+        chosen = [o for o in chosen if o not in ribbons]
+        for o in ribbons:
+            mesh = o.data
+            bpy.data.objects.remove(o, do_unlink=True)
+            bpy.data.meshes.remove(mesh)
         for o in selected:
             o.select_set(True)
         bpy.context.view_layer.objects.active = active
     if not os.path.isfile(path) or os.path.getsize(path) == 0:
         raise tools.ToolError("EXPORT_FAILED", "O Blender não gravou o arquivo.")
-    data = {"path": path, "format": fmt, "bytes": os.path.getsize(path), "objects": [o.name for o in chosen]}
+    data = {"path": path, "format": fmt, "bytes": os.path.getsize(path), "objects": names_out}
     summary = f"Exportado {os.path.basename(path)} ({data['bytes'] / 1024:.0f} KB)"
     if fmt == "glb":
         try:
@@ -1188,7 +1259,11 @@ def tool_export_model(args):
                 f". A textura procedural de {', '.join(procedural)} não cabe em GLB: "
                 "fora do Blender aparece só a cor"
             )
-    elif fmt == "stl":
+    if ribbons_out:
+        summary += f". O cabelo em fios virou {ribbons_out} malha(s) de fitas presas à cabeça, sem a física"
+    elif hair_left:
+        summary += ". STL não leva o cabelo em fios: são finos demais para imprimir"
+    if fmt == "stl":
         summary += ", em milímetros para impressão 3D"
     return {
         "summary": f"{summary}. Arquivo: {path}",

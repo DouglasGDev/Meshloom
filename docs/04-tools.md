@@ -1439,3 +1439,20 @@ Schemas em [`modeling_schemas.json`](../blender/meshloom_addon/modeling_schemas.
 | `export_model` | GLB (relido do disco para conferir), STL em mm, OBJ, FBX ou `.blend`, em `<estado>/exports`; nunca sobrescreve e avisa quando textura procedural não vai para o GLB |
 
 [`blender/tests/test_modeling.py`](../blender/tests/test_modeling.py) — 89 checks. Cena completa só com tools: [`reading_corner.py`](../blender/examples/reading_corner.py).
+
+## 19. Implementado: pessoas e animais
+
+Schemas em [`people_schemas.json`](../blender/meshloom_addon/people_schemas.json) e [`animals_schemas.json`](../blender/meshloom_addon/animals_schemas.json). As quatro tools leem o acervo baixado pelo app; sem ele respondem `LIBRARY_MISSING`.
+
+| Tool | O que faz |
+|---|---|
+| `add_human` | pessoa vestida, com esqueleto, a partir de idade, altura, peso, pele, 53 traços de rosto, cabelo, barba, olhos, roupa e expressão; `face_seed` sorteia um rosto e o mesmo número repete o mesmo rosto |
+| `edit_human` | muda só o que veio na chamada e mantém o resto, inclusive a animação |
+| `add_animal` | um dos 61 animais, por espécie; toca um clipe e, com `travel_m`, percorre a distância com o passo no ritmo |
+| `animate_animal` | troca o clipe, a velocidade ou o percurso; avisa quando a pata vai patinar |
+
+- **Cabelo** ([`hair.py`](../blender/meshloom_addon/hair.py)): curvas de verdade, 22 penteados e 4 texturas. Com `hair_physics`, os fios-guia usam o nó Hair Dynamics do Blender 5.2 e o resto acompanha. Na exportação vira faixas de malha; o STL sai sem cabelo.
+- **Animais** ([`animals.py`](../blender/meshloom_addon/animals.py)): cada clipe tem a altura da sola e a velocidade do passo medidas na montagem do acervo, então a pata toca o chão e o percurso escolhe o ritmo.
+- **Crédito**: animal CC BY devolve autor e link no resultado, e o agente repassa.
+
+[`blender/tests/test_living.py`](../blender/tests/test_living.py) cobre as quatro. Precisa do acervo em `~/.meshloom/programas/acervo` ou em `MESHLOOM_ACERVO_DIR`; aceita seções: `pessoas fisica penteados1 penteados2 andar animais`.

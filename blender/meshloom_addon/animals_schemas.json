@@ -1,0 +1,40 @@
+[
+  {
+    "name": "add_animal",
+    "description": "Põe um animal REALISTA do acervo, em tamanho real, com textura e, em muitos, esqueleto e animação própria. É a primeira escolha para qualquer bicho, dinossauro incluído; não monte animal com primitivas nem com find_model. Ele nasce olhando para -Y com os pés em Z 0 (quem voa ou nada fica centrado na origem). O retorno lista os clipes e o crédito do autor. Com path, abre um .glb do próprio usuário mantendo esqueleto e animação.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "description": "SN_Nome; é o controle do animal inteiro" },
+        "species": { "type": "string", "description": "Com animação: cachorro (parado, sentado, da_a_pata, rola, finge_de_morto, anda, trota), gato (rabo), cavalo (parado, anda, trota), cavalo_galope (galope), vaca (parado, anda, trota), beija_flor (voo), gaivota (voo), galinha (anda), galo (parado), peixe_dourado (nada), cavalo_marinho (nada), borboleta (voo), golfinho (nada), tubarao (nada), elefante (parado, anda, trota), sapo (parado), girafa (anda), porco (parado, anda, trota), coruja_das_neves (voo), quetzal (voo), pinguim_imperador (bate_asas), urso_polar (anda), rinoceronte (anda), cobra (rasteja), aranha (parado, morre, ataca, corre, anda), jabuti (anda), lobo (anda, parado, corre, espreita, senta), leoa (parado, ataca, ruge, anda, corre), onca (parado, anda, trota), raposa (acorda), rato (parado, anda, trota), crocodilo (parado), baleia_azul (nada), baleia_jubarte (nada), orca (nada), raia_manta (nada), agua_viva (nada), abelha (voo_e_pouso), escorpiao (anda, parado, defende, morre, ataca), morcego (voo), tiranossauro (parado, rabada, ruge, morde, corre), pterodactilo (voo). Parados: vaca_malhada, coelho, peixe_palhaco, lagarto, dragao_de_komodo, joaninha, camelo, caranguejo, veado, cabra, coruja, arara, pinguim, urso, ovelha, estrela_do_mar, jacare, pavao, corvo. Aceita também o nome comum." },
+        "path": { "type": "string", "description": "Caminho completo de um .glb ou .gltf do usuário, no lugar de species" },
+        "size_m": { "type": "number", "minimum": 0.002, "maximum": 60, "description": "Maior medida em metros. Sem ele, tamanho real." },
+        "animation": { "type": "string", "description": "Clipe a tocar em laço, ou nenhuma. Comuns: parado, anda, corre, voo, nada." },
+        "speed": { "type": "number", "minimum": 0.1, "maximum": 5, "description": "Só para forçar; com travel_m o passo já acompanha o percurso" },
+        "duration_s": { "type": "number", "minimum": 0.2, "maximum": 120, "description": "Ajusta o fim da cena" },
+        "travel_m": { "type": "number", "minimum": -500, "maximum": 500, "description": "Metros que anda para a frente durante a cena" },
+        "color": { "type": "string", "description": "#RRGGBB que tinge a pelagem" },
+        "location_m": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 },
+        "rotation_deg": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+      }
+    }
+  },
+  {
+    "name": "animate_animal",
+    "description": "Troca o clipe, a velocidade ou o percurso de um animal do add_animal. Para andar de verdade, combine o clipe anda ou corre com travel_m.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object"],
+      "properties": {
+        "object": { "type": "string" },
+        "animation": { "type": "string", "description": "Um dos clipes do animal, ou nenhuma" },
+        "speed": { "type": "number", "minimum": 0.1, "maximum": 5 },
+        "duration_s": { "type": "number", "minimum": 0.2, "maximum": 120 },
+        "travel_m": { "type": "number", "minimum": -500, "maximum": 500 }
+      }
+    }
+  }
+]

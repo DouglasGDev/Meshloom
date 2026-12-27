@@ -18,7 +18,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, "blender"))
 os.environ["MESHLOOM_STATE_DIR"] = tempfile.mkdtemp(prefix="meshloom-test-")
 
-from meshloom_addon import scene as state, tools
+from meshloom_addon import people, scene as state, tools
 
 ARGS = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
 RENDER = ARGS[ARGS.index("--render") + 1] if "--render" in ARGS else ""
@@ -44,8 +44,14 @@ def recipe(name):
             yield tool, json.loads(args)
 
 
+LIVING = {"personagem", "rosto-e-cabelo", "animal"}
+
+
 def run(name):
     ok = 0
+    if name in LIVING and not os.path.isdir(people.library_dir()):
+        print("SKIP", name, "sem o acervo em", people.library_dir())
+        return
     for tool, args in recipe(name):
         try:
             tools.HANDLERS[tool](args)
@@ -56,7 +62,7 @@ def run(name):
 
 
 def clean():
-    for data in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.actions, bpy.data.armatures, bpy.data.lights, bpy.data.cameras):
+    for data in (bpy.data.objects, bpy.data.meshes, bpy.data.materials, bpy.data.actions, bpy.data.armatures, bpy.data.lights, bpy.data.cameras, bpy.data.hair_curves):
         for item in list(data):
             data.remove(item)
     bpy.context.scene.frame_start, bpy.context.scene.frame_end = 1, 96

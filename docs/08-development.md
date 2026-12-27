@@ -228,12 +228,13 @@ Para testar sem conta paga, aponte `OPENCODE_CONFIG` para um arquivo com um prov
 | Blender | zip 5.2.2 de `download.blender.org` |
 | OpenCode | executável 1.19.6 do registro do npm; sem AVX2, a versão *baseline* |
 | Rhubarb | zip 1.14.0 do GitHub do projeto |
+| Pessoas e animais | zip `acervo-1` das releases deste repositório (§6.4) |
 | Ollama | instalador 0.40.26 do GitHub do projeto, em modo silencioso; instalado e desligado, só liga |
 | Modelos | `POST /api/pull` do Ollama |
 
-Versões e hashes ficam em `SOURCES`; arquivo com hash diferente não é instalado. Os três primeiros vão para `~/.meshloom/programas` (`MESHLOOM_PROGRAMS_DIR` muda o lugar): não pedem administrador, winget nem Node, e não mexem no que o usuário já tem. Um Blender em Arquivos de Programas vem antes do baixado; o OpenCode baixado vem antes do da máquina, por ser a versão testada.
+Versões e hashes ficam em `SOURCES`; arquivo com hash diferente não é instalado. Os quatro primeiros vão para `~/.meshloom/programas` (`MESHLOOM_PROGRAMS_DIR` muda o lugar): não pedem administrador, winget nem Node, e não mexem no que o usuário já tem. Um Blender em Arquivos de Programas vem antes do baixado; o OpenCode baixado vem antes do da máquina, por ser a versão testada.
 
-**Instalar o básico** traz os três primeiros, e com eles o app já é dado como pronto (`isReady`): dá para modelar pelo botão OpenCode sem a IA local.
+**Instalar o básico** traz os quatro primeiros, e com eles o app já é dado como pronto (`isReady`): dá para modelar pelo botão OpenCode sem a IA local.
 
 ### 6.2.1 Instalador do Windows
 
@@ -254,6 +255,16 @@ Para criar uma, basta a pasta com o `SKILL.md`. Dois testes seguram a qualidade:
 ```bash
 blender --background --factory-startup --python blender/tests/test_skills.py -- robo animar-caminhada --render pasta
 ```
+
+### 6.4 Acervo de pessoas e animais
+
+Um zip de 211 MB, fora do git, com `gente/` (dados do MakeHuman, CC0), `bichos/` (61 `.blend`, CC0 e CC BY 4.0) e as licenças. O código que o monta está em [`blender/acervo`](../blender/acervo):
+
+- `gente.py` extrai corpo, alvos de rosto, roupas e texturas do MPFB e dos pacotes CC0 do MakeHuman.
+- `bichos.py` limpa cada animal, corta os clipes, mede sola e passo e grava o crédito; `andar.py` cria o andar e o trote dos quadrúpedes que não tinham.
+- `empacotar.py <pasta> <saida.zip> <número>` gera o zip e imprime o sha256.
+
+Para publicar outro, suba o número, crie a release `acervo-<n>` **sem** marcá-la como a mais recente (o README aponta para `releases/latest`) e troque `url`, `hash` e `ACERVO_MARK` em [`setup.cjs`](../app/electron/setup.cjs). O arquivo-marca muda de nome, então quem já tem o app recebe o aviso para baixar de novo.
 
 ## 7. Topologia e protocolo
 
@@ -477,6 +488,8 @@ O addon do Meshloom não é instalado como extensão: o `bootstrap.py` adiciona 
 | `Comfy-Org/Hunyuan-3D-2.0` (antes `hunyuan3D_2.0_repackaged`) | `hunyuan3d-dit-v2_fp16.safetensors`, 4 928 151 562 bytes, baixado pelo usuário nos Ajustes para `models/checkpoints` do ComfyUI | `license_name: tencent-hunyuan-community` (**lido na API do Hugging Face em 2026-11-04**); Meshloom **não** redistribui o peso — quem baixa é o usuário, no servidor dele. O id antigo responde 302 para o novo e o download continua pelo mesmo caminho |
 | CMU Sphinx en-US | modelo acústico e dicionário do Rhubarb | variação da BSD 2-cláusula; incluído em `res/sphinx` |
 | `mpg123-decoder` | decodificação MP3 → WAV da fala | MIT |
+| MakeHuman / MPFB | corpo, rosto, roupa e pele do `add_human` | dados CC0; só os dados vão no acervo, nenhum código do MPFB |
+| Animais do Objaverse/Sketchfab | `add_animal` | 58 CC BY 4.0 e 3 CC0; autor e link em `CREDITOS.md` e no resultado da tool |
 | Human Base Meshes (Blender Studio) | busto do `add_face` | CC0; asset embutido em `assets/face/head_realistic.blend` |
 | `ws` | WebSocket do Edge | MIT |
 | Meshloom | código do app/addon | MIT ([LICENSE](../LICENSE)) |

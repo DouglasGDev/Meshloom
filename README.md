@@ -16,7 +16,7 @@ Como o instalador ainda não tem assinatura digital paga, o Windows pode mostrar
 
 Na primeira vez, o app mostra o que falta na máquina e instala com um clique:
 
-- **Instalar o básico** (menos de 1 GB para baixar): Blender e OpenCode, com um modelo grátis pela internet.
+- **Instalar o básico** (menos de 1 GB para baixar): Blender, OpenCode com um modelo grátis pela internet e o acervo de pessoas e animais.
 - **Instalar tudo, com IA local** (mais uns 12 GB): também o Ollama e os modelos que rodam na sua placa de vídeo.
 
 O Blender trabalha escondido: você não precisa abrir nem saber usar.
@@ -61,9 +61,37 @@ Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impress�
 
 ![Caneca, cadeira, caixa de som e carro](docs/media/habilidades.jpg)
 
+### Pessoas e animais
+
+![Seis pessoas com rostos, cabelos e idades diferentes](docs/media/pessoas.jpg)
+
+"Uma mulher de 23 anos, ruiva, cabelo longo e cacheado, sardas e olhos verdes." A IA monta a pessoa vestida e com esqueleto, pronta para animar, e muda depois só o que você pedir.
+
+- **Rosto:** 53 traços ajustáveis (nariz, olhos, boca, queixo, orelhas), formato, idade, etnia, expressão, e um sorteio que dá um rosto diferente por número.
+- **Cabelo:** fio a fio, 22 penteados em 4 texturas, qualquer cor, com barba e com física: balança quando a pessoa anda.
+- **Animais:** 61, de abelha a baleia, 42 deles já com movimento.
+
+![Onça, arara, elefante, cachorro, tiranossauro e borboleta](docs/media/animais.jpg)
+
+![Mulher caminhando ao lado de um cachorro](docs/media/passeio.gif)
+
+<details>
+<summary><b>Limites e créditos</b></summary>
+
+- As imagens acima foram montadas por script com as mesmas ferramentas que a IA usa.
+- Não há tigre, leão macho nem gorila. Se o animal não existe no acervo, a IA avisa; você pode passar um `.glb` seu.
+- 19 animais são só pose, sem animação, como o urso-pardo e o pavão.
+- Ao exportar, o cabelo vira faixas em GLB, FBX e OBJ, e o STL sai sem ele. A física não vai junto: fica no `.blend`.
+- As pessoas vêm do [MakeHuman](https://static.makehumancommunity.org/about/license.html) (CC0). Dos animais, 58 são CC BY 4.0: **ao publicar algo com eles, cite o autor**. A IA informa o crédito ao colocar o animal, e a lista completa vai com o acervo, em `CREDITOS.md`.
+- O andar e o trote de cachorro, cavalo, vaca, elefante, porco, onça e rato foram criados por nós. Nas imagens: [Shiba Inu](https://sketchfab.com/3d-models/9abfce885a834399b2c3ccaed51cd474), de quander; [jaguar](https://sketchfab.com/3d-models/91c61c329d2a4668816f81f08dfcd492), de Ear.Rodriguez; [Parrot](https://sketchfab.com/3d-models/92e36afa506e492eabc12b6fd34c45c9), de fakepad; [Elephant](https://sketchfab.com/3d-models/160345df6cc544f2be85750ec2549708), de Sandeep Kakani; [Tyrannosaurus Rex](https://sketchfab.com/3d-models/38007d947ae74dea83988cb0b08ee053), de LasquetiSpice; [Blue Monarch Butterfly](https://sketchfab.com/3d-models/1684014e89534311b149b165828c23dc), de Kianga. Todos CC BY 4.0.
+
+</details>
+
+### Habilidades
+
 As receitas são as **habilidades** do Meshloom, em [`app/skills`](app/skills): medidas reais, método e um exemplo testado no Blender. A que combina com o pedido entra sozinha na conversa, e o modelo abre as outras quando precisa.
 
-- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, ambiente, personagem, robô, material e luz.
+- **Modelar:** forma livre, móveis, louça e vidro, produto e eletrônico, veículo, planta e natureza, ambiente, personagem, rosto e cabelo, animal, robô, material e luz.
 - **Animar:** objeto com peso, dobradiça e mecanismo, loop, caminhada, gesto, câmera.
 
 Para ensinar algo novo, crie uma pasta com um `SKILL.md`; o formato está em [Desenvolvimento](docs/08-development.md).
@@ -170,9 +198,10 @@ blender --background --factory-startup --python blender/tests/test_refine.py
 blender --background --factory-startup --python blender/tests/test_modeling.py
 blender --background --factory-startup --python blender/tests/test_mirror_link.py
 blender --background --factory-startup --python blender/tests/test_skills.py
+blender --background --factory-startup --python blender/tests/test_living.py
 ```
 
-São 16 arquivos e 1002 checks em 2026-12-26 (o estado re-medido abaixo é anterior e cita 14 e 861); cada um encerra com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 17 arquivos e 1177 checks em 2026-12-27 (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

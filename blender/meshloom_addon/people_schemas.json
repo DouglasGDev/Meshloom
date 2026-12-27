@@ -1,0 +1,401 @@
+[
+  {
+    "name": "add_human",
+    "description": "Cria uma pessoa REALISTA pronta: corpo, rosto único, pele, olhos, cabelo, roupa, esqueleto com pesos, expressões e bocas de fala. É a primeira escolha para homem, mulher, idoso ou criança; add_body e add_face ficam para boneco estilizado. Leva 1 a 2 s. A pessoa nasce de pé, olhando para -Y, com a sola em Z 0. O esqueleto é <name>_Rig: mova por ele e pose com pose_bone. Para falar ou piscar use lip_sync_face e set_face_pose em <name>. Para cada pessoa nova mude face_seed.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "gender"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "SN_Nome"
+        },
+        "gender": {
+          "enum": [
+            "female",
+            "male"
+          ]
+        },
+        "age": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Anos. Muda corpo, pele e altura."
+        },
+        "height_m": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 2.6,
+          "description": "Sem ele: 1,64 mulher, 1,76 homem; criança conforme a idade."
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "0 magro, 0.5 médio, 1 gordo"
+        },
+        "muscle": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "skin": {
+          "enum": [
+            "clara",
+            "morena",
+            "parda",
+            "negra",
+            "asiatica"
+          ]
+        },
+        "skin_color": {
+          "type": "string",
+          "description": "#RRGGBB para um tom exato, no lugar do padrão da pele"
+        },
+        "ancestry": {
+          "type": "object",
+          "description": "Mistura de traços, ex.: {\"africana\":0.6,\"europeia\":0.4}. Chaves: europeia, africana, asiatica.",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "face_seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "Cada número é um rosto diferente."
+        },
+        "face_shape": {
+          "enum": [
+            "oval",
+            "redondo",
+            "quadrado",
+            "retangular",
+            "triangular",
+            "coracao",
+            "diamante"
+          ]
+        },
+        "face": {
+          "type": "object",
+          "description": "Partes do rosto, cada traço de -1 a 1; 0 é a média. rosto_largura, rosto_altura, rosto_gordura, testa_altura, testa_projecao, temporas, nuca, olhos_tamanho, olhos_distancia, olhos_altura, olhos_abertura, olhos_canto_externo, olhos_canto_interno, palpebra, olheiras, sobrancelha_altura, sobrancelha_angulo, sobrancelha_projecao, nariz_largura, nariz_comprimento, nariz_projecao, nariz_tamanho, nariz_curva, nariz_osso, nariz_ponta, nariz_ponta_largura, nariz_ponte, narinas, nariz_abas, boca_largura, boca_altura, boca_cantos, boca_projecao, labio_superior, labio_inferior, labio_superior_altura, labio_inferior_altura, arco_do_cupido, covinhas, linhas_de_expressao, queixo_largura, queixo_altura, queixo_projecao, queixo_furo, mandibula, mandibula_queda, macas_do_rosto, macas_altura, bochechas, bochechas_fundas, orelhas, orelhas_abertas, lobulo.",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "hair": {
+          "enum": [
+            "raspado",
+            "curto",
+            "degrade",
+            "social",
+            "topete",
+            "penteado_para_tras",
+            "baguncado",
+            "moicano",
+            "black_power",
+            "crespo_curto",
+            "chanel",
+            "chanel_franja",
+            "medio",
+            "longo",
+            "longo_franja",
+            "muito_longo",
+            "dreads",
+            "rabo_de_cavalo",
+            "rabo_baixo",
+            "coque",
+            "tranca",
+            "tranca_dupla",
+            "careca"
+          ]
+        },
+        "hair_texture": {
+          "enum": [
+            "liso",
+            "ondulado",
+            "cacheado",
+            "crespo"
+          ],
+          "description": "Troca o fio de qualquer penteado"
+        },
+        "hair_length": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 1.8,
+          "description": "1 é o do penteado"
+        },
+        "hair_color": {
+          "type": "string",
+          "description": "preto, castanho_escuro, castanho, castanho_claro, loiro, ruivo, grisalho, branco ou #RRGGBB"
+        },
+        "hair_tips_color": {
+          "type": "string",
+          "description": "Pontas de outra cor (nome ou #RRGGBB)"
+        },
+        "hair_physics": {
+          "type": "boolean",
+          "description": "Padrão true: cabelo comprido balança com a cabeça"
+        },
+        "beard": {
+          "enum": [
+            "nenhuma",
+            "por_fazer",
+            "curta",
+            "cheia",
+            "longa",
+            "bigode",
+            "cavanhaque"
+          ]
+        },
+        "eyes": {
+          "type": "string",
+          "description": "castanho, castanho_claro, verde, azul, cinza ou #RRGGBB"
+        },
+        "outfit": {
+          "type": "string",
+          "description": "Roupa inteira. Mulher: jeans_camiseta_f, camisa_saia_f, terninho_f, terninho_calca_f, vestido_reto_f, vestido_estampado_f, vestido_rodado_f, vestido_longo_f, vestido_verao_f, quimono_f. Homem: jeans_camiseta_m, jeans_camiseta_cinza_m, jeans_manga_longa_m, jeans_camisa_listrada_m, jeans_camisa_jeans_m, jeans_jaqueta_m, macacao_trabalho_m, terno_m, terno_gravata_m, smoking_m."
+        },
+        "top": {
+          "type": "string",
+          "description": "No lugar de outfit: camiseta_f, camiseta_m, camiseta_justa, polo_m, sueter"
+        },
+        "bottom": {
+          "type": "string",
+          "description": "Com top: calca_social, calca_cargo, calca_larga (só mulher)"
+        },
+        "shoes": {
+          "type": "string",
+          "description": "tenis_branco, tenis_azul, sapato_preto, sapato_marrom, mocassim, sapatilha_f, bota_f, bota_m"
+        },
+        "hat": {
+          "enum": [
+            "chapeu"
+          ]
+        },
+        "clothes_color": {
+          "type": "string",
+          "description": "#RRGGBB da parte de cima ou do vestido"
+        },
+        "expression": {
+          "enum": [
+            "sorriso",
+            "riso",
+            "tristeza",
+            "raiva",
+            "surpresa"
+          ]
+        },
+        "location_m": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "rotation_deg": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "lips_color": {
+          "type": "string",
+          "description": "Batom, #RRGGBB"
+        },
+        "freckles": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Sardas"
+        }
+      }
+    }
+  },
+  {
+    "name": "edit_human",
+    "description": "Muda uma pessoa do add_human que já está na cena: partes do rosto, formato, pele, cabelo, barba, cores, idade, corpo ou roupa. Mande só o que muda; o resto fica igual, inclusive lugar, pose, animação e fala. face soma aos traços já ajustados.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object"
+      ],
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "Nome da pessoa, ex.: SN_Ana"
+        },
+        "gender": {
+          "enum": [
+            "female",
+            "male"
+          ]
+        },
+        "age": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 90,
+          "description": "Anos. Muda corpo, pele e altura."
+        },
+        "height_m": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 2.6,
+          "description": "Sem ele: 1,64 mulher, 1,76 homem; criança conforme a idade."
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "0 magro, 0.5 médio, 1 gordo"
+        },
+        "muscle": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "skin": {
+          "enum": [
+            "clara",
+            "morena",
+            "parda",
+            "negra",
+            "asiatica"
+          ]
+        },
+        "skin_color": {
+          "type": "string",
+          "description": "#RRGGBB para um tom exato, no lugar do padrão da pele"
+        },
+        "ancestry": {
+          "type": "object",
+          "description": "Mistura de traços, ex.: {\"africana\":0.6,\"europeia\":0.4}. Chaves: europeia, africana, asiatica.",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "face_seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "Cada número é um rosto diferente."
+        },
+        "face_shape": {
+          "enum": [
+            "oval",
+            "redondo",
+            "quadrado",
+            "retangular",
+            "triangular",
+            "coracao",
+            "diamante"
+          ]
+        },
+        "face": {
+          "type": "object",
+          "description": "Como em add_human",
+          "additionalProperties": {
+            "type": "number"
+          }
+        },
+        "hair": {
+          "description": "Como em add_human"
+        },
+        "hair_texture": {
+          "enum": [
+            "liso",
+            "ondulado",
+            "cacheado",
+            "crespo"
+          ],
+          "description": "Troca o fio de qualquer penteado"
+        },
+        "hair_length": {
+          "type": "number",
+          "minimum": 0.4,
+          "maximum": 1.8,
+          "description": "1 é o do penteado"
+        },
+        "hair_color": {
+          "type": "string",
+          "description": "preto, castanho_escuro, castanho, castanho_claro, loiro, ruivo, grisalho, branco ou #RRGGBB"
+        },
+        "hair_tips_color": {
+          "type": "string",
+          "description": "Pontas de outra cor (nome ou #RRGGBB)"
+        },
+        "hair_physics": {
+          "type": "boolean",
+          "description": "Padrão true: cabelo comprido balança com a cabeça"
+        },
+        "beard": {
+          "enum": [
+            "nenhuma",
+            "por_fazer",
+            "curta",
+            "cheia",
+            "longa",
+            "bigode",
+            "cavanhaque"
+          ]
+        },
+        "eyes": {
+          "type": "string",
+          "description": "castanho, castanho_claro, verde, azul, cinza ou #RRGGBB"
+        },
+        "outfit": {
+          "type": "string",
+          "description": "Como em add_human"
+        },
+        "top": {
+          "type": "string",
+          "description": "Como em add_human"
+        },
+        "bottom": {
+          "type": "string",
+          "description": "Como em add_human"
+        },
+        "shoes": {
+          "type": "string",
+          "description": "Como em add_human"
+        },
+        "hat": {
+          "enum": [
+            "chapeu"
+          ]
+        },
+        "clothes_color": {
+          "type": "string",
+          "description": "#RRGGBB da parte de cima ou do vestido"
+        },
+        "expression": {
+          "enum": [
+            "sorriso",
+            "riso",
+            "tristeza",
+            "raiva",
+            "surpresa"
+          ]
+        },
+        "lips_color": {
+          "type": "string",
+          "description": "Batom, #RRGGBB"
+        },
+        "freckles": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Sardas"
+        }
+      }
+    }
+  }
+]

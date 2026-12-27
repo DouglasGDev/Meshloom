@@ -9,7 +9,7 @@ metadata:
 
 Ciclo de 1 s com quatro poses por passo: contato (pernas abertas, calcanhar toca), descida (corpo mais baixo), passagem (pé sobe ao lado da perna de apoio), subida (corpo mais alto). O outro lado repete meio ciclo depois. Braço vai ao contrário da perna do mesmo lado.
 
-O personagem precisa de `add_body` + `add_armature` + `bind_armature` antes (veja `personagem`):
+Pessoa do `add_human` já vem pronta: pule este bloco e troque `SN_Rig` por `<nome>_Rig` no script. Boneco estilizado precisa disto antes:
 
 ```tools
 add_body {"name":"SN_Pessoa","height_m":1.75}
@@ -21,7 +21,8 @@ O ciclo inteiro num script. Ele mede a malha e assenta o pé no chão em cada po
 
 ```python
 import bpy, math
-rig, corpo = bpy.data.objects["SN_Rig"], bpy.data.objects["SN_Pessoa"]
+rig = bpy.data.objects["SN_Rig"]
+pele = [o for o in bpy.context.scene.objects if o.type == "MESH" and any(m.type == "ARMATURE" and m.object == rig for m in o.modifiers)]
 ciclos, amplitude, andar = 4, 1.0, True   # amplitude 0.7 cansado, 1.3 decidido; andar False = no lugar
 cena = bpy.context.scene
 passo = max(1, round(cena.render.fps / 8))  # 8 poses por segundo
@@ -37,8 +38,8 @@ def gira(nome, f, x=0, y=0, z=0):
     osso.rotation_euler = [math.radians(v * amplitude) for v in (x, y, z)]
     osso.keyframe_insert("rotation_euler", frame=f)
 def ponto_baixo():
-    malha = corpo.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    return min((malha.matrix_world @ v.co).z for v in malha.data.vertices)
+    grafo = bpy.context.evaluated_depsgraph_get()
+    return min((m.matrix_world @ v.co).z for m in (o.evaluated_get(grafo) for o in pele) for v in m.data.vertices)
 quadril = rig.pose.bones["hips"]
 for i in range(9):
     f = 1 + i * passo

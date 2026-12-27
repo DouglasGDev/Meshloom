@@ -56,12 +56,21 @@ test('o prompt do núcleo ensina modelagem e não mente sobre o que dorme', () =
   assert.match(system, /CAPACIDADES SOB DEMANDA[\s\S]*add_face/)
   assert.ok(!/não anunciou keyframe_object/.test(system), 'dormir não é faltar no addon')
   assert.ok(!tools.includes('add_face'))
-  const full = promptFor(['people', 'motion', 'voice', 'photo'])
+  const full = promptFor(['people', 'animals', 'motion', 'voice', 'photo'])
   assert.equal(full.tools.length, names.length)
   assert.ok(!/CAPACIDADES SOB DEMANDA/.test(full.system))
   const size = (p) =>
     p.system.length + JSON.stringify(TOOLS.filter((t) => p.tools.includes(t.function.name))).length
   assert.ok(size({ tools, system }) < size(full) * 0.6, `${size({ tools, system })} de ${size(full)}`)
+})
+
+test('gente e bicho acordam as ferramentas certas', () => {
+  assert.deepEqual(packsForText('uma onça andando na floresta').includes('animals'), true)
+  assert.deepEqual(packsForText('modele um tubarão').includes('animals'), true)
+  assert.deepEqual(packsForText('uma cadeira de balanço com caneca'), [])
+  const people = promptFor(['people'])
+  assert.ok(people.tools.includes('add_human') && people.tools.includes('edit_human'))
+  assert.match(people.system, /realista: add_human/)
 })
 
 test('reset devolve a sessão ao núcleo', () => {

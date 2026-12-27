@@ -225,6 +225,9 @@ class Bridge extends EventEmitter {
 
   ping() {
     if (!this.connected) return
+    // Com uma tool rodando o addon não responde ao ping, e cada chamada já tem o próprio
+    // prazo: só o silêncio com a fila vazia é sinal de queda.
+    if (this.pending.size) this.lastPong = Date.now()
     if (Date.now() - this.lastPong > PING_MS * 3) {
       this.teardown('Blender não respondeu ao ping.')
       return

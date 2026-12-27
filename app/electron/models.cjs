@@ -381,7 +381,7 @@ async function runModelTool(name, args, options = {}) {
         throw new ModelError(
           'CATALOG_HAS_NO_HUMAN_ASSET',
           `Nenhum asset humano no catálogo (Poly Haven) para "${query}" (termo: ${human.join(', ')}).`,
-          'Não importe animal, pedra ou móvel no lugar de gente: corpo com add_body, rosto com add_face, cabelo com add_hair e pele com create_material preset "skin". Não monte pessoa com primitivas soltas.'
+          'Não importe animal, pedra ou móvel no lugar de gente: pessoa realista é add_human (já vem com rosto, cabelo, roupa e esqueleto); boneco estilizado é add_body com add_hair. Não monte pessoa com primitivas soltas.'
         )
       }
       const results = await searchModels(query, {
