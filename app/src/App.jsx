@@ -7,6 +7,7 @@ import Inspector from './components/Inspector.jsx'
 import Projects from './components/Projects.jsx'
 import Settings from './components/Settings.jsx'
 import OpencodeTerminal from './components/OpencodeTerminal.jsx'
+import UpdateNotice from './components/UpdateNotice.jsx'
 import { applyEvent, createInitialState, restoreState, sceneView } from './state.js'
 import { fmtInt } from './lib/format.js'
 
@@ -300,6 +301,7 @@ export default function App() {
         onToggleInspector={() => setInspectorOpen((open) => !open)}
       />
 
+      <UpdateNotice update={state.update} />
       {state.bootError && <div className="boot-banner">{state.bootError}</div>}
 
       {inspectorOpen && (

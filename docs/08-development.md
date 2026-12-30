@@ -194,6 +194,7 @@ O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` p
 | `MESHLOOM_STATE_DIR` | app e addon | diretório de capturas, referências, texturas, modelos, áudio, GLBs do `generate_mesh`, elenco, discovery e logs do addon |
 | `MESHLOOM_DISCOVERY` | app (bridge e espelho) | caminho do `discovery.json`; use quando o addon publica fora do home |
 | `MESHLOOM_USERDATA` | app | `app.setPath('userData', …)` antes do `whenReady`; move o `meshloom.db` |
+| `MESHLOOM_UPDATE_CHECK` | app | `0`/`false`/`off`/`no` desliga a consulta de versão nova ([`updates.cjs`](../app/electron/updates.cjs)) |
 | `MESHLOOM_FRESH` | addon | `1` limpa objetos/coleções e reinicia a rev ao registrar |
 | `MESHLOOM_SESSION` | addon | `1` reabre e salva a cena; o app define ao subir o Blender |
 | `MESHLOOM_SCENE` | addon | arquivo da cena aberta; o app aponta para o projeto ativo |

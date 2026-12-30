@@ -2000,6 +2000,25 @@ input, textarea { outline: none; }
 }
 .boot b { font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
 .boot-error { font-size: 10px; color: var(--red); max-width: 60ch; text-align: center; }
+.update-notice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 12px 0;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid rgba(201, 242, 122, 0.28);
+  border-radius: 9px;
+  background: rgba(201, 242, 122, 0.06);
+  color: #dbe3e7;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.update-notice svg { flex: none; }
+.update-notice > svg { color: var(--accent); }
+.update-notice > span { flex: 1; min-width: 0; }
+.update-notice .btn-solid { flex: none; }
+
 .boot-banner {
   flex: none;
   margin: 8px 12px 0;

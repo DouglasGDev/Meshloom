@@ -16,6 +16,8 @@ Como o instalador ainda não tem assinatura digital paga, o Windows pode mostrar
 
 Na primeira vez, o app baixa sozinho o que faltar na máquina (menos de 1 GB, das fontes oficiais): Blender, OpenCode, o acervo de pessoas e animais, as peças prontas e os sons. Ele já abre na conversa do **OpenCode com um modelo grátis**, sem login: é só escrever o pedido.
 
+Quando sair uma versão nova, o app avisa e leva ao download. Para isso ele pergunta ao GitHub, ao abrir e a cada 12 horas, qual é a última; não manda nada seu.
+
 O Blender trabalha escondido: você não precisa abrir nem saber usar. Com a cena parada, ele não gasta a placa de vídeo; em placa mais fraca, o Meshloom reduz sozinho a taxa de quadros e os efeitos da vista.
 
 <details>

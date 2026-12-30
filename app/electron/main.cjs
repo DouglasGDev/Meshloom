@@ -12,6 +12,7 @@ const { createSeekQueue } = require('./playback.cjs')
 const { Engine, launchSpec, stateDir } = require('./engine.cjs')
 const { SERVICES } = require('./services.cjs')
 const { DIRECT_MODEL, directSpec, findOpencode, listOpencodeModels, pasteFiles, pickFreeModel } = require('./opencode.cjs')
+const { EVERY_MS, checkUpdate, releaseUrl, updatesEnabled } = require('./updates.cjs')
 const { checkMachine, installMissing } = require('./setup.cjs')
 const { discover, statusBrief, ensureCheckpoint, CHECKPOINT } = require('./meshgen.cjs')
 
@@ -79,6 +80,7 @@ let setupStatus = null
 let directServer = null
 let terminal = null
 let terminalModel = ''
+let updateInfo = null
 let installing = false
 let switching = false
 let engineStartedAt = 0
@@ -419,6 +421,7 @@ function setupIpc() {
       logError: eventLog ? eventLog.error || '' : '',
       blenderCommand: blenderLaunchCommand(),
       setup: setupStatus,
+      update: updateInfo,
     }
   })
 
@@ -483,6 +486,11 @@ function setupIpc() {
       return { ok: true, config: publicConfig(config) }
     }
     return { ok: false, errors: result.errors || [] }
+  })
+
+  ipcMain.handle('update:open', () => {
+    const url = updateInfo ? releaseUrl(updateInfo.version) : ''
+    if (url) void shell.openExternal(url)
   })
 
   // Só as páginas da nossa lista abrem no navegador do usuário.
@@ -894,6 +902,14 @@ function opencodeModels() {
   return modelListing
 }
 
+async function lookForUpdate() {
+  // A do package.json: rodando pelo código, app.getVersion() pode ser a do Electron.
+  const found = await checkUpdate({ current: require('../package.json').version })
+  if (!found || quitting) return
+  updateInfo = found
+  emit({ type: 'update.available', data: found })
+}
+
 // No caminho padrão ninguém precisa abrir os Ajustes: o que faltar é baixado ao abrir o app.
 async function prepareMachine() {
   const status = await refreshSetup()
@@ -1042,6 +1058,10 @@ app.whenReady().then(() => {
   wireMirror()
   void warmModels()
   void prepareMachine()
+  if (updatesEnabled()) {
+    void lookForUpdate()
+    setInterval(lookForUpdate, EVERY_MS).unref()
+  }
   // Só sobe motor próprio se nenhum Blender já estiver atendendo.
   void bridge.waitForConnection(1500).then((ok) => {
     if (!ok && !quitting) startEngine()
