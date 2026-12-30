@@ -92,7 +92,7 @@ Regras duras:
 
 1. A thread do socket **nunca** toca em `bpy`. Ela valida o token, desserializa e enfileira.
 2. O timer drena **um comando por tick** para não monopolizar a thread principal; comandos declarados como `batch` podem consumir até N ms por tick.
-3. `bpy.ops.ed.undo_push(message="Meshloom: <tool>")` antes de cada mutação, para o Ctrl+Z do usuário.
+3. `bpy.ops.ed.undo_push` depois de cada mutação (e uma vez antes da primeira), para o Ctrl+Z do usuário e os botões do app.
 4. O addon mantém um contador `scene_rev` monotônico. Toda mutação o incrementa; resultados e diffs carregam o rev.
 5. A captura de viewport é opcional e sob demanda. Ela não roda durante uma operação `bpy` longa; o timer espera a fila esvaziar.
 6. O addon recusa mutações fora da coleção `Meshloom` e de datablocks com prefixo `SN_`, exceto quando o usuário autoriza explicitamente `allow_outside` (não exposto ao agente por padrão).

@@ -3539,10 +3539,7 @@ def tool_drag_end(args):
             "changed": {"added": [], "modified": [], "removed": []},
         }
     if moved > 0.0005:
-        try:
-            bpy.ops.ed.undo_push(message=f"Meshloom: mover {name}")
-        except Exception:
-            pass
+        history.record(f"mover {name}")
     bpy.context.view_layer.update()
     world = obj.matrix_world.translation
     return {
@@ -10085,9 +10082,9 @@ SCHEMAS = [
 
 
 # Fica no fim porque modeling usa os helpers daqui (_lookup, _vec, ToolError...).
-from . import animals, assembly, buildings, houses, modeling, modules, monsters, parts, people, sounds, stage, vehicles, wear  # noqa: E402
+from . import animals, assembly, buildings, history, houses, modeling, modules, monsters, parts, people, sounds, stage, vehicles, wear  # noqa: E402
 
-for _module in (modeling, people, animals, modules, parts, buildings, houses, monsters, wear, vehicles, sounds, stage):
+for _module in (modeling, people, animals, modules, parts, buildings, houses, monsters, wear, vehicles, sounds, stage, history):
     HANDLERS.update(_module.HANDLERS)
     MUTATING.update(_module.MUTATING)
     SCHEMAS.extend(getattr(_module, "SCHEMAS", []))  # os de parts vêm no arquivo de modules

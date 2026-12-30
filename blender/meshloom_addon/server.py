@@ -13,6 +13,7 @@ import traceback
 import bpy
 
 from . import capture, scene, tools
+from . import history  # depois de tools, que carrega os módulos na ordem certa
 
 MAGIC = b"MSHR"
 PROTOCOL = 1
@@ -630,13 +631,10 @@ class MeshloomServer:
                     + ", ".join(sorted(tools.HANDLERS))
                     + ". Para massa, chame add_rigid_body no MESMO objeto com type ACTIVE e mass.",
                 )
-            if call.tool in tools.MUTATING:
-                try:
-                    bpy.ops.ed.undo_push(message=f"Meshloom: {call.tool}")
-                except Exception:
-                    log("undo_push falhou:\n" + traceback.format_exc())
+            history.begin()
             payload = handler(call.args)
             if call.tool in tools.MUTATING:
+                history.record(payload.get("summary") or call.tool)
                 scene.follow_work()
             result.update(
                 {
@@ -821,6 +819,7 @@ class MeshloomServer:
                     "mirror": has_mirror,
                     "rev": scene.rev(),
                     "objects": len(scene.meshloom_objects()),
+                    "history": history.state(),
                 },
             }
         )

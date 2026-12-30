@@ -41,7 +41,8 @@ class EventLog {
         'SELECT * FROM sessions ORDER BY started_at DESC LIMIT 1'
       )
       this.sessionEvents = this.db.prepare(
-        'SELECT * FROM events WHERE session_id = ? ORDER BY seq ASC LIMIT 4000'
+        // Os últimos, na ordem em que aconteceram: conversa longa perde o começo, nunca o fim.
+        'SELECT * FROM (SELECT * FROM events WHERE session_id = ? ORDER BY seq DESC LIMIT 4000) ORDER BY seq ASC'
       )
       this.touchSession = this.db.prepare(
         'UPDATE sessions SET ended_at = ?, model = ? WHERE id = ?'

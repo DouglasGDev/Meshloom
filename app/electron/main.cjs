@@ -89,6 +89,8 @@ const STATE_DIR = stateDir()
 const CAPTURES_DIR = path.join(STATE_DIR, 'captures')
 const REFERENCES_DIR = path.join(STATE_DIR, 'references')
 const AUDIO_DIR = path.join(STATE_DIR, 'audio')
+const EXPORTS_DIR = path.join(STATE_DIR, 'exports')
+const EXPORT_FORMATS = new Set(['glb', 'stl', 'fbx', 'obj', 'blend'])
 
 function now() {
   return Date.now()
@@ -531,6 +533,35 @@ function setupIpc() {
     try {
       const result = await bridge.call(tool, args || {}, 90000)
       if (result && result.ok) scheduleSceneSync(0)
+      return result
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  // Botões do espelho. Com a IA no meio de uma ação, desfazer tiraria a peça da mão dela.
+  const aiBusy = () => Boolean((agent && agent.running) || (directServer && directServer.active))
+
+  ipcMain.handle('scene:history', async (_event, direction) => {
+    if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
+    if (aiBusy()) return { ok: false, error: 'Espere a IA terminar esta ação.' }
+    try {
+      const result = await bridge.call(direction === 'redo' ? 'redo' : 'undo', {}, 30000)
+      if (result && result.ok) scheduleSceneSync(0)
+      return result
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  ipcMain.handle('scene:export', async (_event, format) => {
+    if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
+    if (!EXPORT_FORMATS.has(format)) return { ok: false, error: 'Formato não suportado.' }
+    if (aiBusy()) return { ok: false, error: 'Espere a IA terminar esta ação.' }
+    try {
+      const result = await bridge.call('export_model', { format }, 120000)
+      const file = result && result.ok && result.data ? path.resolve(String(result.data.path || '')) : ''
+      if (file.startsWith(path.resolve(EXPORTS_DIR) + path.sep)) shell.showItemInFolder(file)
       return result
     } catch (error) {
       return { ok: false, error: String((error && error.message) || error) }

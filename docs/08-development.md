@@ -23,7 +23,7 @@ Contagens atuais (2026-10-31), verificadas no código:
 | Schemas no addon | 34 | `SCHEMAS`; o `welcome` anuncia estes |
 | Tools compartilhadas | 32 | app e addon |
 | Tools só no app | 9 | textura, modelo, web, voz e `lip_sync` rodam em Node |
-| Handlers só no addon | 5 | `orbit_view`, `pick_object` e os três `drag_*`; os dois primeiros têm schema, o arrasto não |
+| Handlers só no addon | 7 | `orbit_view`, `pick_object`, os três `drag_*`, `undo` e `redo`; os dois primeiros têm schema, os outros não |
 
 O app monta o toolset a partir do `welcome`: começa nas 31 compartilhadas, acrescenta as 9 de app quando a capacidade existe e descarta `orbit_view`/`pick_object`, que são chamadas pela UI e não pelo modelo. `find_texture`, `download_texture`, `generate_voice` e `list_voices` só aparecem quando o addon anuncia `create_material`/`add_audio`; `lip_sync` só aparece quando o addon anuncia `lip_sync_face` e o Rhubarb embutido existe; `find_model`, `download_model`, `web_search` e `web_fetch` aparecem sempre ([`agent.cjs`](../app/electron/agent.cjs), `getTools`).
 
@@ -83,6 +83,7 @@ blender/
     scene.py          coleção Meshloom, rev, snapshot/diff, viewport inicial
     tools.py          handlers, schemas, guards e implementação das tools
     capture.py        GPUOffScreen 640×360, PNG, estatísticas, câmera calculada sem janela
+    history.py        desfazer e refazer dos botões do espelho, um passo por ação
     modeling.py       add_shape, boolean_op, edit_faces, duplicate_object, export_model
     modeling_schemas.json  schemas dessas tools, lidos pelo addon e pelo app
     assets/face/      busto CC0 (Human Base Meshes) usado por add_face
@@ -317,7 +318,7 @@ O token é gerado por processo; não há porta fixa. O app valida `pid` antes de
 | app → addon | `{"type":"cancel","id":"tc_1"}` → `{"type":"cancelled","id":"tc_1"}` |
 | app → addon | `{"type":"ping"}` → `{"type":"pong","t":1760000000.0}` |
 
-O addon também emite eventos assíncronos para os controllers: `plan.updated`, `artifact.created`, `scene.diff`, `stats` (a cada 2 s, com `mirror_fps`, `capture_ms`, `mirror`, `rev`, `objects`) e `playback` (`scene.playback_state()`: `playing`, `frame`, `frame_start`, `frame_end`, `fps`, `rev`; enviado só quando algum desses valores muda — 15 Hz durante o play, poll de 0,25 s parado, e nada na linha enquanto o estado está quieto. O poll é o que faz a UI acompanhar um play iniciado dentro do próprio Blender). O `welcome` anuncia `tools.tool_names()` (os 35 schemas, `orbit_view` e `pick_object` incluídos — esses dois não estão na lista `TOOLS` de [`toolschemas.cjs`](../app/electron/toolschemas.cjs), que é a fonte do catálogo do modelo, e sim no IPC de UI); `drag_begin/move/end` existem no handler do addon mas não no schema, porque são chamados pela UI via IPC, não pelo modelo.
+O addon também emite eventos assíncronos para os controllers: `plan.updated`, `artifact.created`, `scene.diff`, `stats` (a cada 2 s, com `mirror_fps`, `capture_ms`, `mirror`, `rev`, `objects` e `history`, o que os botões desfazer e refazer fariam) e `playback` (`scene.playback_state()`: `playing`, `frame`, `frame_start`, `frame_end`, `fps`, `rev`; enviado só quando algum desses valores muda — 15 Hz durante o play, poll de 0,25 s parado, e nada na linha enquanto o estado está quieto. O poll é o que faz a UI acompanhar um play iniciado dentro do próprio Blender). O `welcome` anuncia `tools.tool_names()` (os 35 schemas, `orbit_view` e `pick_object` incluídos — esses dois não estão na lista `TOOLS` de [`toolschemas.cjs`](../app/electron/toolschemas.cjs), que é a fonte do catálogo do modelo, e sim no IPC de UI); `drag_begin/move/end` existem no handler do addon mas não no schema, porque são chamados pela UI via IPC, não pelo modelo.
 
 **Visual** — handshake próprio:
 
@@ -358,7 +359,7 @@ As demais tools citadas em [04-tools.md](04-tools.md) — por exemplo `build_blo
 ### 9.1 No addon (quando a operação toca `bpy`)
 
 1. Implemente `tool_<nome>(args)` em [`tools.py`](../blender/meshloom_addon/tools.py), validando tipos/faixas com os helpers existentes e devolvendo `{"summary": str, "data": dict}`; use `changed`/`warnings` quando fizer sentido.
-2. Registre em `HANDLERS` e, se a tool mutar a cena, em `MUTATING`. O servidor já faz `undo_push` antes e monta `sceneRev`, `ms` e `changed` no envelope ([`server.py`](../blender/meshloom_addon/server.py), `_execute`).
+2. Registre em `HANDLERS` e, se a tool mutar a cena, em `MUTATING`. O servidor já grava o passo de desfazer **depois** da ação ([`history.py`](../blender/meshloom_addon/history.py); gravado antes, um Ctrl+Z voltava duas ações) e monta `sceneRev`, `ms` e `changed` no envelope ([`server.py`](../blender/meshloom_addon/server.py), `_execute`).
 3. Siga o padrão de diff: `before = scene.snapshot_state()`, mutação, `changed = scene.diff_state(before, after)`, `scene.bump()`. O `diff` é o que o app usa para decidir que a cena mudou — `sceneMutation` em [`agent.cjs`](../app/electron/agent.cjs) arma o gate de captura, o registro de `latency.first_pixel` e, em [`main.cjs`](../app/electron/main.cjs), o `scheduleSceneSync`. `snapshot_state` só guarda transform, malha, material, modifier, UV e parent, então mudança de shape key, de canal de animação, de UV dentro do mesmo mapa e de corpo que só se move por física fica invisível: declare o objeto tocado com `_mark_modified(changed, nome)` (em `pose_bone`, `_pose_moved` compara as `matrix_basis` para não marcar um clear que não moveu nada). `set_shading` é a única exceção nomeada no app: troca apenas o modo do viewport, sem tocar objeto.
 4. Adicione o schema em `SCHEMAS` com `additionalProperties: false`, `required` explícito, descrição com unidades (`_m`, `_deg`, `_px`) e nomes de parâmetros estáveis. Se a tool aceitar um conjunto fechado de chaves, use `_reject_unknown` para citar a chave errada em vez de ignorar.
 5. Cubra o caminho feliz e os erros em `blender/tests/test_<assunto>.py`, rodando com `--background --factory-startup`; confira também que o nome aparece em `tools.HANDLERS`/`tools.tool_names()`.

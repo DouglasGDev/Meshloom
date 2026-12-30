@@ -74,6 +74,8 @@ contextBridge.exposeInMainWorld('meshloom', {
   sceneDragEnd: (args) => ipcRenderer.invoke('scene:drag-end', args),
   sceneForm: (name) => ipcRenderer.invoke('scene:form', name),
   sceneEdit: (tool, args) => ipcRenderer.invoke('scene:edit', { tool, args }),
+  sceneHistory: (direction) => ipcRenderer.invoke('scene:history', direction),
+  sceneExport: (format) => ipcRenderer.invoke('scene:export', format),
   sceneSound: (known) => ipcRenderer.invoke('scene:sound', known),
   playbackControl: (args) => ipcRenderer.invoke('playback:control', args),
   playbackSeek: (frame) => ipcRenderer.invoke('playback:seek', frame),

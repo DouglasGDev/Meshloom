@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import SceneActions from './SceneActions.jsx'
 import Timeline from './Timeline.jsx'
 import { activeTool, sceneView } from '../state.js'
 import { describeCall, fmtInt, fmtMs } from '../lib/format.js'
@@ -303,6 +304,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
             <span className="vp-chip">{fmtMs(stats.capture_ms)}</span>
           )}
         </div>
+        {connected && <SceneActions state={state} />}
       </div>
 
       {tool && (

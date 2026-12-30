@@ -186,6 +186,11 @@ def tool_find_part(args):
     return {"summary": summary, "data": {"parts": rows, "total": len(found), "kits": kits, "user_folder": user_dir()}, "changed": []}
 
 
+def forget():
+    """Malhas guardadas morrem quando o Blender recarrega a cena (desfazer)."""
+    _loaded.clear()
+
+
 def mesh_of(part):
     """Malha única da peça, com materiais, compartilhada entre as cópias."""
     item = next((i for i in catalog() if i["id"] == part), None)

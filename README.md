@@ -47,7 +47,9 @@ Com chave, escolha o serviço, cole a chave, escolha o modelo na lista e salve: 
 
 No OpenCode e com chave, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O uso grátis tem limite: depois de muito uso no mesmo dia, ele para no meio, e o app avisa quando volta. A cena fica salva, e dá para continuar depois ou trocar para o modelo local. O OpenCode pode mudar os modelos grátis e o limite quando quiser.
 
-Para levar a peça embora, peça: "exporte em GLB". Também sai em STL (impressão 3D), FBX, OBJ e `.blend`, na pasta `.meshloom\exports` do seu usuário.
+Para levar a peça embora, clique em **Exportar**, no alto da vista, ou peça: "exporte em GLB". Sai em GLB, STL (impressão 3D), FBX, OBJ e `.blend`, e a pasta do arquivo abre sozinha.
+
+Não gostou do que a IA fez? **Desfazer** (Ctrl+Z) volta uma ação por vez, e **Refazer** (Ctrl+Y) traz de volta. Fechar o app zera essa lista.
 
 ## O que ele faz
 
@@ -278,9 +280,10 @@ blender --background --factory-startup --python blender/tests/test_mirror_link.p
 blender --background --factory-startup --python blender/tests/test_skills.py
 blender --background --factory-startup --python blender/tests/test_living.py
 blender --background --factory-startup --python blender/tests/test_modules.py
+blender --background --factory-startup --python blender/tests/test_history.py
 ```
 
-São 21 arquivos em 2026-12-27; o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 22 arquivos em 2026-12-30; o `test_history.py` cobre desfazer e refazer, e o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 
