@@ -29,7 +29,7 @@ def _resume_session():
     import bpy
 
     state = os.environ.get("MESHLOOM_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".meshloom")
-    path = os.path.join(state, "session.blend")
+    path = os.environ.get("MESHLOOM_SCENE") or os.path.join(state, "session.blend")
     if not os.path.isfile(path):
         os.environ["MESHLOOM_FRESH"] = "1"
         return

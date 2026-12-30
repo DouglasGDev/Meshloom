@@ -29,6 +29,11 @@ def begin():
     _past.update(ready=_push("início"), done=[], undone=[])
 
 
+def reset():
+    """Outro projeto aberto: os passos da cena anterior não valem nele."""
+    _past.update(ready=False, done=[], undone=[])
+
+
 def record(label):
     """Depois da ação, nunca antes: o Blender volta do passo atual para o anterior."""
     label = re.split(r"[.:;]\s", label, maxsplit=1)[0].rstrip(".")[:80]  # o resumo da tool é longo para um botão

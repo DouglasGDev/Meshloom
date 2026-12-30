@@ -118,7 +118,9 @@ com `MESHLOOM_SESSION=1` e `MESHLOOM_LIFELINE=1`. O que muda sem janela:
 - **Câmera calculada.** Ninguém atualiza `region_3d.view_matrix`, e `region_3d.update()` derruba o 5.2.2 com violação de acesso. `capture.view_matrices` refaz a conta do editor, e `view_ray` atende clique e arrasto.
 - **Reavaliação antes do quadro.** `_draw_into` chama `view_layer.update()`; sem isso o espelho mostra o que já foi apagado.
 - **Linha de vida.** O app segura o stdin do Blender. Se fechar ou cair, o motor recebe EOF, salva e sai.
-- **Sessão.** Com `MESHLOOM_SESSION=1` a cena é gravada em `session.blend` 5 s depois da última mudança e ao sair, e reaberta no início. Se o arquivo não abrir, vira `session.blend.corrompido` e a cena começa vazia.
+- **Sessão.** Com `MESHLOOM_SESSION=1` a cena é gravada em `MESHLOOM_SCENE` (o `cena.blend` do projeto aberto; sem a variável, `session.blend`) 5 s depois da última mudança e ao sair, e reaberta no início. Se o arquivo não abrir, ganha o sufixo `.corrompido` e a cena começa vazia.
+
+**Projetos** ([`projects.cjs`](../app/electron/projects.cjs)). Trocar não religa o Blender: `open_project`, no `server.py`, salva a cena aberta, abre a outra e zera o que apontava para a anterior (desfazer, malhas guardadas, arrasto). Se não conseguir salvar ou abrir, fica onde estava. Não está em `HANDLERS`: só o app chama. Com o Blender em janela a troca é recusada, porque a edição à mão pode não estar salva. A conversa do terminal recomeça, já que falava da outra cena.
 
 O botão **Blender 5.x** no topo troca para a janela: o motor salva e sai, e o mesmo comando sobe sem `--background`. Fechou a janela, o motor sem janela volta. Edição manual entra no salvamento automático, então fechar a janela logo depois de mexer pode perder os últimos ~6 s.
 
@@ -158,7 +160,8 @@ Estado em `~/.meshloom/` (ou `MESHLOOM_STATE_DIR`):
 
 ```
 config.json          configuração (sempre no home)
-session.blend        última cena, reaberta no início
+projetos/            uma pasta por projeto: `cena.blend`, `capa.jpg` e `projeto.json` (nome e conversa); `ativo.json` diz qual reabrir
+session.blend        cena única de antes dos projetos; copiada para o primeiro deles e mantida de reserva
 opencode/            onde o OpenCode roda; `sem-conta/` guarda as sessões dos modelos grátis
 discovery.json       porta, token, pid, cena e rev publicados pelo addon
 addon.log            log do addon; rotaciona em addon.log.old ao passar de 2 MB
@@ -190,7 +193,8 @@ O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` p
 | `MESHLOOM_DISCOVERY` | app (bridge e espelho) | caminho do `discovery.json`; use quando o addon publica fora do home |
 | `MESHLOOM_USERDATA` | app | `app.setPath('userData', …)` antes do `whenReady`; move o `meshloom.db` |
 | `MESHLOOM_FRESH` | addon | `1` limpa objetos/coleções e reinicia a rev ao registrar |
-| `MESHLOOM_SESSION` | addon | `1` reabre e salva `session.blend`; o app define ao subir o Blender |
+| `MESHLOOM_SESSION` | addon | `1` reabre e salva a cena; o app define ao subir o Blender |
+| `MESHLOOM_SCENE` | addon | arquivo da cena aberta; o app aponta para o projeto ativo |
 | `MESHLOOM_LIFELINE` | addon | `1` encerra o motor sem janela quando o stdin fecha; o app define |
 | `MESHLOOM_OPENCODE` | app | caminho do executável do OpenCode, na frente da busca no PATH |
 | `MESHLOOM_MIRROR_FPS` | addon | teto de fps do espelho; padrão 24, faixa 1–60 |

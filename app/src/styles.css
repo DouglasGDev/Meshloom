@@ -92,6 +92,25 @@ input, textarea { outline: none; }
   white-space: nowrap;
 }
 
+.project-btn {
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  margin-left: 6px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #111619;
+  color: #dbe3e7;
+  font-size: 11.5px;
+}
+.project-btn svg { flex: none; color: #8c989f; }
+.project-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-btn:hover { border-color: #344047; }
+
 .top-center { display: flex; justify-content: center; min-width: 0; }
 .status-pill {
   min-width: 0;
@@ -2082,6 +2101,51 @@ input, textarea { outline: none; }
   font-size: 10.5px;
 }
 .confirm-backdrop { z-index: 90; }
+.modal.projects { width: min(780px, 96vw); }
+.project-new { display: flex; gap: 8px; }
+.project-new button { height: auto; }
+.project-new input,
+.project-card input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #0c1012;
+  color: var(--text);
+  font-size: 12px;
+}
+.project-error { margin: 0; color: #ffb3aa; font-size: 12px; line-height: 1.45; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.project-card {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0e1214;
+  overflow: hidden;
+}
+.project-card.is-active { border-color: rgba(201, 242, 122, 0.4); }
+.project-cover {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: #0a0d0e;
+  color: #3d484e;
+}
+.project-cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.project-cover:not(:disabled):hover { outline: 2px solid rgba(201, 242, 122, 0.4); outline-offset: -2px; }
+.project-cover:disabled { cursor: default; opacity: 1; }
+.project-info { display: flex; align-items: center; gap: 5px; min-height: 48px; padding: 8px 8px 8px 10px; }
+.project-info > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.project-info b { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.project-info span { font-size: 10.5px; color: #98a4ab; }
+.project-ask { display: flex; flex-direction: column; gap: 8px; padding: 9px 10px; font-size: 11.5px; line-height: 1.4; }
+.project-ask > div { display: flex; justify-content: flex-end; gap: 6px; }
+
 .modal.confirm { width: min(460px, 94vw); }
 .confirm-body { padding: 18px 18px 12px; font-size: 12.5px; line-height: 1.55; color: var(--text-2); }
 .confirm-body h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; color: var(--text); }

@@ -51,6 +51,7 @@ export function createInitialState() {
     bootError: '',
     session: null,
     config: null,
+    project: null,
     blender: { connected: false },
     mirror: { connected: false, width: 640, height: 360, fps: 0 },
     scene: null,
@@ -539,6 +540,10 @@ export function applyEvent(state, event, options = {}) {
       next = { ...next, scene: data }
       break
     }
+    case 'project.updated': {
+      next = { ...next, project: data }
+      break
+    }
     case 'scene.stats': {
       next = { ...next, stats: data }
       break
@@ -646,6 +651,7 @@ export function restoreState(init) {
     booted: true,
     session: init.session || null,
     config: init.config || null,
+    project: init.project || null,
     blender: init.blender || { connected: false },
     mirror: init.mirror || state.mirror,
     scene: init.sceneSync || null,

@@ -348,3 +348,13 @@ export function meshWeightsProgress(weights, checkpointBytes) {
   return null
 }
 
+
+export function fmtWhen(ts, now = Date.now()) {
+  if (!ts) return '—'
+  const day = (value) => new Date(value).setHours(0, 0, 0, 0)
+  const days = Math.round((day(now) - day(ts)) / 86400000)
+  const date = new Date(ts)
+  if (days === 0) return 'Hoje, ' + date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+  if (days === 1) return 'Ontem'
+  return date.toLocaleDateString('pt-BR')
+}

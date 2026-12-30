@@ -238,8 +238,8 @@ export default function Thread({
           <button
             type="button"
             className="mini-btn"
-            title="Nova sessão"
-            aria-label="Nova sessão"
+            title="Nova conversa; a cena continua a mesma"
+            aria-label="Nova conversa"
             onClick={onNewSession}
             disabled={busy}
           >

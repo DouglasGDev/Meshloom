@@ -79,8 +79,13 @@ def setup_viewport():
 
 
 def start_fresh_session():
-    if os.environ.get("MESHLOOM_FRESH") != "1":
-        return
+    if os.environ.get("MESHLOOM_FRESH") == "1":
+        clear_scene()
+        _state["rev"] = 1
+
+
+def clear_scene():
+    """Cena vazia com os padrões do Meshloom."""
     for obj in list(bpy.data.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
     for coll in list(bpy.data.collections):
@@ -92,7 +97,6 @@ def start_fresh_session():
     scene.frame_end = 96
     ensure_collection()
     setup_viewport()
-    _state["rev"] = 1
     _state["follow"] = True
 
 

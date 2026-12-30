@@ -2438,7 +2438,9 @@ class Agent {
       `\n\nAqui cada tool aparece com o prefixo ${PREFIX} (add_shape é ${PREFIX}add_shape). ` +
       `Comece por ${PREFIX}scene_digest: ele diz o que já existe na cena.`
     const callTool = async (name, args) => {
-      const refusal = this.running
+      const refusal = this.switching
+        ? { code: 'BUSY', message: 'O usuário está trocando de projeto.', hint: 'Pare aqui: a cena vai mudar.' }
+        : this.running
         ? { code: 'BUSY', message: 'O agente do Meshloom está no meio de um turno.', hint: 'Espere ele terminar.' }
         : !this.bridge.connected
           ? { code: 'BRIDGE', message: 'O motor do Blender está desligado.', hint: 'Ligue-o na tela do Meshloom.' }

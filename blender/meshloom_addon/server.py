@@ -13,7 +13,7 @@ import traceback
 import bpy
 
 from . import capture, scene, tools
-from . import history  # depois de tools, que carrega os módulos na ordem certa
+from . import history, parts  # depois de tools, que carrega os módulos na ordem certa
 
 MAGIC = b"MSHR"
 PROTOCOL = 1
@@ -45,7 +45,7 @@ MAX_LINE = 4 * 1024 * 1024
 STATE_DIR = os.environ.get("MESHLOOM_STATE_DIR") or os.path.join(
     os.path.expanduser("~"), ".meshloom"
 )
-SESSION_PATH = os.path.join(STATE_DIR, "session.blend")
+PROJECTS_DIR = os.path.join(STATE_DIR, "projetos")
 AUTOSAVE_AFTER = 5.0
 LOG_PATH = os.path.join(STATE_DIR, "addon.log")
 DISCOVERY_PATH = os.path.join(STATE_DIR, "discovery.json")
@@ -203,6 +203,8 @@ class MeshloomServer:
         self.visual_server = None
         self.stop_event = threading.Event()
         self.discovery_written = False
+        # A cena do projeto aberto; sem app (Blender aberto à mão), a de sempre.
+        self.scene_path = os.environ.get("MESHLOOM_SCENE") or os.path.join(STATE_DIR, "session.blend")
         self.saved_rev = scene.rev()
         self.changed_at = 0.0
         self.touched = False
@@ -291,16 +293,71 @@ class MeshloomServer:
 
     def save_session(self):
         """Cena em disco para o app reabrir de onde parou, com ou sem janela."""
-        temporary = SESSION_PATH + ".tmp.blend"
+        temporary = self.scene_path + ".tmp.blend"
         started = time.perf_counter()
         try:
+            os.makedirs(os.path.dirname(self.scene_path), exist_ok=True)
             bpy.ops.wm.save_as_mainfile(filepath=temporary, copy=True, check_existing=False)
-            os.replace(temporary, SESSION_PATH)
+            os.replace(temporary, self.scene_path)
             self.saved_rev = self.seen_rev = scene.rev()
             self.unsaved = self.touched = False
             self.save_seconds = time.perf_counter() - started
+            return True
         except Exception:
             log("sessão não salva:\n" + traceback.format_exc())
+            return False
+
+    def open_project(self, args):
+        """Salva a cena aberta e troca pela de outro projeto, sem religar o Blender."""
+        path = os.path.normpath(str(args.get("path") or ""))
+        inside = os.path.normcase(path).startswith(os.path.normcase(os.path.normpath(PROJECTS_DIR)) + os.sep)
+        if not inside or not path.endswith(".blend"):
+            raise tools.ToolError("INVALID_PARAM", "O projeto precisa ficar na pasta de projetos.")
+        if not bpy.app.background:
+            raise tools.ToolError("WINDOWED", "Feche a janela do Blender antes de trocar de projeto.")
+        scene.set_headless_playback(False)
+        changed = self.unsaved or self.touched or scene.rev() != self.saved_rev
+        if changed and not self.save_session():
+            raise tools.ToolError("SAVE_FAILED", "Não consegui salvar o projeto aberto, então não troquei.", "Confira o espaço em disco.")
+        previous = self.scene_path
+        try:
+            self._load(path)
+        except Exception as exc:
+            log("projeto não abriu:\n" + traceback.format_exc())
+            self._load(previous)
+            raise tools.ToolError("OPEN_FAILED", f"O arquivo deste projeto não abre: {exc}")
+        return {
+            "summary": "Projeto aberto.",
+            "data": {"path": path, "objects": len(scene.meshloom_objects())},
+            "changed": scene.empty_changes(),
+        }
+
+    def _load(self, path):
+        exists = os.path.isfile(path)
+        if exists:
+            bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
+        else:
+            bpy.ops.wm.read_homefile(use_factory_startup=True, use_empty=True, load_ui=False)
+        # Trocar de arquivo solta tudo o que apontava para a cena anterior.
+        parts.forget()
+        tools._drag_reset()
+        history.reset()
+        updates = bpy.app.handlers.depsgraph_update_post
+        if self._on_view_change not in updates:
+            updates.append(self._on_view_change)
+        scene.ensure_collection()
+        if exists:
+            scene._state["follow"] = True
+            scene.frame_session()
+        else:
+            scene.clear_scene()
+        self.scene_path = path
+        self.plan = {"items": []}
+        # A rev só cresce: o app compara números para saber o que é mais novo.
+        self.saved_rev = self.seen_rev = scene.bump()
+        self.unsaved = self.touched = False
+        self.save_seconds = 0.0
+        self.view_dirty, self.view_key = True, None
 
     def _watch_lifeline(self):
         # O app segura a ponta de escrita do stdin. Se ele fechar ou cair, chega EOF e o
@@ -622,7 +679,7 @@ class MeshloomServer:
             "sceneRev": scene.rev(),
         }
         try:
-            handler = tools.HANDLERS.get(call.tool)
+            handler = self.open_project if call.tool == "open_project" else tools.HANDLERS.get(call.tool)
             if handler is None:
                 raise tools.ToolError(
                     "UNSUPPORTED",

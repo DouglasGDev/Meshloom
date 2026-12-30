@@ -23,7 +23,7 @@ function limitOn(text) {
 }
 
 // O painel fica montado mesmo fechado: esconder não pode derrubar a conversa.
-export default function OpencodeTerminal({ open, connected, setup, step, failures, model: wanted, onClose, onOpenSettings }) {
+export default function OpencodeTerminal({ open, connected, setup, step, failures, model: wanted, project, onClose, onOpenSettings }) {
   const hostRef = useRef(null)
   const termRef = useRef(null)
   const fitRef = useRef(null)
@@ -120,6 +120,20 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
     wantedRef.current = wanted
     if (wanted && startedRef.current) start()
   }, [wanted, start])
+
+  // Outro projeto: o app encerrou a conversa que falava da cena anterior.
+  const projectRef = useRef(project)
+  useEffect(() => {
+    if (projectRef.current === project) return
+    projectRef.current = project
+    if (!startedRef.current) return
+    if (open) {
+      start()
+      return
+    }
+    startedRef.current = false
+    termRef.current.reset()
+  }, [project, open, start])
 
   const retry = () => window.meshloom.setupInstall(true).catch(() => {})
 

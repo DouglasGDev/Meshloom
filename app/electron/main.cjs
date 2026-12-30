@@ -1,9 +1,10 @@
-const { app, BrowserWindow, ipcMain, MessageChannelMain, session: electronSession, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, MessageChannelMain, nativeImage, session: electronSession, shell } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { Bridge } = require('./bridge.cjs')
 const { MirrorClient } = require('./mirror.cjs')
 const { EventLog } = require('./eventlog.cjs')
+const { Projects } = require('./projects.cjs')
 const { Agent } = require('./agent.cjs')
 const { loadConfig, publicConfig, saveConfig, listModels } = require('./config.cjs')
 const { saveReferenceImages, mimeForPath } = require('./references.cjs')
@@ -51,6 +52,7 @@ let agent = null
 let config = null
 let sessionInfo = null
 let sceneSync = null
+let lastFrame = null
 let playbackLive = null
 const PANEL_TOOLS = new Set([
   'edit_module',
@@ -86,6 +88,7 @@ const engine = new Engine({
 })
 
 const STATE_DIR = stateDir()
+const projects = new Projects(path.join(STATE_DIR, 'projetos'))
 const CAPTURES_DIR = path.join(STATE_DIR, 'captures')
 const REFERENCES_DIR = path.join(STATE_DIR, 'references')
 const AUDIO_DIR = path.join(STATE_DIR, 'audio')
@@ -130,12 +133,12 @@ function emit(event) {
 }
 
 function syncScene() {
-  if (!bridge || !bridge.connected) return
+  if (!bridge || !bridge.connected) return Promise.resolve()
   if (syncTimer) {
     clearTimeout(syncTimer)
     syncTimer = null
   }
-  bridge
+  return bridge
     .call('scene_digest', {}, 10000)
     .then((envelope) => {
       if (!envelope.ok) return
@@ -243,6 +246,7 @@ function wireMirror() {
     emit({ type: 'mirror.status', data: status })
   })
   mirror.on('frame', (frame) => {
+    lastFrame = frame
     if (!framePort) return
     if (outstandingFrames > 2) {
       if (Date.now() - lastAckAt < 1500) return
@@ -294,11 +298,102 @@ function wireBridge() {
   bridge.start()
 }
 
+function newSessionInfo() {
+  const info = eventLog && eventLog.startSession({ provider: config.provider, model: config.model })
+  return info || { id: 'mem_' + now(), startedAt: now() }
+}
+
+// A conversa do projeto aberto; o projeto que ainda não tem uma ganha a sua.
+function projectSession() {
+  const project = projects.get()
+  const known = eventLog && project ? eventLog.openSession(project.sessionId) : null
+  if (known) return { ...known, model: config.model }
+  const info = newSessionInfo()
+  if (project) projects.update(project.id, { sessionId: info.id })
+  return info
+}
+
+function publicProject() {
+  const project = projects.get()
+  return project ? { id: project.id, name: project.name } : null
+}
+
+// A capa é o último quadro do espelho: não custa um render.
+function saveCover() {
+  if (!lastFrame || !projects.activeId || !(sceneSync && sceneSync.objectCount)) return
+  try {
+    const { width, height, buffer } = lastFrame
+    const pixels = Buffer.from(buffer)
+    // O espelho manda RGBA; a imagem do Electron é BGRA.
+    for (let i = 0; i < pixels.length; i += 4) {
+      const red = pixels[i]
+      pixels[i] = pixels[i + 2]
+      pixels[i + 2] = red
+      pixels[i + 3] = 255
+    }
+    const image = nativeImage.createFromBitmap(pixels, { width, height }).resize({ width: 320 })
+    fs.writeFileSync(projects.coverPath(), image.toJPEG(82))
+  } catch {
+    // Sem capa o cartão mostra o desenho padrão.
+  }
+}
+
+function coverUrl(id) {
+  try {
+    return 'data:image/jpeg;base64,' + fs.readFileSync(projects.coverPath(id)).toString('base64')
+  } catch {
+    return ''
+  }
+}
+
+// O Blender salva a cena aberta antes de trocar; se algo falhar, continua tudo onde estava.
+async function openProject(id) {
+  if (!projects.get(id)) return { ok: false, error: 'Este projeto não existe mais.' }
+  if (id === projects.activeId) return { ok: true }
+  if (switching) return { ok: false, error: 'Já estou trocando de projeto.' }
+  if (aiBusy()) return { ok: false, error: 'Espere a IA terminar para trocar de projeto.' }
+  if (engine.running && !bridge.connected) return { ok: false, error: 'O Blender ainda está ligando. Tente em alguns segundos.' }
+  if (bridge.connected && !engine.running) return { ok: false, error: 'Feche a janela do Blender antes de trocar de projeto.' }
+  switching = true
+  agent.switching = true
+  try {
+    saveCover()
+    if (bridge.connected) {
+      const result = await bridge.call('open_project', { path: projects.scenePath(id) }, 120000)
+      if (!result || !result.ok) return { ok: false, error: (result && result.error && result.error.message) || 'O projeto não abriu.' }
+    }
+    projects.activate(id)
+    // A conversa do terminal falava da outra cena; a tela abre uma nova.
+    closeTerminal()
+    lastFrame = null
+    playbackLive = null
+    sceneSync = null
+    sessionInfo = projectSession()
+    agent.reset(sessionInfo)
+    if (eventLog.available) agent.restore(eventLog.events(sessionInfo.id))
+    await syncScene()
+    emit({ type: 'project.opened', data: publicProject() })
+    return { ok: true }
+  } catch (error) {
+    // Parou no meio e não dá para saber qual cena ficou aberta: religa o motor na do projeto ativo.
+    await engine.stop()
+    startEngine()
+    return { ok: false, error: String((error && error.message) || error) }
+  } finally {
+    switching = false
+    agent.switching = false
+  }
+}
+
+// Com a IA no meio de uma ação, desfazer ou trocar de cena tiraria a peça da mão dela.
+function aiBusy() {
+  return Boolean((agent && agent.running) || (directServer && directServer.active))
+}
+
 function resetSession() {
-  const info = eventLog
-    ? eventLog.startSession({ provider: config.provider, model: config.model })
-    : { id: 'mem_' + now(), startedAt: now() }
+  const info = newSessionInfo()
   sessionInfo = info
+  if (projects.get()) projects.update(projects.activeId, { sessionId: info.id })
   agent.reset(info)
   emit({ type: 'session.info', data: { id: info.id, startedAt: info.startedAt, model: config.model } })
   return info
@@ -316,6 +411,7 @@ function setupIpc() {
       blender: bridge ? bridge.status() : { connected: false },
       mirror: mirrorStatus,
       sceneSync,
+      project: publicProject(),
       playback: playbackLive,
       mesh: agent ? agent.meshStatus : null,
       logAvailable: Boolean(eventLog && eventLog.available),
@@ -327,6 +423,7 @@ function setupIpc() {
 
   ipcMain.handle('agent:send', async (_event, text, images) => {
     if (!agent) return { ok: false, error: 'Runtime não iniciado.' }
+    if (switching) return { ok: false, error: 'Espere o projeto abrir.' }
     const saved = saveReferenceImages(images, REFERENCES_DIR)
     if (!saved.ok) return { ok: false, error: saved.error.message }
     return agent.send(text, saved.images)
@@ -339,6 +436,7 @@ function setupIpc() {
 
   ipcMain.handle('session:new', async () => {
     if (!agent) return { ok: false }
+    if (switching) return { ok: false, error: 'Espere o projeto abrir.' }
     if (agent.running) {
       const stopped = await agent.stopAndWait()
       if (!stopped) return { ok: false, error: 'Aguarde a tool atual terminar.' }
@@ -539,8 +637,49 @@ function setupIpc() {
     }
   })
 
-  // Botões do espelho. Com a IA no meio de uma ação, desfazer tiraria a peça da mão dela.
-  const aiBusy = () => Boolean((agent && agent.running) || (directServer && directServer.active))
+  ipcMain.handle('projects:list', () => {
+    saveCover()
+    return {
+      active: projects.activeId,
+      projects: projects.list().map(({ id, name, updatedAt }) => ({ id, name, updatedAt, cover: coverUrl(id) })),
+    }
+  })
+
+  ipcMain.handle('projects:create', async (_event, name) => {
+    try {
+      const project = projects.create(name)
+      const result = await openProject(project.id)
+      if (!result.ok) fs.rmSync(projects.dir(project.id), { recursive: true, force: true })
+      return result
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  ipcMain.handle('projects:open', (_event, id) => openProject(String(id)))
+
+  ipcMain.handle('projects:rename', (_event, id, name) => {
+    try {
+      projects.rename(String(id), name)
+      if (id === projects.activeId) emit({ type: 'project.updated', data: publicProject() })
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: String((error && error.message) || error) }
+    }
+  })
+
+  // Vai para a Lixeira do Windows, de onde dá para restaurar.
+  ipcMain.handle('projects:remove', async (_event, id) => {
+    if (switching) return { ok: false, error: 'Espere o projeto abrir.' }
+    if (id === projects.activeId) return { ok: false, error: 'Abra outro projeto antes de apagar este.' }
+    if (!projects.get(String(id))) return { ok: false, error: 'Este projeto não existe mais.' }
+    try {
+      await shell.trashItem(projects.dir(String(id)))
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, error: 'Não foi para a Lixeira: ' + String((error && error.message) || error) }
+    }
+  })
 
   ipcMain.handle('scene:history', async (_event, direction) => {
     if (!bridge || !bridge.connected) return { ok: false, error: 'Blender desconectado.' }
@@ -632,6 +771,7 @@ function setupIpc() {
   // janela reabre dela; ao fechar a janela, o motor volta sozinho (onEngineExit).
   ipcMain.handle('blender:launch', async (_event, options) => {
     const windowed = Boolean(options && options.windowed)
+    if (switching) return { ok: false, error: 'Espere o projeto abrir.' }
     if (agent && agent.running) return { ok: false, error: 'Aguarde o turno terminar para trocar de modo.' }
     if (windowed && bridge && bridge.connected && !engine.running) {
       return { ok: false, error: 'O Blender já está aberto numa janela.' }
@@ -652,7 +792,7 @@ function setupIpc() {
   ipcMain.handle('opencode:open', async (_event, size) => {
     const exe = findOpencode()
     if (!exe) return { ok: false, code: 'OPENCODE_MISSING', error: 'O OpenCode não está instalado.' }
-    if (!bridge.connected) return { ok: false, error: 'O motor do Blender ainda não está ligado.' }
+    if (!bridge.connected || switching) return { ok: false, error: 'O motor do Blender ainda não está ligado.' }
     const { server, instructions } = await agent.serveOpencode()
     closeTerminal()
     directServer = server
@@ -786,7 +926,7 @@ function blenderLaunchCommand() {
 
 function startEngine({ headless = true } = {}) {
   engineStartedAt = now()
-  const result = engine.start({ headless })
+  const result = engine.start({ headless, env: projects.activeId ? { MESHLOOM_SCENE: projects.scenePath() } : {} })
   if (bridge) bridge.retryNow()
   return result
 }
@@ -834,14 +974,15 @@ app.whenReady().then(() => {
   config = loadConfig()
   eventLog = new EventLog(path.join(app.getPath('userData'), 'meshloom.db'))
   const latest = eventLog.latestSession()
-  if (latest) {
-    sessionInfo = latest
-    sessionInfo.model = config.model
-  } else {
-    sessionInfo = eventLog.startSession({ provider: config.provider, model: config.model }) || {
-      id: 'mem_' + now(),
-      startedAt: now(),
-    }
+  let projectError = ''
+  try {
+    projects.boot({ legacyScene: path.join(STATE_DIR, 'session.blend'), sessionId: latest ? latest.id : '' })
+    sessionInfo = projectSession()
+  } catch (error) {
+    // Sem projetos o app segue como antes: a cena única, em session.blend.
+    projectError = String((error && error.message) || error)
+    projects.activeId = ''
+    sessionInfo = latest ? { ...latest, model: config.model } : newSessionInfo()
   }
   bridge = new Bridge()
   mirror = new MirrorClient()
@@ -871,6 +1012,9 @@ app.whenReady().then(() => {
       })
     }, 1500)
   }
+  if (projectError) {
+    setTimeout(() => emit({ type: 'error', data: { scope: 'projetos', message: 'Os projetos não abriram: ' + projectError, hint: 'A cena de sempre continua aberta. Confira o espaço em disco.' } }), 1500)
+  }
   setupIpc()
   createWindow()
   wireBridge()
@@ -897,6 +1041,7 @@ app.on('before-quit', async (event) => {
   quitting = true
   if (win && !win.isDestroyed()) win.hide()
   try {
+    saveCover()
     if (meshWeights) meshWeights.abort()
     if (agent) await agent.stopAndWait(1500)
     closeTerminal()

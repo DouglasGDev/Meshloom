@@ -49,7 +49,9 @@ No OpenCode e com chave, o pedido e as imagens da cena vão para o servidor do m
 
 Para levar a peça embora, clique em **Exportar**, no alto da vista, ou peça: "exporte em GLB". Sai em GLB, STL (impressão 3D), FBX, OBJ e `.blend`, e a pasta do arquivo abre sozinha.
 
-Não gostou do que a IA fez? **Desfazer** (Ctrl+Z) volta uma ação por vez, e **Refazer** (Ctrl+Y) traz de volta. Fechar o app zera essa lista.
+Cada trabalho fica no seu **projeto**, com a cena e a conversa dele. O botão com o nome do projeto, no alto à esquerda, cria, abre, renomeia e apaga (vai para a Lixeira). Ao trocar, o app salva o que estava aberto.
+
+Não gostou do que a IA fez? **Desfazer** (Ctrl+Z) volta uma ação por vez, e **Refazer** (Ctrl+Y) traz de volta. Fechar o app ou trocar de projeto zera essa lista.
 
 ## O que ele faz
 
@@ -247,7 +249,7 @@ npm start
 
 `npm start` instala as dependências do Node que faltarem, compila o renderer e abre o Electron. O resto o app confere sozinho no quadro **esta máquina**, em Ajustes: Blender, o motor do provedor escolhido (Ollama e seus modelos, ou OpenCode) e o Rhubarb. No OpenCode, que é o padrão, o que faltar é baixado sozinho ao abrir; nos outros provedores, os Ajustes abrem nesse quadro e instalam com um clique. Tudo vem das fontes oficiais.
 
-O Blender roda **sem janela**: o app sobe o motor em segundo plano, mostra o espelho ao vivo e salva a cena em `~/.meshloom/session.blend`, de onde ela volta na próxima abertura. Para mexer com a mão, clique em **Blender 5.x** no topo: a mesma cena abre na janela do Blender, e ao fechá-la o motor sem janela volta.
+O Blender roda **sem janela**: o app sobe o motor em segundo plano, mostra o espelho ao vivo e salva a cena na pasta do projeto, em `~/.meshloom/projetos`, de onde ela volta na próxima abertura. Para mexer com a mão, clique em **Blender 5.x** no topo: a mesma cena abre na janela do Blender, e ao fechá-la o motor sem janela volta.
 
 Provedores, em Ajustes:
 
@@ -281,9 +283,10 @@ blender --background --factory-startup --python blender/tests/test_skills.py
 blender --background --factory-startup --python blender/tests/test_living.py
 blender --background --factory-startup --python blender/tests/test_modules.py
 blender --background --factory-startup --python blender/tests/test_history.py
+blender --background --factory-startup --python blender/tests/test_projects.py
 ```
 
-São 22 arquivos em 2026-12-30; o `test_history.py` cobre desfazer e refazer, e o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+São 23 arquivos em 2026-12-30; o `test_history.py` cobre desfazer e refazer, o `test_projects.py` a troca de projeto, e o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

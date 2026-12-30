@@ -40,6 +40,7 @@ class EventLog {
       this.latest = this.db.prepare(
         'SELECT * FROM sessions ORDER BY started_at DESC LIMIT 1'
       )
+      this.byId = this.db.prepare('SELECT * FROM sessions WHERE id = ?')
       this.sessionEvents = this.db.prepare(
         // Os últimos, na ordem em que aconteceram: conversa longa perde o começo, nunca o fim.
         'SELECT * FROM (SELECT * FROM events WHERE session_id = ? ORDER BY seq DESC LIMIT 4000) ORDER BY seq ASC'
@@ -79,6 +80,14 @@ class EventLog {
       model: row.model,
       blender: row.blender,
     }
+  }
+
+  openSession(id) {
+    if (!this.db || !id) return null
+    const row = this.byId.get(id)
+    if (!row) return null
+    this.sequences.set(row.id, this.maxSeq.get(row.id).max)
+    return { id: row.id, startedAt: row.started_at, provider: row.provider, model: row.model, blender: row.blender }
   }
 
   append(sessionId, event) {

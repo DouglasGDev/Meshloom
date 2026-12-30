@@ -4,6 +4,7 @@ import Thread from './components/Thread.jsx'
 import Mirror from './components/Mirror.jsx'
 import Telemetry from './components/Telemetry.jsx'
 import Inspector from './components/Inspector.jsx'
+import Projects from './components/Projects.jsx'
 import Settings from './components/Settings.jsx'
 import OpencodeTerminal from './components/OpencodeTerminal.jsx'
 import { applyEvent, createInitialState, restoreState, sceneView } from './state.js'
@@ -49,7 +50,7 @@ function reducer(state, action) {
   return state
 }
 
-function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onLaunchBlender, onRetryBlender, inspectorOpen, onToggleInspector }) {
+function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenProjects, onLaunchBlender, onRetryBlender, inspectorOpen, onToggleInspector }) {
   const phase = PHASE[state.status.phase] || PHASE.idle
   const scene = sceneView(state)
   const rev = scene?.rev ?? state.blender?.rev
@@ -66,6 +67,12 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onLaunc
           <span className="brand-name">Meshloom</span>
           <span className="brand-sub">live blender loop</span>
         </span>
+        {state.project && (
+          <button type="button" className="project-btn" onClick={onOpenProjects} title={`Projeto: ${state.project.name}. Clique para trocar ou criar outro.`}>
+            <Icon name="folder" size={13} />
+            <span>{state.project.name}</span>
+          </button>
+        )}
       </div>
 
       <div className="top-center">
@@ -180,6 +187,7 @@ export default function App() {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState)
   const [composer, setComposer] = useState('')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [projectsOpen, setProjectsOpen] = useState(false)
   const [lightbox, setLightbox] = useState(null)
   // null segue o provedor: com o OpenCode, o app já abre na conversa dele.
   const [terminalChoice, setTerminalChoice] = useState(null)
@@ -194,15 +202,19 @@ export default function App() {
       dispatch({ type: 'boot-error', message: 'Ponte do runtime ausente.' })
       return undefined
     }
-    const unsubscribe = window.meshloom.onEvent((event) =>
-      dispatch({ type: 'event', event })
-    )
-    window.meshloom
-      .init()
-      .then((init) => dispatch({ type: 'restore', init }))
-      .catch((error) =>
-        dispatch({ type: 'boot-error', message: String(error?.message || error) })
-      )
+    const load = () =>
+      window.meshloom
+        .init()
+        .then((init) => dispatch({ type: 'restore', init }))
+        .catch((error) =>
+          dispatch({ type: 'boot-error', message: String(error?.message || error) })
+        )
+    const unsubscribe = window.meshloom.onEvent((event) => {
+      // Outro projeto é outra conversa e outra cena: relê tudo.
+      if (event.type === 'project.opened') load()
+      else dispatch({ type: 'event', event })
+    })
+    load()
     return unsubscribe
   }, [])
 
@@ -279,6 +291,7 @@ export default function App() {
       <TopBar
         state={state}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenProjects={() => setProjectsOpen(true)}
         onLaunchBlender={launchBlender}
         terminalOpen={terminalOpen}
         onToggleTerminal={() => setTerminalChoice(!terminalOpen)}
@@ -305,6 +318,7 @@ export default function App() {
           step={state.setupStep}
           failures={state.setupFailures}
           model={provider === 'opencode' ? state.config.model : ''}
+          project={state.project?.id}
           onClose={() => setTerminalChoice(false)}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -331,6 +345,8 @@ export default function App() {
         </section>
         <Inspector state={state} onClose={() => setInspectorOpen(false)} />
       </main>
+
+      {projectsOpen && <Projects onClose={() => setProjectsOpen(false)} />}
 
       <Settings
         open={settingsOpen}
