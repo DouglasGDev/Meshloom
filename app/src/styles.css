@@ -2031,7 +2031,7 @@ input, textarea { outline: none; }
 @keyframes blink { to { visibility: hidden; } }
 @keyframes meterSlide { 0% { transform: translateX(-105%); } 100% { transform: translateX(320%); } }
 
-.terminal-panel { display: none; flex-direction: column; background: #0c0f11; }
+.terminal-panel { position: relative; display: none; flex-direction: column; background: #0c0f11; }
 .terminal-host { flex: 1; min-height: 0; margin: 8px 4px 8px 10px; }
 .terminal-note {
   flex: none;
@@ -2093,13 +2093,32 @@ input, textarea { outline: none; }
     box-shadow: -24px 0 60px rgba(0, 0, 0, 0.5);
   }
 }
+.terminal-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  border: 2px dashed rgba(201, 242, 122, 0.5);
+  border-radius: 9px;
+  background: rgba(12, 15, 17, 0.88);
+  color: var(--text);
+  font-size: 14px;
+  pointer-events: none;
+}
 .terminal-foot {
   flex: none;
-  padding: 6px 14px 8px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 12px;
   border-top: 1px solid var(--line-soft);
   color: var(--muted);
   font-size: 10.5px;
 }
+.terminal-foot .btn-ghost { flex: none; }
+.terminal-foot .is-photo { color: var(--accent); }
+.terminal-foot .is-error { color: #ffb3aa; }
 .confirm-backdrop { z-index: 90; }
 .modal.projects { width: min(780px, 96vw); }
 .project-new { display: flex; gap: 8px; }

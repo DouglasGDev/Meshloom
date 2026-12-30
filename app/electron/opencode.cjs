@@ -282,6 +282,12 @@ function pickFreeModel(wanted, listing) {
   return pick ? pick.name : wanted
 }
 
+// O OpenCode anexa a imagem quando o caminho dela chega como texto colado (medido no 1.19.6:
+// aparece "[Image 1]"). Digitado, o mesmo caminho vira só texto.
+function pasteFiles(paths) {
+  return paths.map((file) => `\u001b[200~${file}\u001b[201~`)
+}
+
 function explainFailure(text) {
   const raw = String(text || '')
   if (/free usage limit|FreeUsageLimit/i.test(raw)) {
@@ -409,6 +415,7 @@ module.exports = {
   findOpencode,
   listOpencodeModels,
   parseModels,
+  pasteFiles,
   pickFreeModel,
   runConfig,
   runOpencode,

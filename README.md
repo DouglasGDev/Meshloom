@@ -47,6 +47,8 @@ Com chave, escolha o serviço, cole a chave, escolha o modelo na lista e salve: 
 
 No OpenCode e com chave, o pedido e as imagens da cena vão para o servidor do modelo, e alguns modelos grátis usam esses dados para treino. O uso grátis tem limite: depois de muito uso no mesmo dia, ele para no meio, e o app avisa quando volta. A cena fica salva, e dá para continuar depois ou trocar para o modelo local. O OpenCode pode mudar os modelos grátis e o limite quando quiser.
 
+Tem uma foto de referência? Clique em **Anexar foto**, arraste para a conversa ou cole com Ctrl+V, e escreva o que fazer com ela. Vale PNG, JPEG e WebP, até 4 por vez.
+
 Para levar a peça embora, clique em **Exportar**, no alto da vista, ou peça: "exporte em GLB". Sai em GLB, STL (impressão 3D), FBX, OBJ e `.blend`, e a pasta do arquivo abre sozinha.
 
 Cada trabalho fica no seu **projeto**, com a cena e a conversa dele. O botão com o nome do projeto, no alto à esquerda, cria, abre, renomeia e apaga (vai para a Lixeira). Ao trocar, o app salva o que estava aberto.

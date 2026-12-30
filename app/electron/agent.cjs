@@ -2431,6 +2431,8 @@ class Agent {
   // O usuário conversa no OpenCode dele e o Meshloom é só a ferramenta. Aqui não há turno:
   // as tools ficam servidas enquanto o app estiver aberto.
   async serveOpencode() {
+    // Conversa nova: a foto da anterior não é mais "a última anexada".
+    this.turnImages = []
     const tools = this.getTools()
     const names = tools.map((tool) => tool.function.name)
     const instructions =
@@ -2452,6 +2454,11 @@ class Agent {
       }
     }
     return { server: await new ToolServer({ tools, callTool }).listen(), instructions }
+  }
+
+  // Foto anexada no terminal: o OpenCode recebe a dele, e o generate_mesh acha a última aqui.
+  attachDirect(images) {
+    if (!this.running) this.turnImages = loadReferenceImages(images)
   }
 
   // Turno conduzido pelo OpenCode: ele roda o laço do modelo; aqui ficam as tools, os

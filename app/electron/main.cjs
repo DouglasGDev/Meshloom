@@ -11,7 +11,7 @@ const { saveReferenceImages, mimeForPath } = require('./references.cjs')
 const { createSeekQueue } = require('./playback.cjs')
 const { Engine, launchSpec, stateDir } = require('./engine.cjs')
 const { SERVICES } = require('./services.cjs')
-const { DIRECT_MODEL, directSpec, findOpencode, listOpencodeModels, pickFreeModel } = require('./opencode.cjs')
+const { DIRECT_MODEL, directSpec, findOpencode, listOpencodeModels, pasteFiles, pickFreeModel } = require('./opencode.cjs')
 const { checkMachine, installMissing } = require('./setup.cjs')
 const { discover, statusBrief, ensureCheckpoint, CHECKPOINT } = require('./meshgen.cjs')
 
@@ -78,6 +78,7 @@ let meshWeights = null
 let setupStatus = null
 let directServer = null
 let terminal = null
+let terminalModel = ''
 let installing = false
 let switching = false
 let engineStartedAt = 0
@@ -804,6 +805,7 @@ function setupIpc() {
       const { cols, rows } = terminalSize(size)
       const child = require('node-pty').spawn(exe, args, { name: 'xterm-256color', cwd, env, cols, rows })
       terminal = child
+      terminalModel = model
       // Junta o que chega em 30 ms: menos idas à tela, sem atraso que se note.
       let pending = ''
       let timer = null
@@ -827,6 +829,25 @@ function setupIpc() {
       closeTerminal()
       return { ok: false, error: 'O terminal não abriu: ' + String((error && error.message) || error) }
     }
+  })
+
+  // Foto para a conversa do OpenCode. Quem escreve o pedido e envia é o usuário.
+  ipcMain.handle('terminal:attach', async (_event, images) => {
+    const child = terminal
+    if (!child || switching) return { ok: false, error: 'Espere a conversa do OpenCode abrir.' }
+    const saved = saveReferenceImages(images, REFERENCES_DIR)
+    if (!saved.ok) return { ok: false, error: saved.error.message }
+    if (!saved.images.length) return { ok: false, error: 'Nenhuma foto chegou.' }
+    for (const paste of pasteFiles(saved.images.map((image) => image.path))) {
+      if (terminal !== child) return { ok: false, error: 'A conversa foi encerrada antes de a foto chegar.' }
+      child.write(paste)
+      // Ele lê o arquivo antes de numerar; sem a pausa a ordem das fotos poderia trocar.
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
+    agent.attachDirect(saved.images)
+    const listing = modelListing && (await Promise.race([modelListing, new Promise((resolve) => setTimeout(resolve, 500, null))]))
+    const known = listing && listing.ok && listing.info.find((item) => item.name === terminalModel)
+    return { ok: true, count: saved.images.length, blind: Boolean(known && !known.vision) }
   })
 
   ipcMain.on('terminal:input', (_event, data) => {

@@ -120,6 +120,8 @@ com `MESHLOOM_SESSION=1` e `MESHLOOM_LIFELINE=1`. O que muda sem janela:
 - **Linha de vida.** O app segura o stdin do Blender. Se fechar ou cair, o motor recebe EOF, salva e sai.
 - **Sessão.** Com `MESHLOOM_SESSION=1` a cena é gravada em `MESHLOOM_SCENE` (o `cena.blend` do projeto aberto; sem a variável, `session.blend`) 5 s depois da última mudança e ao sair, e reaberta no início. Se o arquivo não abrir, ganha o sufixo `.corrompido` e a cena começa vazia.
 
+**Foto na conversa direta.** O terminal só leva texto, então o app guarda a foto em `references/` e cola o caminho dela entre `ESC[200~` e `ESC[201~`: o OpenCode lê o arquivo e mostra `[Image 1]` (medido no 1.19.6; digitado, o caminho vira só texto). O `generate_mesh` acha a última por `agent.attachDirect`. O botão, o arrastar e o Ctrl+V caem em `terminal:attach`; se o modelo não enxerga imagem, a tela avisa.
+
 **Projetos** ([`projects.cjs`](../app/electron/projects.cjs)). Trocar não religa o Blender: `open_project`, no `server.py`, salva a cena aberta, abre a outra e zera o que apontava para a anterior (desfazer, malhas guardadas, arrasto). Se não conseguir salvar ou abrir, fica onde estava. Não está em `HANDLERS`: só o app chama. Com o Blender em janela a troca é recusada, porque a edição à mão pode não estar salva. A conversa do terminal recomeça, já que falava da outra cena.
 
 O botão **Blender 5.x** no topo troca para a janela: o motor salva e sai, e o mesmo comando sobe sem `--background`. Fechou a janela, o motor sem janela volta. Edição manual entra no salvamento automático, então fechar a janela logo depois de mexer pode perder os últimos ~6 s.

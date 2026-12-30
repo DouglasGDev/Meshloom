@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld('meshloom', {
   retryBlender: () => ipcRenderer.invoke('blender:retry'),
   launchBlender: (options) => ipcRenderer.invoke('blender:launch', options),
   openOpencode: (size) => ipcRenderer.invoke('opencode:open', size),
+  terminalAttach: (images) => ipcRenderer.invoke('terminal:attach', images),
   terminalInput: (data) => ipcRenderer.send('terminal:input', data),
   terminalResize: (size) => ipcRenderer.send('terminal:resize', size),
   onTerminal: ({ data, exit }) => {

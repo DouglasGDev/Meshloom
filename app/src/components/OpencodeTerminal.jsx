@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import Icon from './Icons.jsx'
+import { MAX_IMAGES, photoFiles, prepareReference } from '../lib/photos.js'
 
 // O aviso é lido da tela pronta: no fluxo bruto as letras chegam soltas e fora de ordem.
 function screenText(term) {
@@ -31,23 +32,30 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
   const [note, setNote] = useState('')
   const [model, setModel] = useState('')
   const [limited, setLimited] = useState('')
+  const [running, setRunning] = useState(false)
+  const [photo, setPhoto] = useState(null)
+  const [dragging, setDragging] = useState(false)
+  const fileRef = useRef(null)
   const items = setup?.items || []
   const label = (id) => items.find((item) => item.id === id)?.label || id
   const installed = items.some((item) => item.id === 'opencode' && item.state === 'ok')
   const failed = Object.entries(failures || {})
-  const running = step?.phase === 'instalando'
+  const installing = step?.phase === 'instalando'
 
   const start = useCallback(async () => {
     const term = termRef.current
     startedRef.current = true
     setNote('')
     setLimited('')
+    setPhoto(null)
+    setRunning(false)
     term.reset()
     fitRef.current.fit()
     try {
       const result = await window.meshloom.openOpencode({ cols: term.cols, rows: term.rows })
       if (result?.ok) {
         setModel(result.model)
+        setRunning(true)
         term.focus()
         return
       }
@@ -97,6 +105,7 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
       },
       exit: () => {
         startedRef.current = false
+        setRunning(false)
         setNote('O OpenCode foi encerrado.')
       },
     })
@@ -132,13 +141,68 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
       return
     }
     startedRef.current = false
+    setRunning(false)
     termRef.current.reset()
   }, [project, open, start])
+
+  const attach = async (files) => {
+    if (!files.length || photo?.busy) return
+    setPhoto({ busy: true, text: 'Anexando a foto…' })
+    try {
+      const images = []
+      for (const file of files.slice(0, MAX_IMAGES)) images.push(await prepareReference(file))
+      const result = await window.meshloom.terminalAttach(images.map(({ name, dataUrl }) => ({ name, dataUrl })))
+      if (!result?.ok) throw new Error(result?.error || 'A foto não foi anexada.')
+      const what = result.count > 1 ? `${result.count} fotos anexadas` : 'Foto anexada'
+      if (result.blind) setPhoto({ error: true, text: `${what}, mas este modelo não enxerga imagem. Escolha outro em Ajustes.` })
+      else if (files.length > MAX_IMAGES) setPhoto({ text: `${what}; o limite é ${MAX_IMAGES} por vez. Escreva o pedido e aperte Enter.` })
+      else setPhoto({ text: `${what}. Escreva o que fazer com ${result.count > 1 ? 'elas' : 'ela'} e aperte Enter.` })
+    } catch (error) {
+      setPhoto({ error: true, text: String(error?.message || error) })
+    }
+    termRef.current?.focus()
+  }
+
+  // Antes do terminal, que só sabe colar texto.
+  const onPaste = (event) => {
+    const files = photoFiles(event.clipboardData)
+    if (!files.length || !running) return
+    event.preventDefault()
+    event.stopPropagation()
+    attach(files)
+  }
+
+  const onDrop = (event) => {
+    event.preventDefault()
+    setDragging(false)
+    if (!running) return
+    const files = photoFiles(event.dataTransfer)
+    if (files.length) attach(files)
+    else setPhoto({ error: true, text: 'Use uma foto em PNG, JPEG ou WebP.' })
+  }
+
+  useEffect(() => {
+    if (!photo || photo.busy) return undefined
+    const timer = setTimeout(() => setPhoto(null), 12000)
+    return () => clearTimeout(timer)
+  }, [photo])
 
   const retry = () => window.meshloom.setupInstall(true).catch(() => {})
 
   return (
-    <section className="panel terminal-panel" aria-label="Terminal do OpenCode">
+    <section
+      className="panel terminal-panel"
+      aria-label="Terminal do OpenCode"
+      onPasteCapture={onPaste}
+      onDragOver={(event) => {
+        event.preventDefault()
+        if (running && event.dataTransfer?.types?.includes('Files')) setDragging(true)
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false)
+      }}
+      onDrop={onDrop}
+    >
       <header className="thread-head">
         <div className="thread-title">
           <span className="eyebrow">opencode</span>
@@ -166,7 +230,7 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
           </button>
         </div>
       </header>
-      {running && (
+      {installing && (
         <div className="terminal-note" role="status">
           <span>
             Preparando o Meshloom, só na primeira vez. <b>{label(step.id)}</b>: {step.detail || 'baixando'}
@@ -174,7 +238,7 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
           <i className="mini-spinner" />
         </div>
       )}
-      {!running && failed.length > 0 && (
+      {!installing && failed.length > 0 && (
         <div className="terminal-note" role="alert">
           <span>
             Não deu para instalar {label(failed[0][0])}: {failed[0][1]}
@@ -184,7 +248,7 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
           </button>
         </div>
       )}
-      {!running && !failed.length && !connected && (
+      {!installing && !failed.length && !connected && (
         <div className="terminal-note">Ligando o Blender. Leva alguns segundos.</div>
       )}
       {limited && (
@@ -207,9 +271,34 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
         </div>
       )}
       <div className="terminal-host" ref={hostRef} />
+      {dragging && <div className="terminal-drop">Solte a foto para usar como referência</div>}
       <footer className="terminal-foot">
-        {/-free$|big-pickle$/.test(model) ? 'Modelo grátis pela internet, sem login. ' : ''}
-        Seu pedido e as imagens da cena vão para o servidor do modelo.
+        <button
+          type="button"
+          className="btn-ghost"
+          onClick={() => fileRef.current?.click()}
+          disabled={!running || Boolean(photo?.busy)}
+          title="Também dá para arrastar a foto para cá ou colar com Ctrl+V"
+        >
+          {photo?.busy ? <i className="mini-spinner" /> : <Icon name="image" size={13} />}
+          Anexar foto
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          multiple
+          hidden
+          onChange={(event) => {
+            attach(photoFiles(event.target))
+            event.target.value = ''
+          }}
+        />
+        <span className={photo ? (photo.error ? 'is-error' : 'is-photo') : ''} role={photo ? 'status' : undefined}>
+          {photo
+            ? photo.text
+            : `${/-free$|big-pickle$/.test(model) ? 'Modelo grátis pela internet, sem login. ' : ''}Seu pedido, as fotos e as imagens da cena vão para o servidor do modelo.`}
+        </span>
       </footer>
     </section>
   )
