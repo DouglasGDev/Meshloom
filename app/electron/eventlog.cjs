@@ -1,6 +1,11 @@
 const path = require('node:path')
 const crypto = require('node:crypto')
 
+// Cada passo da IA grava uma cópia do que foi enviado a ela, com o manual inteiro. A tela só usa
+// a última, e as velhas eram 92% do arquivo.
+const SNAPSHOT = 'context.snapshot'
+const KEEP_SNAPSHOTS = 3
+
 class EventLog {
   constructor(filePath) {
     this.filePath = filePath
@@ -27,6 +32,7 @@ class EventLog {
           payload TEXT NOT NULL,
           PRIMARY KEY (session_id, seq)
         );
+        CREATE INDEX IF NOT EXISTS events_snapshots ON events (session_id, seq) WHERE type = '${SNAPSHOT}';
       `)
       this.insertSession = this.db.prepare(
         'INSERT INTO sessions (id, started_at, provider, model, blender) VALUES (?, ?, ?, ?, ?)'
@@ -45,12 +51,30 @@ class EventLog {
         // Os últimos, na ordem em que aconteceram: conversa longa perde o começo, nunca o fim.
         'SELECT * FROM (SELECT * FROM events WHERE session_id = ? ORDER BY seq DESC LIMIT 4000) ORDER BY seq ASC'
       )
+      this.dropSnapshots = this.db.prepare(
+        `DELETE FROM events WHERE type = '${SNAPSHOT}' AND session_id = ? AND seq < (
+           SELECT seq FROM events WHERE type = '${SNAPSHOT}' AND session_id = ?
+           ORDER BY seq DESC LIMIT 1 OFFSET ${KEEP_SNAPSHOTS - 1})`
+      )
+      this.shrink()
       this.touchSession = this.db.prepare(
         'UPDATE sessions SET ended_at = ?, model = ? WHERE id = ?'
       )
     } catch (error) {
       this.error = String(error && error.message ? error.message : error)
       this.db = null
+    }
+  }
+
+  // Banco de versão anterior: tira as cópias que sobraram e devolve o espaço ao disco.
+  shrink() {
+    try {
+      let removed = 0
+      const sessions = this.db.prepare(`SELECT DISTINCT session_id AS id FROM events WHERE type = '${SNAPSHOT}'`).all()
+      for (const { id } of sessions) removed += Number(this.dropSnapshots.run(id, id).changes)
+      if (removed) this.db.exec('VACUUM; PRAGMA wal_checkpoint(TRUNCATE);')
+    } catch {
+      // Disco cheio ou banco em uso: o histórico funciona igual, só ocupa mais; tenta na próxima.
     }
   }
 
@@ -98,6 +122,7 @@ class EventLog {
       this.sequences.set(sessionId, seq)
       const payload = JSON.stringify(event)
       this.insertEvent.run(sessionId, seq, event.ts || Date.now(), event.type, payload)
+      if (event.type === SNAPSHOT) this.dropSnapshots.run(sessionId, sessionId)
     } catch (error) {
       this.error = String(error)
     }

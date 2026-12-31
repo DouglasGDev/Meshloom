@@ -180,7 +180,7 @@ generated/           GLBs do generate_mesh baixados do ComfyUI
 voice-cast.json      voz fixada por personagem
 ```
 
-O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` por padrão), em WAL, com as tabelas `sessions` e `events`. Ele roda no processo main do Electron, cujo Node 22.22.1 embutido já tem `node:sqlite`. `MESHLOOM_USERDATA` troca o `userData` antes do Electron subir. Se `node:sqlite` não estiver disponível, `EventLog.available` fica `false` e o app roda sem persistência, sem derrubar a sessão.
+O event log fica em `<userData>/meshloom.db` (`%APPDATA%\Meshloom\meshloom.db` por padrão), em WAL, com as tabelas `sessions` e `events`. De cada conversa ficam só as 3 últimas cópias do contexto (`context.snapshot`), que eram 92% do arquivo; banco de versão anterior encolhe ao abrir ([`eventlog.cjs`](../app/electron/eventlog.cjs)). Ele roda no processo main do Electron, cujo Node 22.22.1 embutido já tem `node:sqlite`. `MESHLOOM_USERDATA` troca o `userData` antes do Electron subir. Se `node:sqlite` não estiver disponível, `EventLog.available` fica `false` e o app roda sem persistência, sem derrubar a sessão.
 
 ## 6. Variáveis de ambiente
 
