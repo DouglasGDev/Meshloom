@@ -29,6 +29,19 @@ def check(label, condition, detail=""):
         failures.append(label)
 
 
+def has_gpu():
+    import gpu
+
+    try:
+        gpu.init()
+        name = gpu.platform.renderer_get()
+    except Exception as error:
+        name = f"nenhuma ({error})"
+    soft = any(word in name.lower() for word in ("nenhuma", "basic render", "llvmpipe", "swiftshader", "software"))
+    print("placa:", name)
+    return not soft
+
+
 def refused(label, tool, args, code=None):
     try:
         H[tool](args)
@@ -177,12 +190,22 @@ else:
     H["add_camera"]({"name": "SN_Camera", "location_m": [5, -8, 2], "look_at": [0, -4, 0.5]})
     r = H["export_video"]({"name": "teste", "width_px": 256, "height_px": 144, "frame_start": 1, "frame_end": 12, "quality": "rascunho"})
     end = time.time() + 60
-    state = {}
+    state, broke = {}, ""
     while time.time() < end:
         time.sleep(0.5)
-        state = H["export_video"]({})
+        try:
+            state = H["export_video"]({})
+        except tools.ToolError as error:
+            broke = str(error)
+            break
         if not state["data"].get("running"):
             break
+    if broke and not has_gpu():  # o EEVEE precisa de placa; as máquinas do GitHub não têm
+        print("SEM PLACA vídeo não conferido:", broke)
+        print("RESULT", "FAIL" if failures else "PASS", failures)
+        sys.stdout.flush()
+        os._exit(1 if failures else 0)
+    check("o vídeo não falha", not broke, broke)
     check("vídeo sai em mp4", os.path.isfile(r["data"]["path"]) and os.path.getsize(r["data"]["path"]) > 2000, state.get("summary"))
     clip = bpy.context.scene.sequence_editor.strips.new_sound("SN_Conf", r["data"]["path"], 40, 1)
     import aud

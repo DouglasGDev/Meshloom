@@ -228,15 +228,14 @@ def test_animals():
     check("o GLB do lobo não leva clipe da aranha", len(r["data"]["clips"]) <= 6, str(list(r["data"]["clips"])))
 
 
-tools.HANDLERS.get("clear_scene")
-for obj in list(bpy.data.objects):
-    bpy.data.objects.remove(obj)
+scene.clear_scene()
 if not os.path.isdir(people.library_dir()):
     print("SKIP sem o acervo em", people.library_dir())
     sys.exit(0)
 try:
     for name, test in (("pessoas", test_people), ("fisica", test_hair), ("penteados1", lambda: test_styles(0)), ("penteados2", lambda: test_styles(1)), ("andar", test_walk), ("animais", test_animals)):
         if not ONLY or name in ONLY:
+            scene.clear_scene()  # as partes repetem nomes de pessoa
             test()
 except Exception:
     import traceback

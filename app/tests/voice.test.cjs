@@ -8,6 +8,7 @@ const {
   readWavInfo,
   readMp3Info,
   generateVoice,
+  sapiCatalog,
   runVoiceTool,
   listVoices,
   loadCast,
@@ -18,6 +19,14 @@ const { v2Token, secMsGec, buildSsml, fetchEdgeVoices } = require('../electron/e
 const { TOOLS } = require('../electron/toolschemas.cjs')
 const { Agent, appToolKind, missingSteps } = require('../electron/agent.cjs')
 const { buildStatePrompt, buildSystemPrompt } = require('../electron/prompt.cjs')
+
+// Windows em outro idioma (o do GitHub é em inglês) não traz voz brasileira: serve a que houver.
+async function installedLocale(t) {
+  const voices = await sapiCatalog()
+  if (!voices.length) t.skip('este Windows não tem voz instalada')
+  const found = voices.find((voice) => voice.locale.toLowerCase().startsWith('pt')) || voices[0]
+  return found && found.locale
+}
 
 function wavBuffer({ seconds = 0.25, sampleRate = 22050, channels = 1 } = {}) {
   const dataSize = Math.round(sampleRate * seconds) * 2 * channels
@@ -196,12 +205,15 @@ test('generate_voice recusa texto vazio, longo, rate e provider inválidos', asy
   )
 })
 
-test('generate_voice grava WAV real pelo SAPI do Windows', async () => {
+test('generate_voice grava WAV real pelo SAPI do Windows', async (t) => {
+  const locale = await installedLocale(t)
+  if (!locale) return
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshloom-voice-test-'))
   const result = await generateVoice({
     text: 'Teste de voz do Meshloom. Uma frase curta para validar o áudio.',
     rate: -2,
     provider: 'sapi',
+    locale,
     dir,
     castFile: path.join(dir, 'voice-cast.json'),
   })
@@ -221,12 +233,14 @@ test('generate_voice grava WAV real pelo SAPI do Windows', async () => {
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('runVoiceTool devolve o caminho e o próximo passo add_audio', async () => {
+test('runVoiceTool devolve o caminho e o próximo passo add_audio', async (t) => {
+  const locale = await installedLocale(t)
+  if (!locale) return
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshloom-voice-tool-'))
   const castFile = path.join(dir, 'voice-cast.json')
   const result = await runVoiceTool(
     'generate_voice',
-    { text: 'Olá, cena.', provider: 'sapi' },
+    { text: 'Olá, cena.', provider: 'sapi', locale },
     { dir, castFile }
   )
   assert.equal(result.ok, true)
@@ -242,13 +256,16 @@ test('runVoiceTool devolve o caminho e o próximo passo add_audio', async () => 
   fs.rmSync(dir, { recursive: true, force: true })
 })
 
-test('personagem reusa a voz fixada no elenco entre chamadas', async () => {
+test('personagem reusa a voz fixada no elenco entre chamadas', async (t) => {
+  const locale = await installedLocale(t)
+  if (!locale) return
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'meshloom-cast-synth-'))
   const castFile = path.join(dir, 'voice-cast.json')
   const options = {
     text: 'Sou a Sofia desta cena.',
     character: 'Sofia',
     provider: 'sapi',
+    locale,
     dir,
     castFile,
   }

@@ -1,7 +1,8 @@
 // Roda blender/tests/test_*.py no Blender sem janela, alguns por vez, e diz quem passou.
 //   npm run test:blender                   todos
 //   npm run test:blender -- scene rig      só os que têm esses nomes
-//   npm run test:blender -- --strict       o que foi pulado conta como falha (é o modo do GitHub)
+//   npm run test:blender -- --strict       o que foi pulado conta como falha (é o modo do GitHub);
+//                                          só escapa o "SEM PLACA", que é da máquina, não do que falta instalar
 // O Blender sai com 0 mesmo quando o script morre no meio: o que vale é a linha do veredito.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -18,11 +19,19 @@ export function judge({ code, out, strict = false }) {
   const lines = String(out).split(/\r?\n/)
   const failures = lines.filter((line) => /^FAIL\b/.test(line))
   const skipped = lines.filter((line) => /^SKIP\b/.test(line))
+  const noGpu = lines.filter((line) => /^SEM PLACA\b/.test(line))
   const passed = lines.some((line) => /^RESULT PASS\b/.test(line) || /^\d+ ok, 0 falhas\b/.test(line))
   const onlySkipped = !passed && skipped.length > 0 && !/^Traceback /m.test(out)
-  if (code !== 0 || failures.length || (!passed && !onlySkipped)) return { state: 'falhou', failures, skipped }
-  if (skipped.length) return { state: strict ? 'falhou' : onlySkipped ? 'pulado' : 'passou em parte', failures, skipped }
-  return { state: 'passou', failures, skipped }
+  if (code !== 0 || failures.length || (!passed && !onlySkipped)) return { state: 'falhou', failures, skipped, noGpu }
+  if (skipped.length) return { state: strict ? 'falhou' : onlySkipped ? 'pulado' : 'passou em parte', failures, skipped, noGpu }
+  return { state: noGpu.length ? 'passou em parte' : 'passou', failures, skipped, noGpu }
+}
+
+// O erro sai antes do que o Blender ainda tinha para dizer: o fim da saída sozinho não o mostra.
+export function explain(out) {
+  const lines = String(out).trim().split(/\r?\n/)
+  const start = lines.findIndex((line) => /^Traceback /.test(line))
+  return start < 0 ? lines.slice(-25) : [...lines.slice(start, start + 30), '…', ...lines.slice(-5)]
 }
 
 export function pick(files, wanted) {
@@ -79,10 +88,10 @@ async function main(args) {
       const result = await runOne(blender, file)
       const verdict = judge({ ...result, strict })
       console.log(`${verdict.state.toUpperCase().padEnd(16)} ${file} (${result.seconds} s)`)
-      for (const line of verdict.skipped) console.log('    ' + line.slice(0, 200))
+      for (const line of [...verdict.skipped, ...verdict.noGpu]) console.log('    ' + line.slice(0, 200))
       if (verdict.state !== 'falhou') continue
       bad.push(file)
-      const why = verdict.failures.length ? verdict.failures : result.out.trim().split(/\r?\n/).slice(-25)
+      const why = [...verdict.failures, ...explain(result.out)]
       for (const line of why) console.log('    ' + line.slice(0, 400))
     }
   }

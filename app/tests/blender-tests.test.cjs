@@ -24,6 +24,20 @@ test('pulado aparece como pulado, e no GitHub conta como falha', async () => {
   assert.equal(judge({ code: 0, out: skipped + '\nRESULT PASS []', strict: true }).state, 'falhou')
 })
 
+test('sem placa de vídeo aparece, mas não reprova no GitHub', async () => {
+  const { judge } = await load()
+  const out = 'SEM PLACA vídeo não conferido: x\nRESULT PASS []'
+  assert.equal(judge({ code: 0, out, strict: true }).state, 'passou em parte')
+  assert.equal(judge({ code: 0, out: out.replace('PASS', 'FAIL'), strict: true }).state, 'falhou')
+})
+
+test('a falha mostra o erro, mesmo com mais saída depois dele', async () => {
+  const { explain } = await load()
+  const out = ['PASS a', 'Traceback (most recent call last):', 'ValueError: motivo', ...Array(60).fill('PASS b')].join('\n')
+  assert.match(explain(out).join('\n'), /motivo/)
+  assert.equal(explain('a\nb').length, 2)
+})
+
 test('escolhe pelo nome e reclama de nome errado', async () => {
   const { pick } = await load()
   const files = ['test_rig.py', 'test_scene.py']
