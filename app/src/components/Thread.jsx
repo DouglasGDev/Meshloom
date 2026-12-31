@@ -3,6 +3,8 @@ import Icon from './Icons.jsx'
 import ToolCard from './ToolCard.jsx'
 import PlanCard from './PlanCard.jsx'
 import Composer from './Composer.jsx'
+import { useAdvanced } from '../lib/advanced.js'
+import { isBackstage, plainText } from '../lib/plain.js'
 import { fmtCost, fmtInt, shortId } from '../lib/format.js'
 import { sceneView } from '../state.js'
 
@@ -46,9 +48,9 @@ function ReferenceThumb({ image, onOpenArtifact }) {
 }
 
 const SUGGESTIONS = [
-  'Faça um cubo de 0,5 m, uma esfera de 0,3 m e um cilindro de 0,4 m; coloque a esfera sobre o cubo.',
-  'Mova o cubo 10 cm para a direita.',
-  'Construa uma cadeira de jantar simples com assento, pernas e encosto.',
+  'Faça um robozinho de brinquedo acenando.',
+  'Construa uma casa de dois quartos com varanda e jardim.',
+  'Crie um abajur bonito em cima de uma mesinha de madeira.',
 ]
 
 function EmptyThread({ onSuggestion }) {
@@ -58,11 +60,11 @@ function EmptyThread({ onSuggestion }) {
         <Icon name="mark" size={22} />
       </div>
       <div className="empty-copy">
-        <span className="eyebrow">sessão pronta</span>
-        <p>Peça uma peça. O agente modela no Blender enquanto você acompanha.</p>
+        <span className="eyebrow">tudo pronto</span>
+        <p>Diga o que você quer criar. A IA monta no Blender enquanto você acompanha.</p>
       </div>
       <div className="empty-suggest">
-        <span className="empty-suggest-label">roteiro</span>
+        <span className="empty-suggest-label">experimente</span>
         {SUGGESTIONS.map((text) => (
           <button key={text} type="button" onClick={() => onSuggestion(text)}>
             <Icon name="arrow" size={10} />
@@ -75,11 +77,14 @@ function EmptyThread({ onSuggestion }) {
 }
 
 function AssistantBubble({ item }) {
+  const advanced = useAdvanced()
+  // Sem texto da IA, o app narra pelo nome da ação; no modo simples o cartão já diz isso.
+  if (!advanced && item.synthetic) return null
   return (
     <div className={`agent-msg ${item.synthetic ? 'is-synthetic' : ''}`}>
       <span className="avatar agent-avatar">ML</span>
       <div className="narration">
-        {item.text}
+        {advanced ? item.text : plainText(item.text)}
         {item.streaming && <span className="caret" />}
       </div>
     </div>
@@ -110,6 +115,7 @@ function UserBubble({ item, onOpenArtifact }) {
 
 function ReferenceCard({ item, onOpenArtifact }) {
   const [open, setOpen] = useState(false)
+  const advanced = useAdvanced()
   const long = String(item.text || '').length > 420
   return (
     <article className="card reference-card">
@@ -118,7 +124,7 @@ function ReferenceCard({ item, onOpenArtifact }) {
           <Icon name="image" size={11} />
           referência analisada
         </span>
-        {fmtCost(item) && <span className="call-cost">{fmtCost(item)}</span>}
+        {advanced && fmtCost(item) && <span className="call-cost">{fmtCost(item)}</span>}
         {item.images?.length > 0 && (
           <div className="ref-strip">
             {item.images.map((image) => (
@@ -138,7 +144,7 @@ function ReferenceCard({ item, onOpenArtifact }) {
       )}
       {long && (
         <button type="button" className="mini-btn ref-more" onClick={() => setOpen(!open)}>
-          {open ? 'menos' : 'brief completo'}
+          {open ? 'menos' : 'ler tudo'}
         </button>
       )}
     </article>
@@ -146,24 +152,28 @@ function ReferenceCard({ item, onOpenArtifact }) {
 }
 
 function Observation({ item }) {
-  const cost = fmtCost(item)
+  const advanced = useAdvanced()
+  // Sem tempo medido é instrução do app para o modelo, não algo que ele observou.
+  if (!advanced && !Number.isFinite(item.ms)) return null
+  const cost = advanced ? fmtCost(item) : ''
   return (
     <div className="observation">
       <Icon name="eye" size={11} />
-      <span>{item.text}</span>
+      <span>{advanced ? item.text : plainText(item.text)}</span>
       {cost && <em className="obs-cost">{cost}</em>}
     </div>
   )
 }
 
 function ErrorCard({ item, onOpenSettings }) {
+  const advanced = useAdvanced()
   const settingsScopes = ['llm', 'settings', 'provider']
   return (
     <article className="card error-card">
       <header>
         <span className="error-tag">
           <Icon name="alert" size={11} />
-          {item.scope}
+          {advanced ? item.scope : 'algo não deu certo'}
         </span>
       </header>
       <p>{item.message}</p>
@@ -203,6 +213,7 @@ export default function Thread({
   onOpenArtifact,
 }) {
   const scrollRef = useRef(null)
+  const advanced = useAdvanced()
   const stickRef = useRef(true)
   const scene = sceneView(state)
   const rev = scene?.rev ?? state.blender?.rev ?? '—'
@@ -230,11 +241,11 @@ export default function Thread({
       <header className="thread-head">
         <div className="thread-title">
           <span className="eyebrow">conversa</span>
-          <h2>{state.session ? `Sessão ${shortId(state.session.id)}` : 'Nova sessão'}</h2>
+          <h2>{!advanced ? 'O que vamos criar?' : state.session ? `Sessão ${shortId(state.session.id)}` : 'Nova sessão'}</h2>
         </div>
         <div className="thread-meta">
-          <span className="badge">rev {fmtInt(rev)}</span>
-          <span className="badge">{fmtInt(objects)} obj</span>
+          {advanced && <span className="badge">rev {fmtInt(rev)}</span>}
+          {advanced && <span className="badge">{fmtInt(objects)} obj</span>}
           <button
             type="button"
             className="mini-btn"
@@ -256,6 +267,7 @@ export default function Thread({
           if (item.kind === 'assistant') return <AssistantBubble key={item.id} item={item} />
           if (item.kind === 'reference')
             return <ReferenceCard key={item.id} item={item} onOpenArtifact={onOpenArtifact} />
+          if (item.kind === 'tool' && !advanced && isBackstage(item.tool)) return null
           if (item.kind === 'tool')
             return (
               <ToolCard key={item.callId} item={item} onOpenArtifact={onOpenArtifact} />

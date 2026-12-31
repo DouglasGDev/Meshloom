@@ -15,6 +15,7 @@ function emptyDraft(config) {
     vision: config?.vision !== false,
     blenderPath: config?.blenderPath || '',
     comfyUrl: config?.comfyUrl || 'http://127.0.0.1:8000',
+    advanced: Boolean(config?.advanced),
     apiKey: '',
   }
 }
@@ -219,6 +220,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
   }
 
   const services = config?.services || []
+  const blenderFound = !setup || setup.items?.some((item) => item.id === 'blender' && item.state === 'ok')
   const hosted = isHosted(draft.provider)
   const service = services.find((entry) => entry.id === draft.service)
   const hasSavedKey = !forget && Boolean(config?.savedKeys?.includes(draft.service))
@@ -277,7 +279,6 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
       <div className="modal" role="dialog" aria-modal="true" aria-label="Ajustes">
         <header className="modal-head">
           <div>
-            <span className="eyebrow">runtime</span>
             <h2>Ajustes</h2>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Fechar">
@@ -289,7 +290,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
           <SetupBox setup={setup} step={setupStep} />
 
           <section className="field-group">
-            <span className="field-label">provedor</span>
+            <span className="field-label">quem modela</span>
             <div className="segmented">
               {['opencode', 'api', 'ollama'].map((provider) => (
                 <button
@@ -362,7 +363,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
               </div>
             </>
           )}
-          {(draft.provider === 'ollama' || draft.service === 'custom') && draft.provider !== 'opencode' && (
+          {((draft.provider === 'ollama' && draft.advanced) || draft.service === 'custom') && draft.provider !== 'opencode' && (
             <label className="field">
               <span className="field-label">endereço</span>
               <input
@@ -409,7 +410,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
                     {caps?.free && <em className="model-tag is-ok">grátis</em>}
                     {caps && caps.vision !== null && (
                       <em className={caps.vision ? 'model-tag is-ok' : 'model-tag is-off'}>
-                        {caps.vision ? 'visão' : 'cego'}
+                        {caps.vision ? 'vê imagens' : 'não vê imagens'}
                       </em>
                     )}
                   </button>
@@ -425,7 +426,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
             <div className="field-note">Nenhum modelo da lista tem esse nome.</div>
           )}
 
-          {(draft.provider === 'ollama' || draft.service === 'custom') && draft.provider !== 'opencode' && (
+          {draft.advanced && (draft.provider === 'ollama' || draft.service === 'custom') && draft.provider !== 'opencode' && (
           <label className="field">
             <span className="field-label">modelo de visão (revisão e referência)</span>
             <input
@@ -439,14 +440,14 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
           )}
           {selectedCaps && selectedCaps.vision === false && (
             <div className="field-error">
-              {draft.model} não tem visão: as capturas não são enviadas para ele.
+              {draft.model} não vê imagens: ele modela sem olhar o resultado e não aceita foto.
             </div>
           )}
           {models && models.length === 0 && !checkError && (
             <div className="field-note">O provedor respondeu sem modelos.</div>
           )}
 
-          <div className="field-row">
+          {draft.advanced && <div className="field-row">
             <label className="field grow">
               <span className="field-label">temperatura</span>
               <div className="range-row">
@@ -469,10 +470,10 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
               />
               <span>ver o viewport</span>
             </label>
-          </div>
+          </div>}
 
-          <label className="field">
-            <span className="field-label">blender</span>
+          {(draft.advanced || !blenderFound) && <label className="field">
+            <span className="field-label">onde está o Blender</span>
             <input
               type="text"
               value={draft.blenderPath}
@@ -480,8 +481,9 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
               placeholder="C:\Program Files\Blender Foundation\Blender 5.2\blender.exe"
               onChange={(event) => patch({ blenderPath: event.target.value })}
             />
-          </label>
+          </label>}
 
+          {(draft.advanced || motor?.online) && <>
           <label className="field">
             <span className="field-label">comfy url (foto → 3D)</span>
             <input
@@ -571,6 +573,15 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
               )}
             </div>
           </section>
+          </>}
+
+          <label className="check-row advanced-row">
+            <input type="checkbox" checked={draft.advanced} onChange={(event) => patch({ advanced: event.target.checked })} />
+            <span>
+              <b>Modo avançado</b>
+              Mostra medições, nomes internos, o JSON de cada ação e mais opções nestes Ajustes.
+            </span>
+          </label>
 
           {errors.length > 0 && (
             <div className="field-error">
@@ -582,7 +593,7 @@ export default function Settings({ open, config, mesh, meshWeights, setup, setup
         </div>
 
         <footer className="modal-foot">
-          <span className="modal-note">think desligado · tools nativas</span>
+          <span className="modal-note" />
           <div className="modal-actions">
             <button type="button" className="btn-ghost" onClick={onClose}>
               Cancelar

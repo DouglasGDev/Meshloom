@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import { useAdvanced } from '../lib/advanced.js'
 import { fmtDuration, fmtInt } from '../lib/format.js'
 import { playbackView } from '../state.js'
 import { useSceneSound } from '../lib/sceneSound.js'
@@ -8,6 +9,7 @@ const SEEK_MS = 55
 
 export default function Timeline({ state, onError }) {
   const view = playbackView(state)
+  const advanced = useAdvanced()
   const [requested, setRequested] = useState(null)
   const [loop, setLoop] = useState(true)
   const [muted, setMuted] = useState(false)
@@ -116,7 +118,7 @@ export default function Timeline({ state, onError }) {
       >
         <Icon name={playing ? 'pause' : 'play'} size={13} />
       </button>
-      <b className="tl-num">{fmtInt(frame)}</b>
+      <b className="tl-num">{advanced ? fmtInt(frame) : fmtDuration((frame - view.frameStart) / view.fps)}</b>
       <input
         className="tl-range"
         type="range"
@@ -135,16 +137,20 @@ export default function Timeline({ state, onError }) {
         onPointerUp={flush}
         onBlur={flush}
         title={`${fmtDuration(view.at)} de ${fmtDuration(view.seconds)}`}
-        aria-label="Quadro"
+        aria-label={advanced ? 'Quadro' : 'Momento da animação'}
       />
-      <span className="tl-num tl-total">{fmtInt(view.frameEnd)}</span>
-      <span className="tl-chip">{fmtDuration(view.seconds)}</span>
-      <span className="tl-chip">{view.fps} fps</span>
+      <span className="tl-num tl-total">{advanced ? fmtInt(view.frameEnd) : fmtDuration(view.seconds)}</span>
+      {advanced && (
+        <>
+          <span className="tl-chip">{fmtDuration(view.seconds)}</span>
+          <span className="tl-chip">{view.fps} fps</span>
+        </>
+      )}
       <button
         type="button"
         className={`tl-key tl-loop${loop ? ' is-on' : ''}`}
         onClick={toggleLoop}
-        title="Repetir ao chegar no último quadro"
+        title="Repetir ao chegar no fim"
         aria-label="Repetir"
         aria-pressed={loop}
       >

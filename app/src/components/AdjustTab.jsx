@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import { useAdvanced } from '../lib/advanced.js'
+import { plainName } from '../lib/plain.js'
 import { sceneView } from '../state.js'
 
 const AXES = ['X', 'Y', 'Z']
@@ -10,6 +12,7 @@ const NAMES = {
 }
 const STEP = { location_m: 0.05, rotation_deg: 1, scale: 0.01 }
 
+const names = (advanced, value) => (advanced ? value : plainName(value))
 const pretty = (value) => String(value).replace(/_/g, ' ')
 
 // Número com barra: arrasta para ver e solta para aplicar; digitar aplica no Enter ou ao sair.
@@ -194,6 +197,7 @@ export function toArgs(key, value) {
 }
 
 export default function AdjustTab({ state }) {
+  const advanced = useAdvanced()
   const scene = sceneView(state)
   const name = scene?.selection?.[scene.selection.length - 1] || ''
   const [form, setForm] = useState(null)
@@ -243,13 +247,13 @@ export default function AdjustTab({ state }) {
   return (
     <div className="adj" aria-busy={busy}>
       <header className="adj-head">
-        <b>{form.object}</b>
+        <b title={form.object}>{names(advanced, form.object)}</b>
         <span>{pretty(form.title)}</span>
         {busy && <em>aplicando…</em>}
       </header>
       {form.whole && (
         <button type="button" className="btn-ghost adj-whole" onClick={() => window.meshloom.scenePick({ object: form.whole })}>
-          Ajustar o conjunto {form.whole}
+          Ajustar o conjunto {names(advanced, form.whole)}
         </button>
       )}
       {error && (
@@ -265,7 +269,7 @@ export default function AdjustTab({ state }) {
 
       {form.fields.length > 0 && (
         <section>
-          {form.target !== form.object && <p className="adj-note">Estes ajustes valem para {form.target}.</p>}
+          {form.target !== form.object && <p className="adj-note">Estes ajustes valem para {names(advanced, form.target)}.</p>}
           {form.fields.map((field) => (
             <Field
               key={form.target + field.key}

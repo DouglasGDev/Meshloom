@@ -1405,6 +1405,7 @@ input, textarea { outline: none; }
   color: #7e8a91;
 }
 .inspector-tabs button:hover { color: var(--text-2); }
+.inspector-tabs .inspector-close { flex: none; align-self: center; }
 .inspector-tabs button.is-active {
   color: #e9eff2;
   background: #1a2024;
@@ -2261,3 +2262,46 @@ input, textarea { outline: none; }
 .adj-sound > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .adj-check { width: 15px; height: 15px; justify-self: start; accent-color: var(--accent); }
+
+/* ------------------------------- modo simples ------------------------------- */
+/* Sem os números, sobra lugar: letra de ler, não de painel de instrumento. */
+
+.advanced-row { height: auto; align-items: flex-start; gap: 9px; padding: 4px 2px; }
+.advanced-row span { display: flex; flex-direction: column; gap: 3px; line-height: 1.45; }
+.advanced-row b { font-weight: 600; color: var(--text); }
+.advanced-row input { margin-top: 2px; }
+
+.tool-card.is-plain .tc-head { padding: 9px 11px; }
+.tc-plain { min-width: 0; display: flex; align-items: baseline; gap: 7px; font-size: 12px; }
+.tc-plain b { flex: none; font-weight: 500; color: #dbe3e7; }
+.tc-plain span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #98a4ab; }
+
+.is-simple .eyebrow { font-size: 10px; }
+.is-simple .vp-scene { font-size: 12.5px; }
+.is-simple :is(.vp-chip, .vp-op, .vp-wait, .tl-num, .composer-foot, .ins-footnote, .material-chip, .obj-measure em, .obj-main span) {
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  color: #98a4ab;
+}
+.is-simple .vp-chip.is-sel { color: var(--accent); }
+.is-simple .vp-op b { font-family: inherit; }
+.is-simple .obj-main b { font-family: inherit; font-size: 12.5px; }
+.is-simple .obj-measure { align-self: center; }
+.is-simple :is(.tc-state, .call-cost, .plan-count) { font-family: inherit; font-size: 10.5px; letter-spacing: 0; text-transform: none; }
+.is-simple :is(.tc-media-tag, .tc-media-empty) { font-family: inherit; font-size: 10.5px; }
+.is-simple .inspector-tabs button { font-size: 12px; }
+.is-simple .inspector-tabs em { font-family: inherit; font-size: 10px; }
+.is-simple .plan-label { font-size: 12.5px; }
+.is-simple :is(.error-tag, .ref-tag, .empty-suggest-label) { font-family: inherit; font-size: 11px; letter-spacing: 0; text-transform: none; }
+.is-simple :is(.field-label, .mesh-pill, .mesh-row span, .mesh-row b, .model-tag) {
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.is-simple .field-label { display: block; }
+.is-simple .field-label::first-letter { text-transform: uppercase; }
+.is-simple .segmented button { font-family: inherit; font-size: 12px; }
+.is-simple :is(.field-note, .field-error, .check-row) { font-family: inherit; font-size: 12px; line-height: 1.5; }
+.is-simple :is(.chip, .status-detail) { font-family: inherit; font-size: 11px; }

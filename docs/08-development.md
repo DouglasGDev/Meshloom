@@ -120,6 +120,8 @@ com `MESHLOOM_SESSION=1` e `MESHLOOM_LIFELINE=1`. O que muda sem janela:
 - **Linha de vida.** O app segura o stdin do Blender. Se fechar ou cair, o motor recebe EOF, salva e sai.
 - **Sessão.** Com `MESHLOOM_SESSION=1` a cena é gravada em `MESHLOOM_SCENE` (o `cena.blend` do projeto aberto; sem a variável, `session.blend`) 5 s depois da última mudança e ao sair, e reaberta no início. Se o arquivo não abrir, ganha o sufixo `.corrompido` e a cena começa vazia.
 
+**Modo simples e avançado.** O padrão é o simples. `config.advanced` liga o resto, e os componentes leem por `useAdvanced()` ([`advanced.js`](../app/src/lib/advanced.js)). Os nomes comuns das ações ficam em [`plain.js`](../app/src/lib/plain.js); tool nova sem nome ali derruba o `plain.test.cjs`.
+
 **Foto na conversa direta.** O terminal só leva texto, então o app guarda a foto em `references/` e cola o caminho dela entre `ESC[200~` e `ESC[201~`: o OpenCode lê o arquivo e mostra `[Image 1]` (medido no 1.19.6; digitado, o caminho vira só texto). O `generate_mesh` acha a última por `agent.attachDirect`. O botão, o arrastar e o Ctrl+V caem em `terminal:attach`; se o modelo não enxerga imagem, a tela avisa.
 
 **Projetos** ([`projects.cjs`](../app/electron/projects.cjs)). Trocar não religa o Blender: `open_project`, no `server.py`, salva a cena aberta, abre a outra e zera o que apontava para a anterior (desfazer, malhas guardadas, arrasto). Se não conseguir salvar ou abrir, fica onde estava. Não está em `HANDLERS`: só o app chama. Com o Blender em janela a troca é recusada, porque a edição à mão pode não estar salva. A conversa do terminal recomeça, já que falava da outra cena.
@@ -149,6 +151,7 @@ O addon não tem hot reload. Alterou `tools.py`, `server.py` ou `scene.py`: salv
 | `baseUrl` | `http://127.0.0.1:11434` | endpoint do provedor |
 | `model` | `qwen3-vl:4b-instruct` | modelo do loop (turno, tools, narração) |
 | `visionModel` | `qwen3-vl:8b-instruct` | modelo da revisão visual e do brief de referência; vazio herda o `model`. Sempre chamado com `VISION_NUM_CTX` (8192) e `VISION_KEEP_ALIVE` (`10s`) |
+| `advanced` | `false` | mostra medições, nomes internos, JSON e mais opções nos Ajustes |
 | `numCtx` | `32768` | contexto das chamadas do loop; fixo entre chamadas porque mudar `num_ctx` invalida o cache de KV e força re-prefill |
 | `vision` | `true` | envia capturas/imagens ao modelo |
 | `visionReview` | `true` | revisão visual automática ao fim do turno |

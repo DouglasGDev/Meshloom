@@ -3,6 +3,8 @@ import Icon from './Icons.jsx'
 import SceneActions from './SceneActions.jsx'
 import Timeline from './Timeline.jsx'
 import { activeTool, sceneView } from '../state.js'
+import { useAdvanced } from '../lib/advanced.js'
+import { plainName, toolLabel, toolTarget } from '../lib/plain.js'
 import { describeCall, fmtInt, fmtMs } from '../lib/format.js'
 
 export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onError }) {
@@ -16,6 +18,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
   const scene = sceneView(state)
   const tool = activeTool(state)
   const connected = Boolean(blender?.connected)
+  const advanced = useAdvanced()
   const selected = scene?.selection && scene.selection.length ? scene.selection[0] : ''
 
   const flushOrbit = useCallback(() => {
@@ -282,25 +285,32 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
         <div className="vp-title">
           <span className={`live-dot ${mirror?.connected && hasFrame ? 'on' : ''}`} />
           <div className="vp-title-copy">
-            <span className="eyebrow">viewport</span>
+            <span className="eyebrow">{advanced ? 'viewport' : 'sua cena'}</span>
             <span className="vp-scene">
-              {scene?.scene ? scene.scene : 'Blender'}
-              {mirror?.connected ? ' · ao vivo' : ' · espelho off'}
+              {advanced
+                ? `${scene?.scene || 'Blender'}${mirror?.connected ? ' · ao vivo' : ' · espelho off'}`
+                : mirror?.connected
+                  ? 'Ao vivo'
+                  : 'Sem imagem'}
             </span>
           </div>
         </div>
         <div className="vp-badges">
-          {selected && <span className="vp-chip is-sel">{selected}</span>}
-          <span className="vp-chip">
-            {mirror?.width || 640}×{mirror?.height || 360}
-          </span>
-          <span
-            className={`vp-chip ${!fps || fps >= 8 ? 'good' : ''}`}
-            title="Com a cena parada o Blender não redesenha, para não gastar a placa de vídeo."
-          >
-            {fps ? `${String(fps).replace('.', ',')} fps` : 'parado'}
-          </span>
-          {stats?.capture_ms !== undefined && (
+          {selected && <span className="vp-chip is-sel">{advanced ? selected : plainName(selected)}</span>}
+          {advanced && (
+            <>
+              <span className="vp-chip">
+                {mirror?.width || 640}×{mirror?.height || 360}
+              </span>
+              <span
+                className={`vp-chip ${!fps || fps >= 8 ? 'good' : ''}`}
+                title="Com a cena parada o Blender não redesenha, para não gastar a placa de vídeo."
+              >
+                {fps ? `${String(fps).replace('.', ',')} fps` : 'parado'}
+              </span>
+            </>
+          )}
+          {advanced && stats?.capture_ms !== undefined && (
             <span className="vp-chip">{fmtMs(stats.capture_ms)}</span>
           )}
         </div>
@@ -310,8 +320,8 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
       {tool && (
         <div className="vp-op">
           <i className="op-pulse" />
-          <b>{tool.tool}</b>
-          <span>{describeCall(tool.tool, tool.args)}</span>
+          <b>{advanced ? tool.tool : toolLabel(tool.tool)}</b>
+          <span>{advanced ? describeCall(tool.tool, tool.args) : toolTarget(tool.args)}</span>
         </div>
       )}
 
@@ -326,7 +336,7 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
               <span>
                 {preparing
                   ? `${(state.setup?.items || []).find((item) => item.id === preparing.id)?.label || preparing.id}: ${preparing.detail || 'baixando'}`
-                  : blender?.lastError || 'Aguardando o addon publicar a sessão.'}
+                  : blender?.lastError || 'O Blender ainda está ligando.'}
               </span>
             </div>
             <div className="vp-offline-actions">
@@ -357,15 +367,17 @@ export default function Mirror({ state, onRetry, onLaunch, onOpenSettings, onErr
 
       <div className="vp-foot">
         <div className="vp-foot-left">
-          <span className="vp-chip">
-            Blender {blender?.blender || '—'}
-          </span>
-          {scene && <span className="vp-chip">{scene.units ? scene.units.toLowerCase() : 'metros'} · z-up</span>}
+          {advanced && <span className="vp-chip">Blender {blender?.blender || '—'}</span>}
+          {advanced && scene && <span className="vp-chip">{scene.units ? scene.units.toLowerCase() : 'metros'} · z-up</span>}
         </div>
         <div className="vp-foot-right">
-          {scene && <span className="vp-chip">rev {fmtInt(scene.rev)}</span>}
-          {scene && <span className="vp-chip">{fmtInt(scene.objectCount)} objetos</span>}
-          {scene && <span className="vp-chip">{fmtInt(scene.tris)} tris</span>}
+          {advanced && scene && <span className="vp-chip">rev {fmtInt(scene.rev)}</span>}
+          {scene && (
+            <span className="vp-chip">
+              {fmtInt(scene.objectCount)} {advanced ? 'objetos' : scene.objectCount === 1 ? 'peça' : 'peças'}
+            </span>
+          )}
+          {advanced && scene && <span className="vp-chip">{fmtInt(scene.tris)} tris</span>}
         </div>
       </div>
     </div>

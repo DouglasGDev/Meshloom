@@ -65,6 +65,11 @@ export function fmtVec(values, unit = '') {
   return unit ? `(${text}) ${unit}` : `(${text})`
 }
 
+export function fmtSize(vector) {
+  if (!Array.isArray(vector)) return '—'
+  return vector.map((value) => (Number(value) || 0).toFixed(2).replace(/\.?0+$/, '').replace('.', ',')).join(' × ') + ' m'
+}
+
 export function fmtTime(ts) {
   if (!ts) return '—'
   const date = new Date(ts)

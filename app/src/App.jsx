@@ -7,6 +7,8 @@ import Inspector from './components/Inspector.jsx'
 import Projects from './components/Projects.jsx'
 import Settings from './components/Settings.jsx'
 import OpencodeTerminal from './components/OpencodeTerminal.jsx'
+import { Advanced, useAdvanced } from './lib/advanced.js'
+import { modelLabel, toolLabel } from './lib/plain.js'
 import UpdateNotice from './components/UpdateNotice.jsx'
 import { applyEvent, createInitialState, restoreState, sceneView } from './state.js'
 import { fmtInt } from './lib/format.js'
@@ -57,6 +59,8 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
   const rev = scene?.rev ?? state.blender?.rev
   const connected = Boolean(state.blender?.connected)
   const mesh = meshChip(state.mesh)
+  const advanced = useAdvanced()
+  const { detail } = state.status
 
   return (
     <header className="topbar">
@@ -66,7 +70,7 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
         </span>
         <span className="brand-copy">
           <span className="brand-name">Meshloom</span>
-          <span className="brand-sub">live blender loop</span>
+          <span className="brand-sub">IA no Blender</span>
         </span>
         {state.project && (
           <button type="button" className="project-btn" onClick={onOpenProjects} title={`Projeto: ${state.project.name}. Clique para trocar ou criar outro.`}>
@@ -80,8 +84,8 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
         <span className={`status-pill ${phase.tone}`}>
           <span className="status-dot" />
           <span className="status-label">{phase.label}</span>
-          {state.status.detail && (
-            <span className="status-detail">{state.status.detail}</span>
+          {detail && (
+            <span className="status-detail">{advanced ? detail : state.status.phase === 'acting' ? toolLabel(detail) : modelLabel(detail)}</span>
           )}
         </span>
       </div>
@@ -95,7 +99,7 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
             title="O Blender roda sem janela. Clique para abrir esta cena na janela dele."
           >
             <i />
-            Blender {state.blender.blender || 'on'}
+            {advanced ? `Blender ${state.blender.blender || 'on'}` : 'Blender ligado'}
           </button>
         ) : (
           <button
@@ -105,7 +109,7 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
             title={state.blender?.lastError || 'Blender desconectado'}
           >
             <i />
-            Blender off
+            {advanced ? 'Blender off' : 'Blender desligado'}
           </button>
         )}
         {!connected && (
@@ -123,9 +127,9 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
           type="button"
           className="chip chip-model"
           onClick={onOpenSettings}
-          title={`${state.config?.provider || ''} · ${state.config?.baseUrl || ''}`}
+          title={advanced ? `${state.config?.provider || ''} · ${state.config?.baseUrl || ''}` : 'A IA que está modelando. Clique para trocar.'}
         >
-          {state.config?.model || 'modelo'}
+          {(advanced ? state.config?.model : modelLabel(state.config?.model)) || 'modelo'}
         </button>
         <button
           type="button"
@@ -136,7 +140,7 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
         >
           OpenCode
         </button>
-        {mesh && (
+        {mesh && (advanced || state.mesh.ready) && (
           <button
             type="button"
             className={`chip ${state.mesh.ready ? 'chip-live' : 'chip-warn'}`}
@@ -147,13 +151,13 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
             {mesh.label}
           </button>
         )}
-        <span className="chip chip-rev">rev {fmtInt(rev)}</span>
+        {advanced && <span className="chip chip-rev">rev {fmtInt(rev)}</span>}
         <button
           type="button"
           className={`icon-btn ${inspectorOpen ? 'is-on' : ''}`}
           onClick={onToggleInspector}
-          title="Inspetor"
-          aria-label="Inspetor"
+          title="Peças e ajustes"
+          aria-label="Peças e ajustes"
           aria-pressed={inspectorOpen}
         >
           <Icon name="layers" size={14} />
@@ -287,8 +291,11 @@ export default function App() {
 
   if (!state.booted) return <Boot error={state.bootError} />
 
+  const advanced = Boolean(state.config?.advanced)
+
   return (
-    <div className={`app ${inspectorOpen ? 'inspector-open' : 'inspector-closed'} ${terminalOpen ? 'terminal-open' : ''}`}>
+    <Advanced.Provider value={advanced}>
+    <div className={`app ${inspectorOpen ? 'inspector-open' : 'inspector-closed'} ${terminalOpen ? 'terminal-open' : ''} ${advanced ? '' : 'is-simple'}`}>
       <TopBar
         state={state}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -343,7 +350,7 @@ export default function App() {
             onOpenSettings={() => setSettingsOpen(true)}
             onError={reportLocal}
           />
-          <Telemetry state={state} />
+          {advanced && <Telemetry state={state} />}
         </section>
         <Inspector state={state} onClose={() => setInspectorOpen(false)} />
       </main>
@@ -387,5 +394,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </Advanced.Provider>
   )
 }

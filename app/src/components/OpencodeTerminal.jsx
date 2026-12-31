@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import Icon from './Icons.jsx'
+import { modelLabel } from '../lib/plain.js'
 import { MAX_IMAGES, photoFiles, prepareReference } from '../lib/photos.js'
 
 // O aviso é lido da tela pronta: no fluxo bruto as letras chegam soltas e fora de ordem.
@@ -206,7 +207,7 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
       <header className="thread-head">
         <div className="thread-title">
           <span className="eyebrow">opencode</span>
-          <h2>{model || 'Terminal'}</h2>
+          <h2 title={model}>{modelLabel(model) || 'Terminal'}</h2>
         </div>
         <div className="thread-meta">
           <button

@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import Icon from './Icons.jsx'
+import { useAdvanced } from '../lib/advanced.js'
+import { toolLabel, toolTarget } from '../lib/plain.js'
 import { TOOL_META } from '../state.js'
 import {
   changedChips,
@@ -25,8 +27,11 @@ const STATE_LABEL = {
   cancelled: 'cancelado',
 }
 
+const PLAIN_STATE = { running: 'fazendo', ok: 'pronto', error: 'não deu', cancelled: 'cancelado' }
+
 export default function ToolCard({ item, onOpenArtifact }) {
   const [open, setOpen] = useState(false)
+  const advanced = useAdvanced()
   const [image, setImage] = useState(
     item.artifact?.dataUrl || artifactCache.get(item.artifact?.path) || ''
   )
@@ -67,37 +72,46 @@ export default function ToolCard({ item, onOpenArtifact }) {
     }
   }, [voice?.path, sound])
 
-  const chips = changedChips(item.changed)
+  const chips = advanced ? changedChips(item.changed) : []
   const visibleChips = chips.slice(0, 6)
   const hiddenChips = chips.length - visibleChips.length
-  const description = describeCall(item.tool, item.args)
+  const description = advanced ? describeCall(item.tool, item.args) : toolTarget(item.args)
   const isCapture = item.tool === 'capture_viewport' || item.tool === 'render_camera'
   const meter = renderMeter(item)
   const captureLabel =
     item.tool === 'render_camera' ? 'render da câmera' : 'captura do viewport'
   const hasJson = Boolean(item.args && Object.keys(item.args).length) || Boolean(item.result)
   const progress = meshProgress(item)
-  const facts = meshFacts(item)
+  const facts = advanced ? meshFacts(item) : []
 
   return (
-    <article className={`card tool-card is-${item.status}`}>
+    <article className={`card tool-card is-${item.status} ${advanced ? '' : 'is-plain'}`}>
       <header className="tc-head">
         <span className="tc-ident">
           <span className="tc-icon">
             <Icon name={meta.icon} size={13} />
           </span>
-          <code>{item.tool}</code>
-          <span className="tc-group">{meta.group}</span>
+          {advanced ? (
+            <>
+              <code>{item.tool}</code>
+              <span className="tc-group">{meta.group}</span>
+            </>
+          ) : (
+            <span className="tc-plain">
+              <b>{toolLabel(item.tool)}</b>
+              {description && <span title={description}>{description}</span>}
+            </span>
+          )}
         </span>
         <span className={`tc-state is-${item.status}`}>
           {item.status === 'running' && <i className="mini-spinner" />}
           {item.status === 'ok' && <Icon name="check" size={10} />}
           {item.status === 'error' && <Icon name="alert" size={10} />}
-          {STATE_LABEL[item.status] || item.status}
+          {advanced ? STATE_LABEL[item.status] || item.status : PLAIN_STATE[item.status] || ''}
         </span>
       </header>
 
-      {description && (
+      {advanced && description && (
         <div className="tc-target">
           <span>{description}</span>
         </div>
@@ -167,11 +181,10 @@ export default function ToolCard({ item, onOpenArtifact }) {
           )}
           {image && (
             <span className="tc-media-tag">
-              {item.artifact.width}×{item.artifact.height}
-              {item.artifact.label ? ' · ' + item.artifact.label : ''}
+              {advanced ? `${item.artifact.width}×${item.artifact.height}${item.artifact.label ? ' · ' + item.artifact.label : ''}` : 'Clique para ampliar'}
             </span>
           )}
-          {image && meter && (
+          {advanced && image && meter && (
             <span className={`tc-media-meter${meter.dark ? ' is-dark' : ''}`}>{meter.text}</span>
           )}
         </button>
@@ -192,7 +205,11 @@ export default function ToolCard({ item, onOpenArtifact }) {
         </div>
       )}
 
-      {item.status === 'error' && item.error && (
+      {!advanced && item.status === 'error' && (
+        <div className="tc-summary muted">Esta tentativa não funcionou. A IA costuma corrigir e seguir sozinha.</div>
+      )}
+
+      {advanced && item.status === 'error' && item.error && (
         <div className="tc-error">
           <div className="tc-error-head">
             <Icon name="alert" size={11} />
@@ -203,15 +220,15 @@ export default function ToolCard({ item, onOpenArtifact }) {
         </div>
       )}
 
-      {item.status === 'cancelled' && (
+      {advanced && item.status === 'cancelled' && (
         <div className="tc-summary muted">{item.summary || 'Cancelado pelo usuário.'}</div>
       )}
 
-      {item.status === 'ok' && item.summary && (
+      {advanced && item.status === 'ok' && item.summary && (
         <div className="tc-summary">{item.summary}</div>
       )}
 
-      <footer className="tc-foot">
+      {advanced && <footer className="tc-foot">
         <span>{item.status === 'running' ? 'aguardando' : fmtMs(item.ms)}</span>
         {item.sceneRev !== null && item.sceneRev !== undefined && (
           <span className="tc-rev">rev {fmtInt(item.sceneRev)}</span>
@@ -224,9 +241,9 @@ export default function ToolCard({ item, onOpenArtifact }) {
             {open ? 'ocultar json' : 'json'}
           </button>
         )}
-      </footer>
+      </footer>}
 
-      {open && (
+      {advanced && open && (
         <div className="tc-json">
           {item.args && Object.keys(item.args).length > 0 && (
             <>

@@ -173,6 +173,10 @@ As quatro cenas foram montadas por script com as mesmas ferramentas que a IA usa
 
 </details>
 
+### Tela simples ou avançada
+
+A tela mostra só o que importa para criar. Quer ver medições, nomes internos e o JSON de cada ação? Ligue o **Modo avançado** em Ajustes.
+
 ### Habilidades
 
 As receitas são as **habilidades** do Meshloom, em [`app/skills`](app/skills): medidas reais, método e um exemplo testado no Blender. A que combina com o pedido entra sozinha na conversa, e o modelo abre as outras quando precisa.

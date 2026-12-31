@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import { useAdvanced } from '../lib/advanced.js'
+import { toolLabel } from '../lib/plain.js'
 import { shortId } from '../lib/format.js'
 import { MAX_IMAGES, prepareReference } from '../lib/photos.js'
 
 export default function Composer({ value, busy, status, model, session, onChange, onSend, onStop }) {
   const ref = useRef(null)
+  const advanced = useAdvanced()
   const fileRef = useRef(null)
   const [images, setImages] = useState([])
   const [notice, setNotice] = useState('')
@@ -78,13 +81,19 @@ export default function Composer({ value, busy, status, model, session, onChange
   const canSend = Boolean(value.trim()) || images.length > 0
   const statusText =
     status.phase === 'acting'
-      ? `executando ${status.detail || 'tool'}`
+      ? advanced
+        ? `executando ${status.detail || 'tool'}`
+        : toolLabel(status.detail) + '…'
       : status.phase === 'thinking'
-        ? 'modelo pensando'
+        ? advanced
+          ? 'modelo pensando'
+          : 'a IA está pensando'
         : status.phase === 'streaming'
-          ? 'modelo escrevendo'
+          ? advanced
+            ? 'modelo escrevendo'
+            : 'a IA está escrevendo'
           : status.phase === 'stopping'
-            ? 'interrompendo ao fim da tool'
+            ? 'parando ao fim desta ação'
             : ''
 
   return (
@@ -158,7 +167,7 @@ export default function Composer({ value, busy, status, model, session, onChange
           <button
             type="button"
             className="send-btn is-stop"
-            title="Interromper ao fim da tool atual"
+            title="Parar ao fim desta ação"
             aria-label="Interromper"
             onClick={onStop}
             disabled={status.phase === 'stopping'}
@@ -183,11 +192,13 @@ export default function Composer({ value, busy, status, model, session, onChange
         )}
       </div>
       <div className={`composer-foot ${notice ? 'has-notice' : ''}`}>
-        <span className="composer-model">
-          <Icon name="mark" size={9} />
-          {model || 'modelo não configurado'}
-          {session?.id ? ` · ${shortId(session.id)}` : ''}
-        </span>
+        {advanced && (
+          <span className="composer-model">
+            <Icon name="mark" size={9} />
+            {model || 'modelo não configurado'}
+            {session?.id ? ` · ${shortId(session.id)}` : ''}
+          </span>
+        )}
         <span>{notice || statusText || 'Enter envia · Shift+Enter quebra linha · cole ou arraste imagens'}</span>
       </div>
     </div>

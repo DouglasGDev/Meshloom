@@ -1,4 +1,6 @@
 import Icon from './Icons.jsx'
+import { useAdvanced } from '../lib/advanced.js'
+import { plainText } from '../lib/plain.js'
 import { STAGE_LABELS, planProgress } from '../state.js'
 
 const MARKER = {
@@ -10,6 +12,7 @@ const MARKER = {
 
 export default function PlanCard({ items }) {
   const progress = planProgress(items)
+  const advanced = useAdvanced()
   return (
     <article className="card plan-card">
       <header className="plan-head">
@@ -31,10 +34,10 @@ export default function PlanCard({ items }) {
             <li key={item.id} className={`plan-item ${status}`}>
               <span className="plan-marker">{MARKER[item.status] ?? ''}</span>
               <span className="plan-copy">
-                <span className="plan-label">{item.title}</span>
-                {item.note && <span className="plan-note">{item.note}</span>}
+                <span className="plan-label">{advanced ? item.title : plainText(item.title)}</span>
+                {advanced && item.note && <span className="plan-note">{item.note}</span>}
               </span>
-              <span className="plan-stage">{STAGE_LABELS[item.stage] || item.stage}</span>
+              {advanced && <span className="plan-stage">{STAGE_LABELS[item.stage] || item.stage}</span>}
             </li>
           )
         })}

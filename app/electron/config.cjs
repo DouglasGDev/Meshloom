@@ -20,6 +20,8 @@ const DEFAULTS = {
   think: false,
   temperature: 0.1,
   numCtx: 32768,
+  // Medições, nomes internos e JSON na tela.
+  advanced: false,
   blenderPath: '',
   comfyUrl: 'http://127.0.0.1:8000',
 }
@@ -133,6 +135,7 @@ function publicConfig(config) {
     think: config.think,
     temperature: config.temperature,
     numCtx: config.numCtx,
+    advanced: Boolean(config.advanced),
     blenderPath: config.blenderPath,
     comfyUrl: config.comfyUrl,
     service: config.service || '',
@@ -199,6 +202,7 @@ function saveConfig(draft) {
   if (draft.think !== undefined) next.think = Boolean(draft.think)
   if (draft.temperature !== undefined) next.temperature = Number(draft.temperature)
   if (draft.numCtx !== undefined) next.numCtx = Number(draft.numCtx)
+  if (draft.advanced !== undefined) next.advanced = Boolean(draft.advanced)
   if (draft.blenderPath !== undefined) next.blenderPath = draft.blenderPath.trim()
   if (draft.comfyUrl !== undefined) next.comfyUrl = draft.comfyUrl.trim() || DEFAULTS.comfyUrl
   const errors = validateDraft(next)
@@ -214,6 +218,7 @@ function saveConfig(draft) {
     think: next.think,
     temperature: next.temperature,
     numCtx: next.numCtx,
+    advanced: Boolean(next.advanced),
     blenderPath: next.blenderPath,
     comfyUrl: next.comfyUrl,
     localOk: next.provider === 'ollama',

@@ -1,14 +1,16 @@
 import { useState } from 'react'
 import Icon from './Icons.jsx'
 import AdjustTab from './AdjustTab.jsx'
-import { clip, decodeRate, fmtInt, fmtMs, fmtRate, fmtTime, fmtVec, prettyJson, shortId } from '../lib/format.js'
+import { useAdvanced } from '../lib/advanced.js'
+import { plainName } from '../lib/plain.js'
+import { clip, decodeRate, fmtInt, fmtMs, fmtRate, fmtSize, fmtTime, fmtVec, prettyJson, shortId } from '../lib/format.js'
 import { sceneView } from '../state.js'
 
 const TABS = [
   { id: 'scene', label: 'Cena' },
   { id: 'adjust', label: 'Ajustar' },
-  { id: 'context', label: 'Contexto' },
-  { id: 'events', label: 'Eventos' },
+  { id: 'context', label: 'Contexto', advanced: true },
+  { id: 'events', label: 'Eventos', advanced: true },
 ]
 
 const ROLE_LABEL = {
@@ -19,19 +21,21 @@ const ROLE_LABEL = {
 }
 
 function SceneTab({ state }) {
+  const advanced = useAdvanced()
+  const label = (name) => (advanced ? name : plainName(name))
   const scene = sceneView(state)
   if (!scene || !scene.objects?.length) {
     return (
       <div className="ins-empty">
         <Icon name="cube" size={18} />
-        <span>Nenhum objeto na coleção Meshloom.</span>
+        <span>{advanced ? 'Nenhum objeto na coleção Meshloom.' : 'As peças que a IA criar aparecem aqui.'}</span>
       </div>
     )
   }
   const selected = new Set(scene.selection || [])
   return (
     <>
-      <div className="ins-metrics">
+      {advanced && <div className="ins-metrics">
         <div>
           <b>{fmtInt(scene.rev)}</b>
           <span>rev</span>
@@ -44,14 +48,14 @@ function SceneTab({ state }) {
           <b>{fmtInt(scene.tris)}</b>
           <span>tris</span>
         </div>
-      </div>
+      </div>}
 
       {scene.materials?.length > 0 && (
         <div className="materials-strip">
           {scene.materials.map((material) => (
             <span key={material} className="material-chip has">
               <i />
-              {material}
+              {label(material)}
             </span>
           ))}
         </div>
@@ -74,24 +78,38 @@ function SceneTab({ state }) {
                 <Icon name="cube" size={11} />
               </span>
               <span className="obj-main">
-                <b>{object.name}</b>
+                <b title={object.name}>{label(object.name)}</b>
                 <span>
-                  {object.type.toLowerCase()}
-                  {object.parent ? ' · pai ' + object.parent : ''}
-                  {object.materials?.length ? ' · ' + object.materials.join(', ') : ''}
-                  {object.modifiers?.length ? ' · ' + object.modifiers.length + ' mod' : ''}
+                  {advanced ? (
+                    <>
+                      {object.type.toLowerCase()}
+                      {object.parent ? ' · pai ' + object.parent : ''}
+                      {object.materials?.length ? ' · ' + object.materials.join(', ') : ''}
+                      {object.modifiers?.length ? ' · ' + object.modifiers.length + ' mod' : ''}
+                    </>
+                  ) : (
+                    (object.materials || []).map(plainName).join(', ')
+                  )}
                 </span>
               </span>
               <span className="obj-measure">
-                <em>{fmtVec(object.dimensions_m)}</em>
-                <em>{fmtVec(object.location_m)}</em>
+                {advanced ? (
+                  <>
+                    <em>{fmtVec(object.dimensions_m)}</em>
+                    <em>{fmtVec(object.location_m)}</em>
+                  </>
+                ) : (
+                  <em title="Largura, profundidade e altura">{fmtSize(object.dimensions_m)}</em>
+                )}
               </span>
             </li>
           )
         })}
       </ul>
       <p className="ins-footnote">
-        seleção: {(scene.selection || []).join(', ') || 'nenhuma'}
+        {advanced
+          ? `seleção: ${(scene.selection || []).join(', ') || 'nenhuma'}`
+          : 'Clique numa peça e abra a aba Ajustar para mudar medida, cor e posição.'}
       </p>
     </>
   )
@@ -266,7 +284,11 @@ function EventsTab({ state }) {
 }
 
 export default function Inspector({ state, onClose }) {
-  const [tab, setTab] = useState('scene')
+  const advanced = useAdvanced()
+  const [chosen, setTab] = useState('scene')
+  const tabs = TABS.filter((item) => advanced || !item.advanced)
+  // Desligou o modo avançado com a aba Contexto aberta: volta para a Cena.
+  const tab = tabs.some((item) => item.id === chosen) ? chosen : 'scene'
   const scene = sceneView(state)
   const counts = {
     scene: scene?.objectCount ?? 0,
@@ -277,7 +299,7 @@ export default function Inspector({ state, onClose }) {
   return (
     <section className="panel inspector-panel">
       <div className="inspector-tabs">
-        {TABS.map((item) => (
+        {tabs.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -292,8 +314,8 @@ export default function Inspector({ state, onClose }) {
           type="button"
           className="icon-btn inspector-close"
           onClick={onClose}
-          title="Fechar inspetor"
-          aria-label="Fechar inspetor"
+          title="Fechar painel"
+          aria-label="Fechar painel"
         >
           <Icon name="close" size={12} />
         </button>

@@ -1,10 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from './Icons.jsx'
+import { useAdvanced } from '../lib/advanced.js'
+import { plainText } from '../lib/plain.js'
 import { EXPORTS, historyKey, sceneActions } from '../lib/sceneActions.js'
 
 // O aviso aparece aqui, e não na conversa: no modo padrão ela fica atrás do terminal.
 export default function SceneActions({ state }) {
   const rootRef = useRef(null)
+  const advanced = useAdvanced()
+  const say = (text) => (advanced ? text : plainText(text))
   const [menu, setMenu] = useState(false)
   const [working, setWorking] = useState('')
   const [said, setSaid] = useState(null)
@@ -74,7 +78,7 @@ export default function SceneActions({ state }) {
           className="icon-btn"
           onClick={() => step(direction)}
           disabled={!can[direction] || Boolean(working)}
-          title={can[direction + 'Title']}
+          title={say(can[direction + 'Title'])}
           aria-label={direction === 'undo' ? 'Desfazer' : 'Refazer'}
         >
           {working === direction ? <i className="mini-spinner" /> : <Icon name={direction} size={14} />}
@@ -107,7 +111,7 @@ export default function SceneActions({ state }) {
       )}
       {said && !menu && (
         <div className={`vp-said ${said.error ? 'is-error' : ''}`} role="status">
-          {said.text}
+          {say(said.text)}
         </div>
       )}
     </div>
