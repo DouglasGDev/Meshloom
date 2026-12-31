@@ -187,6 +187,7 @@ class MirrorLink:
 class MeshloomServer:
     def __init__(self):
         self.token = secrets.token_hex(20)
+        self.card = ""  # a placa que desenha a vista
         self.started_at = time.time()
         self.queue = queue.Queue(maxsize=QUEUE_LIMIT)
         self.events = queue.Queue()
@@ -517,6 +518,7 @@ class MeshloomServer:
                 "scene": bpy.context.scene.name if bpy.context.scene else "",
                 "rev": scene.rev(),
                 "blender": bpy.app.version_string,
+                "card": self.card,
                 "units": "METERS",
                 "pid": os.getpid(),
                 "tools": tools.tool_names(),

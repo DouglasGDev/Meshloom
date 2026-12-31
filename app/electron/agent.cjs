@@ -3025,7 +3025,7 @@ class Agent {
               message:
                 'O prompt não cabe no contexto nem depois de compactado duas vezes.',
               hint:
-                'Aumente num_ctx nos ajustes (a RTX precisa da VRAM correspondente) ou peça uma etapa menor: ' +
+                'Aumente num_ctx nos ajustes (a placa de vídeo precisa ter memória para isso) ou peça uma etapa menor: ' +
                 'o teto atual é ' +
                 contextBudget(config) +
                 ' tokens e o sistema já ocupa a maior parte dele.',

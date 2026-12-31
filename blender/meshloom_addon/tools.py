@@ -17,7 +17,7 @@ try:  # o Blender 5.2 oficial traz numpy 2.3.4 (keysig_perf.log); um build custo
 except ImportError:  # pragma: no cover - caminho lento, mesma grandeza
     _np = None
 
-from . import capture, scene
+from . import capture, card, scene
 
 # O que a trava protege é o prefixo SN_ e a ausência de espaço/slash, não o ASCII:
 # um produto em pt-BR escreve "SN_Voz_Narração" e o Blender aceita o nome.
@@ -2971,7 +2971,7 @@ def tool_render_camera(args):
             _set_render_samples(sc, samples)
         bpy.context.view_layer.update()
         started = time.perf_counter()
-        bpy.ops.render.render(write_still=True)
+        device = card.render()
         elapsed = round((time.perf_counter() - started) * 1000.0, 1)
     except Exception as exc:
         raise ToolError(
@@ -3019,6 +3019,8 @@ def tool_render_camera(args):
         f"Render {width}×{height} pela câmera {cam_obj.name} no frame {sc.frame_current} "
         f"em {elapsed} ms ({size} bytes)."
     )
+    if device:
+        summary += f" Calculado por: {device}."
     if selada is not None:
         shot, fit = selada
         summary += (
@@ -3068,6 +3070,7 @@ def tool_render_camera(args):
             "bytes": size,
             "ms": elapsed,
             "engine": render.engine,
+            "device": device,
             "lights": lights,
             "brightness": brightness,
             "highlight": highlight,

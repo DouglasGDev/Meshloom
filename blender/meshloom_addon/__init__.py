@@ -10,7 +10,9 @@ bl_info = {
 
 import os
 
-from . import scene, server
+import bpy
+
+from . import card, scene, server
 
 _server = None
 
@@ -23,17 +25,27 @@ def register():
         scene.frame_session()
     if _server is None:
         _server = server.MeshloomServer()
+        if _start_gpu():  # antes da porta abrir: o app recebe o nome da placa já no aperto de mão
+            _server.card = card.screen()
         _server.start()
 
 
-def run_headless():
-    """Blender sem janela: segura o processo e atende o app até ele fechar."""
+def _start_gpu():
+    """Sem janela, o Blender só liga a placa se alguém pedir."""
+    if not bpy.app.background:
+        return True
     import gpu
 
     try:
         gpu.init()
+        return True
     except Exception as exc:  # sem GPU as tools funcionam; só o espelho e o EEVEE não
         server.log(f"GPU indisponível sem janela: {exc}")
+        return False
+
+
+def run_headless():
+    """Blender sem janela: segura o processo e atende o app até ele fechar."""
     _server.run_headless()
 
 

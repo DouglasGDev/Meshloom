@@ -22,6 +22,8 @@ Quando sair uma versão nova, o app avisa e leva ao download. Para isso ele perg
 
 O Blender trabalha escondido: você não precisa abrir nem saber usar. Com a cena parada, ele não gasta a placa de vídeo; em placa mais fraca, o Meshloom reduz sozinho a taxa de quadros e os efeitos da vista.
 
+Serve placa **NVIDIA, AMD ou Intel**: o Meshloom vê qual você tem e usa o modo certo dela no render. Sem placa compatível, o render sai pelo processador, mais devagar.
+
 <details>
 <summary><b>Prefere rodar pelo código?</b></summary>
 

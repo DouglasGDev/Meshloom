@@ -48,7 +48,8 @@ function runOne(blender, file) {
     const child = spawn(blender, ['--background', '--factory-startup', '--python-exit-code', '1', '--python', path.join(TESTS, file)], {
       cwd: ROOT,
       windowsHide: true,
-      env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
+      // Sem a placa: ela pode estar ocupada, e o resultado tem de ser o mesmo em toda máquina.
+      env: { MESHLOOM_RENDER: 'cpu', ...process.env, PYTHONDONTWRITEBYTECODE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let out = ''

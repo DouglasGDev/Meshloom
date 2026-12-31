@@ -96,7 +96,7 @@ function TopBar({ state, terminalOpen, onToggleTerminal, onOpenSettings, onOpenP
             type="button"
             className="chip chip-live"
             onClick={() => onLaunchBlender(true)}
-            title="O Blender roda sem janela. Clique para abrir esta cena na janela dele."
+            title={`O Blender roda sem janela${state.blender.card ? `, na placa ${state.blender.card}` : ''}. Clique para abrir esta cena na janela dele.`}
           >
             <i />
             {advanced ? `Blender ${state.blender.blender || 'on'}` : 'Blender ligado'}
