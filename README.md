@@ -1,5 +1,7 @@
 # Meshloom
 
+[![Testes](https://github.com/DouglasGDev/Meshloom/actions/workflows/testes.yml/badge.svg?branch=main)](https://github.com/DouglasGDev/Meshloom/actions/workflows/testes.yml)
+
 **Peça em português e veja uma IA modelar e animar no Blender, ao vivo, na sua máquina.**
 
 ![O Meshloom montando e animando um robô: a conversa à esquerda, o Blender ao vivo à direita](docs/media/app.gif)
@@ -272,29 +274,12 @@ Não há replay: cada tool call é executada no Blender real, o espelho de 640×
 Testes headless das regras de apoio e movimento relativo (`rest_on`, `delta_m`, parent), do plano, do arrasto no espelho, das tools avançadas, do cabelo e da régua de higiene da malha:
 
 ```bash
-blender --background --factory-startup --python blender/tests/test_rest_on.py
-blender --background --factory-startup --python blender/tests/test_plan.py
-blender --background --factory-startup --python blender/tests/test_drag.py
-blender --background --factory-startup --python blender/tests/test_advanced.py
-blender --background --factory-startup --python blender/tests/test_materials.py
-blender --background --factory-startup --python blender/tests/test_group.py
-blender --background --factory-startup --python blender/tests/test_import_model.py
-blender --background --factory-startup --python blender/tests/test_scene.py
-blender --background --factory-startup --python blender/tests/test_rig.py
-blender --background --factory-startup --python blender/tests/test_body.py
-blender --background --factory-startup --python blender/tests/test_face.py
-blender --background --factory-startup --python blender/tests/test_hair.py
-blender --background --factory-startup --python blender/tests/test_refine.py
-blender --background --factory-startup --python blender/tests/test_modeling.py
-blender --background --factory-startup --python blender/tests/test_mirror_link.py
-blender --background --factory-startup --python blender/tests/test_skills.py
-blender --background --factory-startup --python blender/tests/test_living.py
-blender --background --factory-startup --python blender/tests/test_modules.py
-blender --background --factory-startup --python blender/tests/test_history.py
-blender --background --factory-startup --python blender/tests/test_projects.py
+cd app
+npm run test:blender              # todos
+npm run test:blender -- scene rig # só estes
 ```
 
-São 23 arquivos em 2026-12-30; o `test_history.py` cobre desfazer e refazer, o `test_projects.py` a troca de projeto, e o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
+O comando mostra quem passou, falhou ou foi pulado por falta do acervo. São 23 arquivos em 2026-12-30; o `test_history.py` cobre desfazer e refazer, o `test_projects.py` a troca de projeto, e o `test_sets.py` cobre prédios, monstros, roupa e versões (o estado re-medido abaixo é anterior e cita 14 e 861). O `test_modules.py` testa as peças prontas só se os kits estiverem instalados. O `test_living.py` precisa do acervo de pessoas e animais e termina em `0 falhas`; os outros encerram com a linha `RESULT PASS []`, que é o veredito (o Blender volta 0 mesmo com exceção no meio do script).
 
 Testes do runtime do agente e do plano (Node, sem Blender):
 

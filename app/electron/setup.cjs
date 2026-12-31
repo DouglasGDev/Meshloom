@@ -338,4 +338,4 @@ async function installMissing({ getConfig, onProgress, onStatus = () => {}, basi
   }
 }
 
-module.exports = { blenderVersion, checkMachine, installMissing, isReady, supportedBlender }
+module.exports = { blenderVersion, checkMachine, installItem, installMissing, isReady, supportedBlender }

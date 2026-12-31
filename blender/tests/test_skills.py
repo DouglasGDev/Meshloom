@@ -54,7 +54,7 @@ def run(name):
     ok = 0
     if name in LIVING and not os.path.isdir(people.library_dir()):
         print("SKIP", name, "sem o acervo em", people.library_dir())
-        return
+        return False
     kits = os.path.isfile(os.path.join(parts._library(), "pecas.json"))
     for tool, args in recipe(name):
         if not kits and "kaykit_" in json.dumps(args):
@@ -69,6 +69,7 @@ def run(name):
         except Exception as error:
             check(f"{name}: {tool} {args.get('name') or args.get('object') or ''}", False, f"{error} {getattr(error, 'hint', '')}")
     check(f"{name}: receita executa", ok > 0, f"{ok} chamadas")
+    return True
 
 
 def clean():
@@ -300,7 +301,8 @@ def render(name):
 names = sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(os.path.join(ROOT, "app", "skills", "*", "SKILL.md")))
 for skill in ONLY or names:
     clean()
-    run(skill)
+    if not run(skill):
+        continue
     if skill in GROUNDED:
         check_grounded(skill)
     if skill in CHECKS:

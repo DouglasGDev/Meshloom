@@ -215,7 +215,7 @@ if section("resto"):
 
     from meshloom_addon import people
 
-    if os.path.isfile(people.library_path("gente", "gente.json")):
+    if os.path.isfile(os.path.join(people.library_dir(), "gente", "gente.json")):
         for years, item in ((30, "cowboy"), (7, "cowboy")):
             clean()
             H["add_human"]({"name": "SN_Ana", "age": years, "location_m": [2, 0, 0], "rotation_deg": 40})

@@ -419,11 +419,14 @@ MESHLOOM_LIP_LIVE=1 MESHLOOM_LIP_AUDIO="$PWD/../.probe/face/speech.mp3" node --t
 Blender (headless, sem abrir a interface):
 
 ```bash
-cd <repo>
-for t in blender/tests/test_*.py; do
-  blender --background --factory-startup --python "$t" || break
-done
+cd app
+npm run test:blender              # todos, alguns por vez
+npm run test:blender -- scene rig # só estes
 ```
+
+O `|| break` de antes não servia: o Blender sai com 0 mesmo quando o script morre no meio. O comando ([`blender-tests.js`](../app/scripts/blender-tests.js)) exige a linha do veredito.
+
+**No GitHub** ([`testes.yml`](../.github/workflows/testes.yml)). A cada push e pull request, uma máquina Windows roda os testes do app e monta a interface, e outra baixa Blender, acervo, peças e sons das mesmas fontes e hashes do `setup.cjs` e roda os do Blender com `--strict`: lá, teste pulado é falha. Os downloads ficam guardados até o `setup.cjs` mudar. As ações vão fixadas por commit.
 
 As medições de campo citadas como `.probe/mesh-quality/…` (o `defect_where.log` do §17, o `nogate_proof.log` do gate por op, o `crash_gate_proof.py` abaixo) vivem em `.probe/`, que está no [.gitignore](../.gitignore) — são a procedência local dos números, não artefatos do clone. O que se reproduz a partir do repo é a suíte: os 14 arquivos de `blender/tests/` acima.
 

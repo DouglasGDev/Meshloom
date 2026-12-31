@@ -1,0 +1,77 @@
+name: Testes
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+# Os testes só leem o repositório.
+permissions:
+  contents: read
+
+concurrency:
+  group: testes-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App
+    # Pull request de branch daqui já rodou no push.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Dependências
+        run: npm ci --no-audit --no-fund
+        env:
+          # Os testes não abrem janela.
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: Testes do app
+        run: npm test
+      - name: Montar a interface
+        run: npm run build
+
+  blender:
+    name: Blender
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      MESHLOOM_PROGRAMS_DIR: ${{ github.workspace }}\.programas
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Dependências
+        run: npm ci --no-audit --no-fund
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      # Versões e hashes moram no setup.cjs: mudou lá, baixa de novo.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .programas
+          key: programas-${{ runner.os }}-${{ hashFiles('app/electron/setup.cjs') }}
+      - name: Blender, acervo, peças e sons
+        run: node scripts/ci-programs.cjs blender acervo pecas sons
+      - name: Testes no Blender
+        run: node scripts/blender-tests.js --strict

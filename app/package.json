@@ -14,7 +14,8 @@
     "start": "node scripts/start.js",
     "dev": "node scripts/start.js --dev",
     "dist": "vite build && npx --yes electron-builder@26.18.0 --win",
-    "test": "node --test \"tests/*.test.cjs\""
+    "test": "node --test \"tests/*.test.cjs\"",
+    "test:blender": "node scripts/blender-tests.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
