@@ -57,6 +57,8 @@ Para levar a peça embora, clique em **Exportar**, no alto da vista, ou peça: "
 
 Cada trabalho fica no seu **projeto**, com a cena e a conversa dele. O botão com o nome do projeto, no alto à esquerda, cria, abre, renomeia e apaga (vai para a Lixeira). Ao trocar, o app salva o que estava aberto.
 
+![Tela de projetos com uma garagem, um hotel e um dragão](docs/media/projetos.jpg)
+
 Não gostou do que a IA fez? **Desfazer** (Ctrl+Z) volta uma ação por vez, e **Refazer** (Ctrl+Y) traz de volta. Fechar o app ou trocar de projeto zera essa lista.
 
 ## O que ele faz

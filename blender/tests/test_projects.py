@@ -70,11 +70,17 @@ check("com material e quadro", "SN_Mat_Azul" in bpy.data.materials and bpy.conte
 call("open_project", path=SECOND)
 check("e o segundo também ficou", names() == ["SN_CaixaDois"], names())
 
+call("set_environment", preset="estudio")
+call("open_project", path=FIRST)
+call("open_project", path=SECOND)
+view = scene.find_view3d()[2].region_3d
+check("reaberto com estúdio, a vista chega na peça", view.view_distance < 2.5, f"{view.view_distance:.2f} m de uma peça de 0,4")
+
 os.makedirs(os.path.dirname(BROKEN))
 with open(BROKEN, "wb") as fh:
     fh.write(b"isto nao e um blend")
 out = call("open_project", path=BROKEN)
-check("arquivo estragado não abre e devolve o que estava", not out["ok"] and out["error"]["code"] == "OPEN_FAILED" and names() == ["SN_CaixaDois"], (out, names()))
+check("arquivo estragado não abre e devolve o que estava", not out["ok"] and out["error"]["code"] == "OPEN_FAILED" and "SN_CaixaDois" in names(), (out, names()))
 check("e continua salvando no lugar certo", engine.scene_path == SECOND, engine.scene_path)
 check("o arquivo estragado fica como estava", open(BROKEN, "rb").read() == b"isto nao e um blend")
 
@@ -82,7 +88,7 @@ box("SN_CaixaTres", 2)
 save = engine.save_session
 engine.save_session = lambda: False
 out = call("open_project", path=FIRST)
-check("sem conseguir salvar, não troca", not out["ok"] and out["error"]["code"] == "SAVE_FAILED" and names() == ["SN_CaixaDois", "SN_CaixaTres"], out)
+check("sem conseguir salvar, não troca", not out["ok"] and out["error"]["code"] == "SAVE_FAILED" and "SN_CaixaTres" in names(), out)
 engine.save_session = save
 
 for bad in (os.path.join(STATE, "fora.blend"), os.path.join(STATE, "projetos", "..", "fora.blend"), os.path.join(STATE, "projetos", "x", "cena.txt"), ""):

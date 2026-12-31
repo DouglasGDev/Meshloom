@@ -2053,6 +2053,7 @@ input, textarea { outline: none; }
 
 .terminal-panel { position: relative; display: none; flex-direction: column; background: #0c0f11; }
 .terminal-host { flex: 1; min-height: 0; margin: 8px 4px 8px 10px; }
+.terminal-note button { flex: none; white-space: nowrap; }
 .terminal-note {
   flex: none;
   display: flex;

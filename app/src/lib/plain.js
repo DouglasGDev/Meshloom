@@ -94,9 +94,10 @@ export function toolLabel(tool) {
   return TOOL_LABELS[tool] || 'Trabalhar na cena'
 }
 
-// SN_Mat_MadeiraClara → Madeira Clara
+// SN_Mat_MadeiraClara → Madeira Clara; SN_Mat_Couro_17181A → Couro
 export function plainName(name) {
   return String(name ?? '')
+    .replace(/^(SN_Mat_.+?)_[0-9A-F]{6}$/, '$1')
     .replace(/^SN_(?:Mat_|Act_|Som_)?/, '')
     .replace(/_/g, ' ')
     .replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')

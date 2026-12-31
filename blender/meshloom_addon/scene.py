@@ -105,13 +105,12 @@ def frame_session():
     setup_viewport()
     bpy.context.view_layer.update()
     _, _, space, _ = find_view3d()
-    bounds = [box for box in map(world_bounds, meshloom_objects()) if box]
-    if space is None or not bounds:
+    # Fundo de estúdio, piso e parede não contam: com eles a peça voltava minúscula.
+    low, high = _subject_bounds()
+    if space is None or low is None:
         return
     for obj in meshloom_objects():
         obj.select_set(False)
-    low = Vector([min(box[0][i] for box in bounds) for i in range(3)])
-    high = Vector([max(box[1][i] for box in bounds) for i in range(3)])
     center, view = (low + high) / 2, space.region_3d
     view.view_location = center
     view.view_distance = max(0.6, (high - low).length * 1.7)
@@ -130,7 +129,7 @@ def frame_session():
 
 def subject_objects():
     """Malhas do assunto: piso, parede e fundo infinito não contam, senão a peça some."""
-    boxes = [(obj, box) for obj, box in ((o, world_bounds(o)) for o in meshloom_objects()) if box]
+    boxes = [(obj, box) for obj, box in ((o, world_bounds(o)) for o in meshloom_objects() if not o.get("meshloom_env")) if box]
     boxes.sort(key=lambda item: max(item[1][1][i] - item[1][0][i] for i in range(3)))
     low = high = None
     kept = []

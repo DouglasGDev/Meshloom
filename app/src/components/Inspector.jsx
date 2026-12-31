@@ -50,12 +50,12 @@ function SceneTab({ state }) {
         </div>
       </div>}
 
-      {scene.materials?.length > 0 && (
+      {advanced && scene.materials?.length > 0 && (
         <div className="materials-strip">
           {scene.materials.map((material) => (
             <span key={material} className="material-chip has">
               <i />
-              {label(material)}
+              {material}
             </span>
           ))}
         </div>
@@ -88,7 +88,7 @@ function SceneTab({ state }) {
                       {object.modifiers?.length ? ' · ' + object.modifiers.length + ' mod' : ''}
                     </>
                   ) : (
-                    (object.materials || []).map(plainName).join(', ')
+                    [...new Set((object.materials || []).map(plainName))].join(', ')
                   )}
                 </span>
               </span>
