@@ -284,6 +284,7 @@ function wireBridge() {
     emit({ type: 'blender.status', data: status })
     if (!status.connected) playbackLive = null
     if (status.connected && !wasConnected) {
+      engine.easeOff()
       syncScene()
       if (!warmedWithContext) warmModels()
     }

@@ -63,15 +63,19 @@ class Engine {
       this.onExit(code)
     })
     child.on('error', () => {})
-    if (headless && child.pid) {
-      // A vez é do resto da máquina: com a placa ou o processador ocupados, quem espera é o motor.
-      try {
-        os.setPriority(child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL)
-      } catch {
-        // Sem permissão para mudar: roda na prioridade normal.
-      }
-    }
     return { ok: true, pid: child.pid }
+  }
+
+  // Depois de ligado, a vez é do resto da máquina: com a placa ou o processador ocupados, quem
+  // espera é o motor. Na partida não: ali é o usuário quem espera. O ganho é pequeno (mediana de
+  // 5,3 s contra 6,9 s em 12 partidas com o processador ocupado); os picos de 15 s vêm nos dois.
+  easeOff() {
+    if (!this.running) return
+    try {
+      os.setPriority(this.child.pid, os.constants.priority.PRIORITY_BELOW_NORMAL)
+    } catch {
+      // Sem permissão para mudar, ou acabou de sair: segue na prioridade normal.
+    }
   }
 
   // Fecha a linha de vida e espera o Blender salvar a sessão; só então força.

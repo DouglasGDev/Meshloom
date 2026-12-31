@@ -250,7 +250,7 @@ export default function OpencodeTerminal({ open, connected, setup, step, failure
         </div>
       )}
       {!installing && !failed.length && !connected && (
-        <div className="terminal-note">Ligando o Blender. Leva alguns segundos.</div>
+        <div className="terminal-note">Ligando o Blender. Leva alguns segundos; com o computador ocupado, pode passar de meio minuto.</div>
       )}
       {limited && (
         <div className="terminal-note" role="alert">
