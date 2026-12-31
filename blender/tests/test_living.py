@@ -235,7 +235,9 @@ if not os.path.isdir(people.library_dir()):
 try:
     for name, test in (("pessoas", test_people), ("fisica", test_hair), ("penteados1", lambda: test_styles(0)), ("penteados2", lambda: test_styles(1)), ("andar", test_walk), ("animais", test_animals)):
         if not ONLY or name in ONLY:
-            scene.clear_scene()  # as partes repetem nomes de pessoa
+            scene.clear_scene()  # as partes repetem nomes de pessoa e contam as animações
+            for action in list(bpy.data.actions):
+                bpy.data.actions.remove(action)
             test()
 except Exception:
     import traceback

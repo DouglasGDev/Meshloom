@@ -29,17 +29,12 @@ def check(label, condition, detail=""):
         failures.append(label)
 
 
-def has_gpu():
-    import gpu
-
-    try:
-        gpu.init()
-        name = gpu.platform.renderer_get()
-    except Exception as error:
-        name = f"nenhuma ({error})"
-    soft = any(word in name.lower() for word in ("nenhuma", "basic render", "llvmpipe", "swiftshader", "software"))
-    print("placa:", name)
-    return not soft
+def no_gpu():
+    """O Blender do vídeo contou por que morreu. Perguntar direto não serve: sem placa, gpu.init() derruba este também."""
+    with open(os.path.join(sounds._out_dir(), "video.log"), encoding="utf-8", errors="replace") as fh:
+        text = fh.read()
+    print("fim do video.log:", " | ".join(text.strip().splitlines()[-4:])[:400])
+    return "missing WGL_ARB_extensions_string" in text
 
 
 def refused(label, tool, args, code=None):
@@ -200,7 +195,7 @@ else:
             break
         if not state["data"].get("running"):
             break
-    if broke and not has_gpu():  # o EEVEE precisa de placa; as máquinas do GitHub não têm
+    if broke and no_gpu():  # o EEVEE precisa de placa; as máquinas do GitHub não têm
         print("SEM PLACA vídeo não conferido:", broke)
         print("RESULT", "FAIL" if failures else "PASS", failures)
         sys.stdout.flush()
