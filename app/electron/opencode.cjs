@@ -116,6 +116,7 @@ class ToolServer {
     this.token = crypto.randomBytes(24).toString('hex')
     this.queue = Promise.resolve()
     this.active = 0
+    this.pending = 0
     this.server = http.createServer((req, res) => this.handle(req, res))
     // Um render passa dos 5 min que o Node dá por padrão a uma requisição.
     this.server.requestTimeout = 0
@@ -194,12 +195,16 @@ class ToolServer {
     }
     if (method === 'tools/call') {
       // Uma por vez: o Blender é um só e a ordem das peças importa.
+      this.pending += 1
+      // Quem espera (o vídeo) solta a vez quando chega outra chamada.
+      const hurry = () => this.pending > 1
       const run = this.queue.then(async () => {
         this.active += 1
         try {
-          return await this.callTool(String(params.name || ''), params.arguments || {})
+          return await this.callTool(String(params.name || ''), params.arguments || {}, hurry)
         } finally {
           this.active -= 1
+          this.pending -= 1
         }
       })
       this.queue = run.catch(() => {})
@@ -238,7 +243,8 @@ function runConfig({ url, token, prompt }) {
 // de ambiente: a configuração salva dele não muda. Shell, edição e pasta de fora ficam negados:
 // o modelo que tentava uma dessas deixava a peça parada esperando um clique.
 function directConfig({ url, token }) {
-  return { mcp: { meshloom: mcpEntry({ url, token }) }, permission: { bash: 'deny', edit: 'deny', external_directory: 'deny' } }
+  // doom_loop: a mesma chamada três vezes seguidas abria uma pergunta em inglês no meio da conversa.
+  return { mcp: { meshloom: mcpEntry({ url, token }) }, permission: { bash: 'deny', edit: 'deny', external_directory: 'deny', doom_loop: 'deny' } }
 }
 
 // A janela de limite do OpenCode é uma animação de tela cheia, a uns 300 KB por segundo, e isso trava

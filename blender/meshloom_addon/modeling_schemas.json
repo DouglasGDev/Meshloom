@@ -91,13 +91,13 @@
   },
   {
     "name": "duplicate_object",
-    "description": "Repete uma peça pronta. mirror com axis xy faz as 4 posições (pernas de mesa e cadeira) a partir de uma; axis x ou y faz o par. radial distribui count peças em volta de center_m; linear repete count peças a cada offset_m.",
+    "description": "Repete uma peça pronta, ou uma lista. mirror com axis xy faz as 4 posições (pernas de mesa e cadeira) a partir de uma; axis x ou y faz o par. radial distribui count peças em volta de center_m; linear repete count peças a cada offset_m.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "required": ["object", "mode"],
       "properties": {
-        "object": { "type": "string" },
+        "object": { "type": ["string", "array"] },
         "mode": { "enum": ["mirror", "radial", "linear"] },
         "axis": { "enum": ["x", "y", "z", "xy"] },
         "count": { "type": "integer", "minimum": 2, "maximum": 64, "description": "Total, contando a original." },

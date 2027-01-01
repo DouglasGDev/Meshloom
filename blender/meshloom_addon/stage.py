@@ -484,6 +484,79 @@ def tool_make_low_poly(args):
     }
 
 
+# ------------------------------------------------------------------ câmera em volta
+
+
+def tool_orbit_camera(args):
+    """A câmera gira em volta do assunto, presa a um vazio no centro: o alvo não sai do lugar no quadro."""
+    args = {k: v for k, v in args.items() if v is not None}
+    tools._reject_unknown(args, {"camera", "target", "degrees", "seconds", "zoom"}, 'Ex.: {"degrees":360,"seconds":6}.')
+    sc = bpy.context.scene
+    degrees = tools._num(args.get("degrees"), "degrees", -1080.0, 1080.0, 360.0)
+    seconds = tools._num(args.get("seconds"), "seconds", 0.5, 120.0, 6.0)
+    zoom = tools._num(args.get("zoom"), "zoom", 0.3, 3.0, 1.0)
+    if abs(degrees) < 1 and abs(zoom - 1) < 0.01:
+        raise error("Sem giro e sem aproximação a câmera fica parada.", "Use degrees, zoom ou os dois.")
+    cam = tools._lookup(args["camera"]) if args.get("camera") else sc.camera
+    if cam is not None and cam.type != "CAMERA":
+        raise error(f"{cam.name} não é câmera.")
+    target = tools._scene_point(args["target"], "target") if args.get("target") is not None else _subject()[0]
+    before = scene.snapshot_state()
+    if cam is None:
+        cam = bpy.data.objects[tools.tool_add_camera({"look_at": list(target)})["data"]["name"]]
+    current = sc.frame_current
+    sc.frame_set(1)
+    bpy.context.view_layer.update()
+    place = cam.matrix_world.translation.copy()
+    if (target - place).length < 1e-4:
+        raise error("A câmera está em cima do alvo.", "Afaste a câmera com set_transform ou mude target.")
+    old = cam.parent
+    cam.animation_data_clear()  # um caminho próprio somaria com o giro
+    cam.parent = None
+    if old is not None and old.get("meshloom_orbit"):
+        bpy.data.objects.remove(old)
+    pivot = bpy.data.objects.new(f"{cam.name}_Pivo", None)
+    pivot["meshloom_orbit"] = True
+    pivot.empty_display_size = 0.05
+    scene.ensure_collection().objects.link(pivot)
+    pivot.location = target
+    bpy.context.view_layer.update()
+    cam.parent = pivot
+    cam.matrix_parent_inverse = pivot.matrix_world.inverted()
+    cam.location = place
+    cam.scale = (1, 1, 1)
+    cam.rotation_mode = "XYZ"
+    cam.rotation_euler = (target - place).to_track_quat("-Z", "Y").to_euler("XYZ")
+    frames = max(2, round(seconds * sc.render.fps))
+    loop = abs(zoom - 1) < 0.01 and abs(degrees) >= 360 and abs(degrees % 360) < 1e-3
+    # Volta completa repete sem tranco: o último quadro é o anterior ao primeiro. O resto para nas pontas.
+    keys = ((1, 0.0, 1.0), (1 + frames, degrees, 1.0)) if loop else ((10, -degrees / 2, 1.0), (10 + frames, degrees / 2, zoom))
+    last = frames if loop else 20 + frames
+    for frame, turn, size in keys:
+        pivot.rotation_euler = (0, 0, math.radians(turn))
+        pivot.scale = (size,) * 3
+        pivot.keyframe_insert("rotation_euler", frame=frame)
+        pivot.keyframe_insert("scale", frame=frame)
+    for curve in tools._action_fcurves(pivot.animation_data.action):
+        for point in curve.keyframe_points:
+            point.interpolation = "LINEAR" if loop else "BEZIER"
+    # Com outra animação na cena, a linha do tempo não encolhe.
+    others = any(o is not pivot and o.animation_data and o.animation_data.action for o in scene.meshloom_objects())
+    sc.frame_start, sc.frame_end = 1, max(last, sc.frame_end) if others else last
+    sc.camera = cam
+    sc.frame_set(min(current, sc.frame_end) if others else 1)
+    bpy.context.view_layer.update()
+    changed = scene.diff_state(before, scene.snapshot_state())
+    scene.bump()
+    far = (target - place).length
+    move = f"volta de {degrees:g}°" + (", em laço" if loop else "") if abs(degrees) >= 1 else "sem giro"
+    near = "" if abs(zoom - 1) < 0.01 else f", terminando a {far * zoom:.2g} m"
+    return {
+        "summary": f"{cam.name} em volta de {[round(v, 2) for v in target]}: {move} em {seconds:g} s, a {far:.2g} m{near}. Quadros 1–{sc.frame_end}. Confira com render_camera no meio; gravar é export_video.",
+        "data": {"camera": cam.name, "pivot": pivot.name, "frame_start": 1, "frame_end": sc.frame_end, "loop": loop, "target_m": [round(v, 4) for v in target]}, "changed": changed,
+    }
+
+
 # ------------------------------------------------------------------ vídeo
 
 _video = {}
@@ -538,7 +611,9 @@ def tool_export_video(args):
         )
     log = open(os.path.join(sounds._out_dir(), "video.log"), "w", encoding="utf-8", errors="replace")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    job = subprocess.Popen([bpy.app.binary_path, "--background", copy, "--python", script], stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+    # O stdin do motor é a linha de vida do app, com uma leitura sempre pendente: quem herda essa
+    # ponta trava ao ligar, e o vídeo só começava depois que o app fechava.
+    job = subprocess.Popen([bpy.app.binary_path, "--background", "--factory-startup", copy, "--python", script], stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
     _video.update(process=job, out=out, log=log.name, first=first, last=last, began=time.time())
     heard = "com o som da cena" if sounds.signature() else "sem som (a cena não tem faixa)"
     return {"summary": f"Vídeo começou: quadros {first}–{last}, {width}×{height}, {heard}. Fica em {out}. Chame export_video sem nada para ver o andamento.", "data": {"path": out, "frames": last - first + 1}, "changed": scene.empty_changes()}
@@ -722,8 +797,8 @@ def tool_scene_sound(args):
 
 
 HANDLERS = {
-    "set_environment": tool_set_environment, "make_low_poly": tool_make_low_poly, "export_video": tool_export_video,
+    "set_environment": tool_set_environment, "make_low_poly": tool_make_low_poly, "export_video": tool_export_video, "orbit_camera": tool_orbit_camera,
     "object_form": tool_object_form, "scene_sound": tool_scene_sound,
 }
-MUTATING = {"set_environment", "make_low_poly"}
+MUTATING = {"set_environment", "make_low_poly", "orbit_camera"}
 SCHEMAS = modules.load_schemas("catalog")  # os de vehicles e sounds vêm no mesmo arquivo

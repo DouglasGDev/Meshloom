@@ -1646,11 +1646,21 @@ def sheen_tint(color):
     return (*(max(0.0, c) ** 0.5 for c in color[:3]), 1.0)
 
 
+def names_in(value):
+    """O modelo às vezes manda a lista como texto: '["SN_A", "SN_B"]'."""
+    if isinstance(value, str) and value.lstrip().startswith("["):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return value
+    return value
+
+
 def _each_object(tool):
     """Deixa object ser uma lista: a mesma ação em várias peças, numa chamada só."""
 
     def run(args):
-        names = args.get("object")
+        names = names_in(args.get("object"))
         if not isinstance(names, list):
             return tool(args)
         names = list(dict.fromkeys(names)) if all(isinstance(n, str) for n in names) else []
@@ -6918,10 +6928,39 @@ def _strip_armature_bindings(obj):
         obj.matrix_world = world
 
 
+def _nearest_bone(obj, arm):
+    """O osso que passa mais perto do meio da peça."""
+    box = _world_box(obj)
+    middle = (Vector(box[0]) + Vector(box[1])) / 2
+
+    def away(bone):
+        head, tail = arm.matrix_world @ bone.head_local, arm.matrix_world @ bone.tail_local
+        along = tail - head
+        t = max(0.0, min(1.0, (middle - head).dot(along) / max(along.length_squared, 1e-12)))
+        return (middle - head - along * t).length
+
+    return min((b for b in arm.data.bones if b.use_deform), key=away).name
+
+
+def _rigid_parts(raw, names, arm):
+    """{peça: osso}: o que veio em parts vale; o resto vai para o osso mais perto."""
+    if raw is not None and (not isinstance(raw, dict) or not all(isinstance(v, list) for v in raw.values())):
+        raise ToolError("INVALID_PARAM", "parts é {osso: [peças]}.", 'Ex.: {"cabeca":["SN_Cabeca","SN_Visor"]}.')
+    chosen = {}
+    for bone, pieces in (raw or {}).items():
+        if arm.data.bones.get(bone) is None:
+            raise ToolError("INVALID_PARAM", f"{arm.name} não tem o osso {bone!r}.", f"Ossos: {', '.join(b.name for b in arm.data.bones)}.")
+        for piece in pieces:
+            if piece not in names:
+                raise ToolError("INVALID_PARAM", f"{piece} está em parts, mas não em objects.")
+            chosen[piece] = bone
+    return {name: chosen.get(name) or _nearest_bone(_lookup(name), arm) for name in names}
+
+
 def tool_bind_armature(args):
     _reject_unknown(
         args,
-        {"armature", "objects", "object", "mode"},
+        {"armature", "objects", "object", "mode", "parts"},
         'Ex.: {"armature":"SN_Rig","objects":["SN_Personagem"],"mode":"auto"}.',
     )
     arm_name = args.get("armature")
@@ -6957,11 +6996,13 @@ def tool_bind_armature(args):
     if not 1 <= len(names) <= 64:
         raise ToolError("INVALID_PARAM", "objects precisa ter de 1 a 64 malhas.")
     mode = str(args.get("mode", "auto")).lower()
-    if mode not in {"auto", "envelope", "empty"}:
+    if args.get("parts") is not None:
+        mode = "rigid"
+    if mode not in {"auto", "envelope", "empty", "rigid"}:
         raise ToolError(
             "INVALID_PARAM",
-            'mode precisa ser "auto", "envelope" ou "empty".',
-            'Use "auto" para pesos automáticos; "envelope" quando a malha for irregular; "empty" para pintar pesos com python_exec.',
+            'mode precisa ser "auto", "rigid", "envelope" ou "empty".',
+            'Use "auto" para pele e roupa; "rigid" para robô e peça dura, um osso por peça; "envelope" quando a malha for irregular; "empty" para pintar pesos com python_exec.',
         )
     targets = []
     for name in names:
@@ -6975,6 +7016,7 @@ def tool_bind_armature(args):
                 "Ligue apenas malhas (MESH) à armadura.",
             )
         targets.append(obj)
+    follows = _rigid_parts(args.get("parts"), [o.name for o in targets], arm) if mode == "rigid" else {}
     before = scene.snapshot_state()
     bound = []
     fallbacks = 0
@@ -7006,6 +7048,9 @@ def tool_bind_armature(args):
             elif not warning and len(obj.vertex_groups) == 0 and mode == "envelope":
                 warning = "envelope sem grupos de vértices"
         else:
+            if mode == "rigid":
+                obj.vertex_groups.clear()
+                obj.vertex_groups.new(name=follows[name]).add(range(len(obj.data.vertices)), 1.0, "REPLACE")
             _bind_manual(obj, arm, envelope=False)
         has_modifier = any(
             modifier.type == "ARMATURE" and modifier.object is arm
@@ -7023,6 +7068,7 @@ def tool_bind_armature(args):
                 "mode": used,
                 "vertex_groups": len(obj.vertex_groups),
                 "fallback": used != mode,
+                "bone": follows.get(name),
                 "warning": warning,
             }
         )
@@ -7031,7 +7077,13 @@ def tool_bind_armature(args):
     after = scene.snapshot_state()
     changed = scene.diff_state(before, after)
     scene.bump()
-    groups = ", ".join(f"{item['object']}: {item['vertex_groups']} grupos" for item in bound)
+    if follows:
+        by_bone = {}
+        for piece, bone in follows.items():
+            by_bone.setdefault(bone, []).append(piece)
+        groups = "; ".join(f"{bone} move {', '.join(pieces)}" for bone, pieces in by_bone.items())
+    else:
+        groups = ", ".join(f"{item['object']}: {item['vertex_groups']} grupos" for item in bound)
     summary = (
         f"{arm_name} ligada a {len(bound)} malha(s) no modo {mode}"
         + (f"; {fallbacks} caiu para envelope" if fallbacks else "")
@@ -9305,7 +9357,7 @@ SCHEMAS = [
         "type": "function",
         "function": {
             "name": "bind_armature",
-            "description": "Liga malhas SN_* a uma armadura criada com add_armature: cria o modifier de armadura, o vínculo de parent e os pesos. mode auto (padrão) usa pesos automáticos e cai para envelope quando o cálculo falha; envelope usa envelopes ósseos; empty cria só o vínculo sem pesos, para pintar com python_exec. Ligue apenas depois de fixar as peças do personagem com group_objects. Chamar de novo no mesmo objeto substitui o vínculo anterior.",
+            "description": "Liga malhas SN_* a uma armadura criada com add_armature: cria o modifier de armadura, o vínculo de parent e os pesos. mode auto (padrão) usa pesos automáticos e cai para envelope quando o cálculo falha; rigid é para robô e peça dura: cada peça segue um osso só, o mais perto ou o que parts disser; envelope usa envelopes ósseos; empty cria só o vínculo sem pesos. Ligue apenas depois de fixar as peças do personagem com group_objects. Chamar de novo no mesmo objeto substitui o vínculo anterior.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": False,
@@ -9324,9 +9376,10 @@ SCHEMAS = [
                         "description": "Malhas SN_* a ligar, ex.: [\"SN_Personagem\"].",
                     },
                     "mode": {
-                        "enum": ["auto", "envelope", "empty"],
+                        "enum": ["auto", "rigid", "envelope", "empty"],
                         "description": "Padrão: auto.",
                     },
+                    "parts": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}, "description": "Só no rigid: {\"osso\":[\"SN_Peca\"]}."},
                 },
             },
         },

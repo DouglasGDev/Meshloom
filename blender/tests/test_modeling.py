@@ -157,6 +157,20 @@ def main():
         used[loop.edge_index] += 1
     check("corte não solda caixas vizinhas pela quina", max(used) == 2, max(used))
 
+    # Várias peças de uma vez, e o outro lado com o nome do outro lado.
+    for label in ("SN_BracoL", "SN_MaoL", "SN_PeEsq", "SN_Mel"):
+        box(label, [0.1, 0.2, 0.3], [30.5, 3, 0.5])
+    copy = tools.HANDLERS["duplicate_object"]
+    r = copy({"object": ["SN_BracoL", "SN_MaoL", "SN_PeEsq", "SN_Mel"], "mode": "mirror", "axis": "x", "center_m": [30, 0, 0]})
+    check("espelho de uma lista, com o nome do lado", r["data"]["created"] == ["SN_BracoR", "SN_MaoR", "SN_PeDir", "SN_Mel_2"] and set(r["changed"]["added"]) == set(r["data"]["created"]), r["data"])
+    check("no lugar espelhado", abs(bpy.data.objects["SN_MaoR"].matrix_world.translation.x - 29.5) < 1e-4)
+    r = copy({"object": "SN_BracoL", "mode": "mirror", "axis": "x", "center_m": [31, 0, 0]})
+    check("lado que já existe não é trocado", r["data"]["created"] == ["SN_BracoL_2"], r["data"])
+    box("SN_NoCentro", [0.1, 0.1, 0.1], [30, 3, 0.5])
+    total = len(bpy.data.objects)
+    expect_error("lista com uma peça no centro não copia nenhuma", "INVALID_PARAM", lambda: copy({"object": ["SN_MaoL", "SN_NoCentro"], "mode": "mirror", "axis": "x", "center_m": [30, 0, 0]}), "em cima")
+    check("nenhuma cópia sobrou", len(bpy.data.objects) == total, len(bpy.data.objects) - total)
+
     # edit_faces
     edit = tools.HANDLERS["edit_faces"]
     box("SN_Caixa", [1, 1, 1], [0, 5, 0.5])

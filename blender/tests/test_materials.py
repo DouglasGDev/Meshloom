@@ -406,6 +406,8 @@ check("UV de várias peças numa chamada", sorted(out["changed"]["modified"]) ==
 out = H["assign_material"]({"object": pieces, "material": "SN_Mat_Escala"})
 worn = lambda: {p: [m.name for m in bpy.data.objects[p].data.materials] for p in pieces}
 check("material em várias peças numa chamada", all(v == ["SN_Mat_Escala"] for v in worn().values()) and set(pieces) <= set(out["changed"]["modified"]), out["summary"])
+out = H["uv_unwrap"]({"object": '["SN_Lote_0", "SN_Lote_1"]'})
+check("lista mandada como texto também vale", out["data"]["objects"] == pieces[:2], out["summary"])
 expect_error("nome errado na lista não muda nenhuma", "OBJECT_NOT_FOUND", H["assign_material"], {"object": [pieces[0], "SN_Nao_Ha"], "material": "SN_Mat_Tingida"})
 check("nenhuma mesmo", worn()[pieces[0]] == ["SN_Mat_Escala"], worn())
 expect_error("lista vazia é recusada", "INVALID_PARAM", H["uv_unwrap"], {"object": []})

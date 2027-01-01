@@ -106,7 +106,7 @@ export function describeCall(tool, args = {}) {
         .filter(Boolean)
         .join(' · ')
     case 'duplicate_object':
-      return [args.object || '?', args.mode || '?', args.axis, args.count ? `${args.count}×` : '']
+      return [[args.object || '?'].flat().join(', '), args.mode || '?', args.axis, args.count ? `${args.count}×` : '']
         .filter(Boolean)
         .join(' · ')
     case 'export_model':

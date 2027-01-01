@@ -48,6 +48,7 @@ export const TOOL_LABELS = {
   edit_vehicle: 'Mudar o veículo',
   export_model: 'Exportar',
   export_video: 'Gravar vídeo',
+  orbit_camera: 'Girar a câmera em volta',
   find_model: 'Procurar modelo pronto',
   find_part: 'Procurar no acervo',
   find_sound: 'Procurar som',

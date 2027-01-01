@@ -7,9 +7,11 @@ metadata:
 
 # Robô e personagem de peças rígidas
 
-- Peça rígida não dobra: cada uma obedece a UM osso, com peso 1. O modo auto mistura pesos e entorta metal, então use `bind_armature` empty e o script abaixo.
+- Peça rígida não dobra: cada uma obedece a UM osso, com peso 1. O modo auto mistura pesos e entorta metal: use `bind_armature` rigid, que dá a cada peça o osso mais perto, e confira no retorno quem move quem. `parts` corrige: `{"cabeca":["SN_Antena"]}`.
 - O osso nasce na junta (centro da bola do ombro, do quadril) e aponta para a ponta do membro. Esconda a junta com uma esfera escura.
 - Proporção com carisma: cabeça grande (1/3 da altura), tronco curto, pernas curtas, mãos grandes. Olhos emissivos dão vida.
+- Varie o desenho: cabeça redonda, cúpula, monitor ou lata; um olho, dois ou faixa; roda, esteira ou perna; braço de mola, garra ou mão; painel, botão, grelha ou antena no peito.
+- Nomeie os lados com L e R: `duplicate_object` com a lista e mirror x faz o outro lado já com o nome certo.
 - Quina arredondada (`bevel_m` 10% da largura), duas cores e um acento.
 - Movimento de robô: LINEAR com paradas secas nas juntas, mais uma passagem de 3 graus do ponto. Fofo: BEZIER e cabeça inclinada.
 - Sentido dos ossos dos braços que apontam para baixo: X negativo leva para a frente; abrir é Z negativo no L (+x) e Z positivo no R (-x).
@@ -26,8 +28,7 @@ add_shape {"kind":"loft","name":"SN_Cabeca","material":"SN_Mat_Claro","segments"
 add_shape {"kind":"extrude","name":"SN_Visor","material":"SN_Mat_Junta","axis":"y","depth_m":0.012,"bevel_m":0.004,"smooth":true,"outline":[[-0.05,-0.026],[0,-0.029],[0.05,-0.026],[0.062,0],[0.05,0.026],[0,0.029],[-0.05,0.026],[-0.062,0]],"location_m":[0,-0.061,0.288]}
 add_primitive {"type":"sphere","name":"SN_OlhoL","dimensions_m":[0.022,0.012,0.028],"location_m":[0.026,-0.067,0.29],"shade_smooth":true}
 add_primitive {"type":"sphere","name":"SN_OlhoR","dimensions_m":[0.022,0.012,0.028],"location_m":[-0.026,-0.067,0.29],"shade_smooth":true}
-assign_material {"object":"SN_OlhoL","material":"SN_Mat_Olho"}
-assign_material {"object":"SN_OlhoR","material":"SN_Mat_Olho"}
+assign_material {"object":["SN_OlhoL","SN_OlhoR"],"material":"SN_Mat_Olho"}
 add_shape {"kind":"lathe","name":"SN_Pescoco","material":"SN_Mat_Junta","segments":48,"profile":[[0,0.205],[0.026,0.205],[0.022,0.225],[0.026,0.245],[0,0.245]]}
 add_shape {"kind":"sweep","name":"SN_Antena","material":"SN_Mat_Junta","path":[[0,0,0.335],[0,0,0.375]],"radius_m":0.004}
 add_primitive {"type":"sphere","name":"SN_AntenaPonta","dimensions_m":[0.02,0.02,0.02],"location_m":[0,0,0.382],"shade_smooth":true}
@@ -38,44 +39,9 @@ add_primitive {"type":"sphere","name":"SN_MaoL","dimensions_m":[0.04,0.04,0.04],
 assign_material {"object":"SN_MaoL","material":"SN_Mat_Claro"}
 add_shape {"kind":"sweep","name":"SN_PernaL","material":"SN_Mat_Junta","path":[[0.034,0,0.115],[0.034,0,0.03]],"radius_m":0.014}
 add_shape {"kind":"loft","name":"SN_PeL","material":"SN_Mat_Casco","segments":48,"sections":[{"at_m":0,"size_m":[0.05,0.08],"center_m":[0.036,-0.012],"round":0.4},{"at_m":0.006,"size_m":[0.056,0.086],"center_m":[0.036,-0.012],"round":0.4},{"at_m":0.03,"size_m":[0.046,0.066],"center_m":[0.036,-0.006],"round":0.5},{"at_m":0.04,"size_m":[0.03,0.034],"center_m":[0.035,0],"round":0.8}]}
-```
-
-```python
-# Lado direito por espelho, esqueleto e cada peça presa a um osso só.
-import bpy
-pares = ["Braco", "Ante", "Mao", "Perna", "Pe"]
-for p in pares:
-    a = bpy.data.objects[f"SN_{p}L"]
-    b = a.copy(); b.data = a.data.copy(); b.name = f"SN_{p}R"
-    a.users_collection[0].objects.link(b)
-    centro = a.matrix_world.copy()
-    for v in b.data.vertices:
-        w = centro @ v.co
-        w.x = -w.x
-        v.co = centro.inverted() @ w
-    b.data.flip_normals()
-```
-
-```tools
+duplicate_object {"object":["SN_BracoL","SN_AnteL","SN_MaoL","SN_PernaL","SN_PeL"],"mode":"mirror","axis":"x"}
 add_armature {"type":"custom","name":"SN_Rig","bones":[{"name":"corpo","head_m":[0,0,0.1],"tail_m":[0,0,0.2]},{"name":"cabeca","head_m":[0,0,0.225],"tail_m":[0,0,0.33],"parent":"corpo"},{"name":"braco.L","head_m":[0.08,0,0.188],"tail_m":[0.1,0,0.155],"parent":"corpo"},{"name":"ante.L","head_m":[0.1,0,0.155],"tail_m":[0.102,0,0.08],"parent":"braco.L"},{"name":"braco.R","head_m":[-0.08,0,0.188],"tail_m":[-0.1,0,0.155],"parent":"corpo"},{"name":"ante.R","head_m":[-0.1,0,0.155],"tail_m":[-0.102,0,0.08],"parent":"braco.R"},{"name":"perna.L","head_m":[0.034,0,0.11],"tail_m":[0.034,0,0.03]},{"name":"perna.R","head_m":[-0.034,0,0.11],"tail_m":[-0.034,0,0.03]}]}
-bind_armature {"armature":"SN_Rig","mode":"empty","objects":["SN_Tronco","SN_Pescoco","SN_Cabeca","SN_Visor","SN_OlhoL","SN_OlhoR","SN_Antena","SN_AntenaPonta","SN_BracoL","SN_AnteL","SN_MaoL","SN_BracoR","SN_AnteR","SN_MaoR","SN_PernaL","SN_PeL","SN_PernaR","SN_PeR"]}
-```
-
-```python
-import bpy
-ossos = {
-    "corpo": "Tronco Pescoco", "cabeca": "Cabeca Visor OlhoL OlhoR Antena AntenaPonta",
-    "braco.L": "BracoL", "ante.L": "AnteL MaoL", "braco.R": "BracoR", "ante.R": "AnteR MaoR",
-    "perna.L": "PernaL PeL", "perna.R": "PernaR PeR",
-}
-for osso, pecas in ossos.items():
-    for peca in pecas.split():
-        ob = bpy.data.objects["SN_" + peca]
-        ob.vertex_groups.clear()
-        ob.vertex_groups.new(name=osso).add(range(len(ob.data.vertices)), 1, "REPLACE")
-```
-
-```tools
+bind_armature {"armature":"SN_Rig","mode":"rigid","objects":["SN_Tronco","SN_Pescoco","SN_Cabeca","SN_Visor","SN_OlhoL","SN_OlhoR","SN_Antena","SN_AntenaPonta","SN_BracoL","SN_AnteL","SN_MaoL","SN_BracoR","SN_AnteR","SN_MaoR","SN_PernaL","SN_PeL","SN_PernaR","SN_PeR"]}
 pose_bone {"armature":"SN_Rig","action_name":"SN_Robo_Aceno","poses":[{"bone":"braco.R","frame":1,"rotation_deg":[0,0,0]},{"bone":"braco.R","frame":8,"rotation_deg":[0,0,-6]},{"bone":"braco.R","frame":18,"rotation_deg":[0,0,78]},{"bone":"braco.R","frame":22,"rotation_deg":[0,0,74]},{"bone":"braco.R","frame":64,"rotation_deg":[0,0,74]},{"bone":"braco.R","frame":78,"rotation_deg":[0,0,0]},{"bone":"ante.R","frame":1,"rotation_deg":[0,0,0]},{"bone":"ante.R","frame":22,"rotation_deg":[0,0,85]},{"bone":"ante.R","frame":30,"rotation_deg":[0,0,45]},{"bone":"ante.R","frame":38,"rotation_deg":[0,0,88]},{"bone":"ante.R","frame":46,"rotation_deg":[0,0,45]},{"bone":"ante.R","frame":54,"rotation_deg":[0,0,88]},{"bone":"ante.R","frame":62,"rotation_deg":[0,0,60]},{"bone":"ante.R","frame":80,"rotation_deg":[0,0,0]},{"bone":"cabeca","frame":1,"rotation_deg":[0,0,0]},{"bone":"cabeca","frame":14,"rotation_deg":[0,0,-9]},{"bone":"cabeca","frame":62,"rotation_deg":[0,0,-9]},{"bone":"cabeca","frame":80,"rotation_deg":[0,0,0]},{"bone":"corpo","frame":1,"rotation_deg":[0,0,0]},{"bone":"corpo","frame":18,"rotation_deg":[0,0,4]},{"bone":"corpo","frame":62,"rotation_deg":[0,0,4]},{"bone":"corpo","frame":80,"rotation_deg":[0,0,0]}]}
 set_frame {"frame":1,"frame_start":1,"frame_end":90}
 ```

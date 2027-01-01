@@ -73,8 +73,8 @@ const PACKS = {
   },
   output: {
     label: 'low poly e vídeo',
-    tools: ['make_low_poly', 'export_video'],
-    test: /(low.?poly|poucos? pol[íi]gonos?|facetad|v[íi]deos?\b|\bmp4\b|\bfilme|\bclipe\b|\btrailer|para (?:um |o )?jogo|\bgames?\b|unity|unreal|godot|roblox)/i,
+    tools: ['make_low_poly', 'orbit_camera', 'export_video'],
+    test: /(low.?poly|poucos? pol[íi]gonos?|facetad|c[âa]mera (?:em volta|girando|orbit|que gira)|[óo]rbita|orbitando|turntable|v[íi]deos?\b|\bmp4\b|\bfilme|\bclipe\b|\btrailer|para (?:um |o )?jogo|\bgames?\b|unity|unreal|godot|roblox)/i,
   },
   motion: {
     label: 'animação e física',

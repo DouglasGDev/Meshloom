@@ -117,7 +117,7 @@ function runSkillTool(args) {
   }
   return {
     ok: true,
-    summary: `Habilidade ${skill.name} aberta. Siga o método e a receita.`,
+    summary: `Habilidade ${skill.name} aberta. Siga o método. A receita ensina o jeito, não o desenho: mude silhueta, proporção, cores e detalhes conforme o pedido, e invente quando ele não disser; dois pedidos iguais não devem dar a mesma peça.`,
     data: { skill: skill.name, guide: skill.body },
   }
 }

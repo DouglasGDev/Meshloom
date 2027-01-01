@@ -142,7 +142,7 @@ test('conversa direta soma o Meshloom sem negar o resto e grava as instruções'
     const spec = directSpec({ base, model: 'opencode/x-free', server, instructions: 'regras' })
     const config = JSON.parse(spec.env.OPENCODE_CONFIG_CONTENT)
     assert.equal(config.mcp.meshloom.url, server.url)
-    assert.deepEqual(config.permission, { bash: 'deny', edit: 'deny', external_directory: 'deny' })
+    assert.deepEqual(config.permission, { bash: 'deny', edit: 'deny', external_directory: 'deny', doom_loop: 'deny' })
     assert.equal(config.agent, undefined)
     assert.equal(spec.env.XDG_DATA_HOME, path.join(base, 'sem-conta'))
     assert.equal(fs.readFileSync(path.join(spec.cwd, 'AGENTS.md'), 'utf8'), 'regras')

@@ -2147,8 +2147,41 @@
     }
   },
   {
+    "name": "orbit_camera",
+    "description": "Câmera girando em volta do assunto, sem perder o alvo. Volta completa repete em laço; menos que isso começa e para suave. Chamar de novo troca o movimento. Grave com export_video.",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "degrees": {
+          "type": "number",
+          "description": "Padrão 360; negativo inverte"
+        },
+        "seconds": {
+          "type": "number",
+          "description": "Padrão 6"
+        },
+        "zoom": {
+          "type": "number",
+          "description": "Distância no fim: 0.8 aproxima 20%"
+        },
+        "target": {
+          "type": [
+            "string",
+            "array"
+          ],
+          "description": "Nome SN_* ou ponto; padrão, o meio da cena"
+        },
+        "camera": {
+          "type": "string",
+          "description": "Padrão, a câmera ativa"
+        }
+      }
+    }
+  },
+  {
     "name": "export_video",
-    "description": "Grava a animação em MP4 pela câmera, com o som da cena, em segundo plano. Chame sem argumentos para ver o andamento.",
+    "description": "Grava a animação em MP4 pela câmera, com o som da cena. Uma chamada basta: ela espera o fim e devolve o arquivo.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

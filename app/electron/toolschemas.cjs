@@ -616,7 +616,7 @@ const TOOLS = [
     function: {
       name: 'bind_armature',
       description:
-        'Liga malhas SN_* a uma armadura criada com add_armature: cria o modifier, o parent e os pesos. mode auto (padrão) usa pesos automáticos e cai para envelope quando o cálculo falha; envelope usa envelopes; empty deixa sem pesos para pintar com python_exec. Ligue depois de fixar as peças com group_objects; chamar de novo substitui o vínculo anterior.',
+        'Liga malhas SN_* a uma armadura criada com add_armature: cria o modifier, o parent e os pesos. mode auto (padrão) usa pesos automáticos, para pele e roupa; rigid é para robô e peça dura: cada peça segue um osso só, o mais perto ou o que parts disser; envelope usa envelopes; empty deixa sem pesos. Ligue depois de fixar as peças com group_objects; chamar de novo substitui o vínculo anterior.',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -632,7 +632,8 @@ const TOOLS = [
             maxItems: 64,
             items: { type: 'string' },
           },
-          mode: { enum: ['auto', 'envelope', 'empty'] },
+          mode: { enum: ['auto', 'rigid', 'envelope', 'empty'] },
+          parts: { type: 'object', description: 'Só no rigid: {"osso":["SN_Peca"]} para corrigir o osso de uma peça.', additionalProperties: { type: 'array', items: { type: 'string' } } },
         },
       },
     },

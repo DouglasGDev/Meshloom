@@ -391,7 +391,7 @@ async function openProject(id) {
 
 // Com a IA no meio de uma ação, desfazer ou trocar de cena tiraria a peça da mão dela.
 function aiBusy() {
-  return Boolean((agent && agent.running) || (directServer && directServer.active))
+  return Boolean((agent && agent.running) || (directServer && directServer.active && !agent.recording))
 }
 
 function resetSession() {

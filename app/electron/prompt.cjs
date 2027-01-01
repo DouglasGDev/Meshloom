@@ -571,7 +571,7 @@ ${
     ? `- add_shape: kind, name, material, location_m, rotation_deg, rest_on, parent, smooth, segments; lathe: profile, height_m, wall_m; extrude: outline, holes, depth_m, axis, bevel_m; sweep: path, radius_m, section_m, closed, cap; loft: sections [{at_m, size_m, center_m, round, twist_deg}], axis.
 - boolean_op: object, cutter, operation ("difference", "union", "intersect"), keep_cutter.
 - edit_faces: object, op, faces {normal, tolerance_deg, bbox_min, bbox_max}, amount_m, scale, segments.
-- duplicate_object: object, mode ("mirror", "radial", "linear"), axis, count, offset_m, center_m, angle_deg.
+- duplicate_object: object (nome ou lista), mode ("mirror", "radial", "linear"), axis, count, offset_m, center_m, angle_deg.
 - export_model: objects, filename, format ("glb", "stl", "obj", "fbx", "blend").
 `
     : ''
@@ -597,7 +597,7 @@ ${hasAdvanced ? `- set_frame: frame, frame_start, frame_end, fps.
 - control_playback: action, from_frame.` : ''}
 ${hasBody ? '- add_body: name, height_m, location_m, rotation_deg, head, skin_color, subdivision, parent. Devolve landmarks_m (hips, chest, neck_top, top, face_base_m, punhos) e face_scale; com head:false o resumo já traz o add_face {"target":...} que encaixa nesse pescoço.' : ''}
 ${hasRig ? `- add_armature: type ("humanoid" ou "custom"), object, name, height_m, bones [{name, head_m, tail_m, parent, connect}].
-- bind_armature: armature, objects, mode ("auto", "envelope", "empty").
+- bind_armature: armature, objects, mode ("auto", "rigid", "envelope", "empty"), parts.
 - pose_bone: armature, bone, poses [{bone, frame, rotation_deg, location_m, scale, keyframe}], rotation_deg, location_m, scale, frame, keyframe, interpolation, action_name, clear.` : ''}
 ${hasFace ? `- add_face: name, target (o corpo sem cabeça em cujo pescoço encaixar, ou "none" para busto solto), location_m, rotation_deg, scale, skin_color, lip_color, eye_color ("brown", "hazel", "green", "blue", "gray"), brows. Com target, base, escala e rotação saem da malha do corpo e o resumo devolve crown_m.
 - set_face_pose: object, visemes {A..H, X: 0..1}, blink, reset, frame, interpolation, action_name.

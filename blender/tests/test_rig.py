@@ -411,5 +411,38 @@ check(
     tools.tool_names(),
 )
 
+# Peça dura: um osso por peça, sem entortar.
+for label, at in (("SN_BlocoBase", [5, 0, 0.5]), ("SN_BlocoTopo", [5, 0, 1.5]), ("SN_Chapeu", [5.6, 0, 0.7])):
+    tools.tool_add_primitive({"type": "cube", "name": label, "dimensions_m": [0.4, 0.4, 0.4], "location_m": at})
+tools.tool_add_armature({"type": "custom", "name": "SN_RigDuro", "bones": [{"name": "base", "head_m": [5, 0, 0], "tail_m": [5, 0, 1]}, {"name": "topo", "head_m": [5, 0, 1], "tail_m": [5, 0, 2], "parent": "base"}]})
+blocks = ["SN_BlocoBase", "SN_BlocoTopo", "SN_Chapeu"]
+hard = tools.tool_bind_armature({"armature": "SN_RigDuro", "objects": blocks, "mode": "rigid"})
+bones_of = lambda out: {item["object"]: item["bone"] for item in out["data"]["objects"]}
+check("rígido: cada peça segue o osso mais perto", bones_of(hard) == {"SN_BlocoBase": "base", "SN_BlocoTopo": "topo", "SN_Chapeu": "base"}, hard["summary"])
+hard = tools.tool_bind_armature({"armature": "SN_RigDuro", "objects": blocks, "parts": {"topo": ["SN_Chapeu"]}})
+check("rígido: parts corrige o osso de uma peça", bones_of(hard)["SN_Chapeu"] == "topo" and bones_of(hard)["SN_BlocoBase"] == "base", hard["summary"])
+check("rígido: um grupo só, peso cheio", all(len(bpy.data.objects[n].vertex_groups) == 1 and all(abs(v.groups[0].weight - 1) < 1e-6 for v in bpy.data.objects[n].data.vertices) for n in blocks))
+tools.tool_pose_bone({"armature": "SN_RigDuro", "bone": "topo", "rotation_deg": [60, 0, 0], "frame": 1})
+
+
+def edges_now(name):
+    shaped = bpy.data.objects[name].evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = shaped.to_mesh()
+    points = [shaped.matrix_world @ v.co for v in mesh.vertices]
+    sizes = [(points[a] - points[b]).length for a, b in (e.vertices for e in mesh.edges)]
+    shaped.to_mesh_clear()
+    return points, sizes
+
+
+points, sizes = edges_now("SN_BlocoTopo")
+check("rígido: girou inteiro, sem entortar", max(abs(s - 0.4) for s in sizes) < 1e-4 and max(abs(p.y) for p in points) > 0.3, sizes)
+check("rígido: a base ficou parada", max(abs(p.y) for p in edges_now("SN_BlocoBase")[0]) < 0.201)
+for label, bad in (("rígido: osso que não existe", {"cauda": ["SN_Chapeu"]}), ("rígido: peça fora da lista", {"topo": ["SN_Personagem"]})):
+    try:
+        tools.tool_bind_armature({"armature": "SN_RigDuro", "objects": blocks, "parts": bad})
+        check(label, False)
+    except tools.ToolError as error:
+        check(label, error.code == "INVALID_PARAM" and bones_of(hard)["SN_Chapeu"] == "topo", error.message)
+
 finished = True
 print("RESULT", "PASS" if not failures else "FAIL", failures)

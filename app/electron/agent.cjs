@@ -13,6 +13,7 @@ const { runVoiceTool, loadCast } = require('./voice.cjs')
 const { runLipSyncTool, rhubarbAvailable } = require('./lip.cjs')
 const { PREFIX, ToolServer, findOpencode, isFreeModel, runOpencode } = require('./opencode.cjs')
 const { stateDir } = require('./engine.cjs')
+const { exportVideo } = require('./video.cjs')
 const { loadReferenceImages } = require('./references.cjs')
 const {
   buildSystemPrompt,
@@ -181,6 +182,7 @@ const TIMEOUTS = {
   set_environment: 30000,
   make_low_poly: 120000,
   export_video: 60000,
+  orbit_camera: 15000,
 }
 
 function makeId(prefix) {
@@ -1355,7 +1357,7 @@ function syntheticNarration(call) {
     case 'edit_faces':
       return `Editando faces de ${args.object || 'a peça'} (${args.op || 'extrude'}).`
     case 'duplicate_object':
-      return `Repetindo ${args.object || 'a peça'} (${args.mode || 'mirror'}).`
+      return `Repetindo ${Array.isArray(args.object) ? args.object.length + ' peças' : args.object || 'a peça'} (${args.mode || 'mirror'}).`
     case 'export_model':
       return `Exportando em ${String(args.format || 'glb').toUpperCase()}.`
     case 'set_transform':
@@ -1767,6 +1769,7 @@ class Agent {
     this.running = false
     this.stopRequested = false
     this.abort = null
+    this.recording = false
     this.turn = 0
     this.caps = new Map()
     this.maxIterations = 52
@@ -2326,13 +2329,22 @@ class Agent {
   }
 
   // Executa uma tool já validada, onde quer que ela more: Blender, app ou serviço local.
-  async dispatchTool(call, sceneRev) {
+  async dispatchTool(call, sceneRev, { hurry = () => false } = {}) {
     const started = Date.now()
     const kind = LIP_TOOLS.has(call.name) ? 'lip' : appToolKind(call.name)
     const callBlender = (name, args) => this.bridge.call(name, args, TIMEOUTS[name] || 30000)
     if (!kind) {
       try {
-        return await callBlender(call.name, call.arguments)
+        if (call.name !== 'export_video') return await callBlender(call.name, call.arguments)
+        const stopped = () => this.stopRequested || this.switching || hurry()
+        // Só esperando a gravação: o usuário pode desfazer, mexer e trocar de projeto.
+        this.recording = true
+        try {
+          const envelope = await exportVideo({ ask: (args) => callBlender('export_video', args), args: call.arguments || {}, hurry: stopped })
+          return { ...envelope, ms: Date.now() - started }
+        } finally {
+          this.recording = false
+        }
       } catch (error) {
         return {
           ok: false,
@@ -2389,7 +2401,7 @@ class Agent {
   }
 
   // Tool pedida de fora (OpenCode): executa, mostra o card na tela e devolve no formato MCP.
-  async serveTool(name, args, { names, refusal = null }) {
+  async serveTool(name, args, { names, refusal = null, hurry }) {
     const call = { id: makeId('call'), name, arguments: args }
     if (name === 'update_plan') call.arguments = normalizePlanArgs(args, this.plan)
     const narration = syntheticNarration(call)
@@ -2401,7 +2413,7 @@ class Agent {
     const error = names.includes(name)
       ? refusal
       : { code: 'UNSUPPORTED', message: `Tool desconhecida: ${name}.`, hint: 'Use só as tools anunciadas.' }
-    const envelope = error ? { ok: false, sceneRev, ms: 0, error } : await this.dispatchTool(call, sceneRev)
+    const envelope = error ? { ok: false, sceneRev, ms: 0, error } : await this.dispatchTool(call, sceneRev, { hurry })
     this.stats.tools += 1
     if (!envelope.ok) this.stats.errors += 1
     const data = envelope.data || {}
@@ -2439,7 +2451,7 @@ class Agent {
       buildSystemPrompt({ config: this.getConfig(), tools: names, dormant: [], visionOn: true }) +
       `\n\nAqui cada tool aparece com o prefixo ${PREFIX} (add_shape é ${PREFIX}add_shape). ` +
       `Comece por ${PREFIX}scene_digest: ele diz o que já existe na cena.`
-    const callTool = async (name, args) => {
+    const callTool = async (name, args, hurry) => {
       const refusal = this.switching
         ? { code: 'BUSY', message: 'O usuário está trocando de projeto.', hint: 'Pare aqui: a cena vai mudar.' }
         : this.running
@@ -2448,7 +2460,7 @@ class Agent {
           ? { code: 'BRIDGE', message: 'O motor do Blender está desligado.', hint: 'Ligue-o na tela do Meshloom.' }
           : null
       try {
-        return (await this.serveTool(name, args, { names, refusal })).reply
+        return (await this.serveTool(name, args, { names, refusal, hurry })).reply
       } finally {
         if (!this.running) this.status('idle')
       }
@@ -2563,12 +2575,12 @@ class Agent {
       },
     })
 
-    const callTool = async (name, args) => {
+    const callTool = async (name, args, hurry) => {
       const policy = physicsPolicyError(name, this.turnRequest)
       const refusal = this.stopRequested
         ? { code: 'CANCELLED', message: 'O usuário interrompeu o turno.', hint: 'Pare aqui.' }
         : policy
-      const { call, envelope, reply } = await this.serveTool(name, args, { names, refusal })
+      const { call, envelope, reply } = await this.serveTool(name, args, { names, refusal, hurry })
       toolCount += 1
       this.history.push({ role: 'assistant', content: '', toolCalls: [call] })
       this.history.push({ role: 'tool', toolCallId: call.id, name, content: reply.content[0].text })

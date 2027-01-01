@@ -183,7 +183,16 @@ else:
     check("repetição sem estalo", step.max() < np.abs(np.diff(x)).max() * 1.3)
 
     H["add_camera"]({"name": "SN_Camera", "location_m": [5, -8, 2], "look_at": [0, -4, 0.5]})
+    import subprocess
+
+    from meshloom_addon import stage
+
+    launched, popen = {}, subprocess.Popen
+    stage.subprocess.Popen = lambda *a, **k: (launched.update(k, args=a[0]), popen(*a, **k))[1]
     r = H["export_video"]({"name": "teste", "width_px": 256, "height_px": 144, "frame_start": 1, "frame_end": 12, "quality": "rascunho"})
+    stage.subprocess.Popen = popen
+    # Herdar o stdin do motor prendia o vídeo até o app fechar.
+    check("o vídeo não herda a linha de vida do app", launched.get("stdin") == subprocess.DEVNULL and "--factory-startup" in launched["args"], launched)
     end = time.time() + 60
     state, broke = {}, ""
     while time.time() < end:

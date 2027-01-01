@@ -49,7 +49,7 @@ test('schemas expõem as tools de rig com parâmetros exigidos', () => {
   assert.equal(bone.properties.head_m.minItems, 3)
   const bind = byName.get('bind_armature')
   assert.deepEqual(bind.parameters.required, ['armature', 'objects'])
-  assert.deepEqual(bind.parameters.properties.mode.enum, ['auto', 'envelope', 'empty'])
+  assert.deepEqual(bind.parameters.properties.mode.enum, ['auto', 'rigid', 'envelope', 'empty'])
   const pose = byName.get('pose_bone')
   assert.deepEqual(pose.parameters.required, ['armature'])
   const item = pose.parameters.properties.poses.items

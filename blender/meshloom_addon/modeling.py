@@ -981,7 +981,43 @@ def tool_edit_faces(args):
 # ------------------------------------------------------------------ duplicate
 
 
+SIDES = {"L": "R", "R": "L", "E": "D", "D": "E", "Esq": "Dir", "Dir": "Esq", "Esquerda": "Direita", "Direita": "Esquerda", "Esquerdo": "Direito", "Direito": "Esquerdo"}
+
+
+def _other_side(name):
+    """SN_BracoL espelhado é SN_BracoR, e não SN_BracoL_2; None se o nome não diz o lado."""
+    found = re.match(r"^(SN_.*[a-z0-9_])(L|R|E|D|Esq|Dir|Esquerd[oa]|Direit[oa])$", name)
+    other = found and found[1] + SIDES[found[2]]
+    return other if other and bpy.data.objects.get(other) is None else None
+
+
 def tool_duplicate_object(args):
+    names = tools.names_in(args.get("object"))
+    if not isinstance(names, list):
+        return _duplicate(args)
+    names = list(dict.fromkeys(names)) if all(isinstance(n, str) for n in names) else []
+    if not 1 <= len(names) <= 64:
+        raise _error("object é um nome SN_* ou uma lista de 1 a 64 nomes.")
+    for name in names:  # confere todas antes de copiar a primeira
+        _mesh_object(name)
+    made = []
+    try:
+        for name in names:
+            made.append(_duplicate({**args, "object": name}))
+    except tools.ToolError:
+        for done in made:  # a lista inteira ou nada
+            for created in done["data"]["created"]:
+                tools.tool_delete_object({"object": created})
+        raise
+    created = [n for done in made for n in done["data"]["created"]]
+    return {
+        "summary": f"{len(names)} peças copiadas ({args.get('mode')}): {', '.join(created)}.",
+        "data": {"object": names[0], "objects": names, "mode": args.get("mode"), "created": created},
+        "changed": {key: list(dict.fromkeys(n for done in made for n in done["changed"][key])) for key in ("added", "modified", "removed")},
+    }
+
+
+def _duplicate(args):
     tools._reject_unknown(
         args,
         {"object", "mode", "count", "offset_m", "axis", "center_m", "angle_deg"},
@@ -1065,10 +1101,11 @@ def tool_duplicate_object(args):
             continue
         while bpy.data.objects.get(f"{base}_{index}") is not None:
             index += 1
+        label = (_other_side(source.name) if mode == "mirror" and axis == "x" else None) or f"{base}_{index}"
         copy = source.copy()
         copy.data = source.data.copy()
         copy.animation_data_clear()
-        copy.name = f"{base}_{index}"
+        copy.name = label
         copy.data.name = copy.name
         coll.objects.link(copy)
         target = transform @ world
