@@ -369,6 +369,8 @@ def material(kind, color=None):
         bsdf.inputs["Coat Weight"].default_value = extra["coat"]
     if "sheen" in extra:
         bsdf.inputs["Sheen Weight"].default_value = extra["sheen"]
+        if kind == "tecido":
+            bsdf.inputs["Sheen Tint"].default_value = tools.sheen_tint(linear)
     if "alpha" in extra:
         bsdf.inputs["Alpha"].default_value = extra["alpha"]
         mat.surface_render_method = "BLENDED"

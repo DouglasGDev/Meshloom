@@ -145,6 +145,18 @@ def main():
     r = boolean({"object": "SN_Bloco", "cutter": "SN_Mais", "operation": "union", "keep_cutter": True})
     check("union mantém cutter pedido", bpy.data.objects.get("SN_Mais") is not None and r["data"]["watertight"], r["summary"])
 
+    # Caixas encostadas: a soldagem não pode deixar três faces na mesma quina, que riscava a vista de sombra.
+    box("SN_Vizinha1", [1, 1, 1], [20, 0, 0.5])
+    box("SN_Vizinha2", [1, 1, 1], [21, 1, 0.5])
+    tools.HANDLERS["group_objects"]({"objects": ["SN_Vizinha1", "SN_Vizinha2"], "name": "SN_Vizinhas"})
+    box("SN_Corte", [0.2, 0.2, 2], [20, 0, 0.5])
+    r = boolean({"object": "SN_Vizinhas", "cutter": "SN_Corte"})
+    mesh = bpy.data.objects["SN_Vizinhas"].data
+    used = [0] * len(mesh.edges)
+    for loop in mesh.loops:
+        used[loop.edge_index] += 1
+    check("corte não solda caixas vizinhas pela quina", max(used) == 2, max(used))
+
     # edit_faces
     edit = tools.HANDLERS["edit_faces"]
     box("SN_Caixa", [1, 1, 1], [0, 5, 0.5])

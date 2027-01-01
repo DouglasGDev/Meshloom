@@ -129,12 +129,12 @@ export function describeCall(tool, args = {}) {
       return parts.join(' · ')
     }
     case 'assign_material': {
-      const parts = [args.object || '?', '← ' + (args.material || '?')]
+      const parts = [[args.object || '?'].flat().join(', '), '← ' + (args.material || '?')]
       if (args.faces) parts.push(args.faces.normal ? 'faces por normal' : 'faces por bbox')
       return parts.join(' · ')
     }
     case 'uv_unwrap':
-      return [args.object || '?', args.mode || 'smart'].join(' · ')
+      return [[args.object || '?'].flat().join(', '), args.mode || 'smart'].join(' · ')
     case 'set_shading':
       return args.mode || 'material'
     case 'capture_viewport': {

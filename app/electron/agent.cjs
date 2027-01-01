@@ -1365,9 +1365,9 @@ function syntheticNarration(call) {
     case 'create_material':
       return `Criando o material ${args.name || 'SN_Mat_Novo'}${args.base_color ? ' em ' + args.base_color : ''}.`
     case 'assign_material':
-      return `Aplicando ${args.material || 'o material'} em ${args.object || 'o objeto'}.`
+      return `Aplicando ${args.material || 'o material'} em ${Array.isArray(args.object) ? args.object.length + ' peças' : args.object || 'o objeto'}.`
     case 'uv_unwrap':
-      return `Gerando UV de ${args.object || 'o objeto'}.`
+      return `Gerando UV de ${Array.isArray(args.object) ? args.object.length + ' peças' : args.object || 'o objeto'}.`
     case 'set_shading':
       return `Mudando o viewport para ${args.mode || 'material'}.`
     case 'capture_viewport':
@@ -3287,7 +3287,7 @@ class Agent {
           this.history.push({
             role: 'user',
             nudge: true,
-            content: `Objetos sem material: ${missingMaterial.join(', ')}. O pedido inclui material: chame assign_material em CADA peça listada antes de encerrar; não recrie as peças.`,
+            content: `Objetos sem material: ${missingMaterial.join(', ')}. O pedido inclui material: chame assign_material com todas elas na lista object antes de encerrar; não recrie as peças.`,
           })
           this.status('thinking', 'Aplicando material faltante')
           continue

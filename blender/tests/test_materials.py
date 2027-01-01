@@ -173,11 +173,12 @@ expect_error(
         "image_path": os.path.join(tempfile.gettempdir(), "nao_existe_meshloom.png"),
     },
 )
+bpy.data.materials.new("SN_Mat_Importado")
 expect_error(
-    "duplicate material",
+    "material que veio de fora não é sobrescrito",
     "MATERIAL_EXISTS",
     tools.tool_create_material,
-    {"name": "SN_Mat_Tecido", "base_color": "#000000"},
+    {"name": "SN_Mat_Importado", "base_color": "#000000"},
 )
 expect_error(
     "missing material",
@@ -353,6 +354,66 @@ expect_error(
     tools.tool_create_material,
     {"name": "SN_Mat_Preset_Burrado", "base_color": "#FFFFFF", "preset": "pele"},
 )
+
+# Textura baixada sai na cor pedida, já nos pixels; a imagem do usuário nunca muda de cor.
+state = tempfile.mkdtemp(prefix="meshloom-cor-")
+os.environ["MESHLOOM_STATE_DIR"] = state
+os.makedirs(os.path.join(state, "textures"))
+wood = os.path.join(state, "textures", "oak_diff_1k.png")
+source = bpy.data.images.new("MeshloomMadeira", 8, 8)
+source.pixels = ([0.8, 0.7, 0.5, 1.0] * 4 + [0.5, 0.4, 0.3, 1.0] * 4) * 8
+source.filepath_raw, source.file_format = wood, "PNG"
+source.save()
+
+
+def painted(name, color, path):
+    out = tools.tool_create_material({"name": name, "base_color": color, "preset": "wood", "texture": "image", "image_path": path})
+    image = next(n.image for n in bpy.data.materials[name].node_tree.nodes if n.type == "TEX_IMAGE")
+    pixels = list(image.pixels)
+    linear = [[tools._hex_to_linear("#" + f"{round(v * 255):02X}" * 3)[0] for v in pixels[c::4]] for c in range(3)]
+    return out["summary"], image, [sum(c) / len(c) for c in linear], pixels
+
+
+wanted = tools._hex_to_linear("#5B7B82")[:3]
+text, image, mean, pixels = painted("SN_Mat_Tingida", "#5B7B82", wood)
+check("textura baixada fica na cor pedida", max(abs(a - b) for a, b in zip(mean, wanted)) < 0.02 and "já na cor pedida" in text, (mean, wanted, text))
+check("e o desenho dela continua", max(pixels[0::4]) - min(pixels[0::4]) > 0.1)
+check("a imagem vai dentro do projeto", image.packed_file is not None)
+check("mesma cor de novo não duplica a imagem", painted("SN_Mat_Tingida2", "#5B7B82", wood)[1] == image)
+text, image, _, _ = painted("SN_Mat_Original", "#FFFFFF", wood)
+check("branco mantém a cor da textura", image.filepath and "dela mesma" in text, text)
+text, image, _, _ = painted("SN_Mat_Foto", "#5B7B82", image_path)
+check("imagem do usuário não muda de cor", bpy.path.abspath(image.filepath) == image_path and "dela mesma" in text, text)
+
+nodes = bpy.data.materials["SN_Mat_Tingida"].node_tree.nodes
+bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+check("relevo do preset vale na imagem", bsdf.inputs["Normal"].is_linked and not any(n.type == "MAPPING" for n in nodes))
+tools.tool_create_material({"name": "SN_Mat_Escala", "base_color": "#5B7B82", "preset": "fabric", "texture": "image", "image_path": wood, "texture_scale": 5, "bump_strength": 0, "sheen": 0.5})
+nodes = bpy.data.materials["SN_Mat_Escala"].node_tree.nodes
+bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+grow = next(n for n in nodes if n.type == "MAPPING")
+check("escala e relevo pedidos valem na imagem", abs(grow.inputs["Scale"].default_value[0] - 5) < 1e-5 and not bsdf.inputs["Normal"].is_linked)
+tint = list(bsdf.inputs["Sheen Tint"].default_value)[:3]
+check("penugem na cor do tecido, e não branca", tint[0] < tint[1] < tint[2] < 0.6, tint)
+
+# A mesma ação em várias peças, e o material que muda depois de aplicado.
+H = tools.HANDLERS
+pieces = [f"SN_Lote_{i}" for i in range(4)]
+for i, piece in enumerate(pieces):
+    tools.tool_add_primitive({"type": "cube", "name": piece, "dimensions_m": [0.2, 0.2, 0.2], "location_m": [i, 9, 0.1]})
+out = H["uv_unwrap"]({"object": pieces, "mode": "cube"})
+check("UV de várias peças numa chamada", sorted(out["changed"]["modified"]) == pieces and out["data"]["objects"] == pieces, out["summary"])
+out = H["assign_material"]({"object": pieces, "material": "SN_Mat_Escala"})
+worn = lambda: {p: [m.name for m in bpy.data.objects[p].data.materials] for p in pieces}
+check("material em várias peças numa chamada", all(v == ["SN_Mat_Escala"] for v in worn().values()) and set(pieces) <= set(out["changed"]["modified"]), out["summary"])
+expect_error("nome errado na lista não muda nenhuma", "OBJECT_NOT_FOUND", H["assign_material"], {"object": [pieces[0], "SN_Nao_Ha"], "material": "SN_Mat_Tingida"})
+check("nenhuma mesmo", worn()[pieces[0]] == ["SN_Mat_Escala"], worn())
+expect_error("lista vazia é recusada", "INVALID_PARAM", H["uv_unwrap"], {"object": []})
+count = len(bpy.data.materials)
+out = tools.tool_create_material({"name": "SN_Mat_Escala", "base_color": "#3B2416", "preset": "wood", "texture": "none"})
+remade = bpy.data.materials["SN_Mat_Escala"]
+check("o mesmo nome refaz o material nas peças que o usam", "refeito" in out["summary"] and sorted(out["changed"]["modified"]) == pieces and len(bpy.data.materials) == count, out["summary"])
+check("sem resto do antigo", remade["meshloom_base_color"] == "#3B2416" and "meshloom_image" not in remade and not any(n.type == "TEX_IMAGE" for n in remade.node_tree.nodes))
 
 print("RESULT", "FAIL" if failures else "PASS", failures)
 bpy.ops.wm.quit_blender()

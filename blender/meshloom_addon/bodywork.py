@@ -195,7 +195,14 @@ class Shell:
         self.f = out
 
     def centres(self):
-        return np.array([self.v[f].mean(0) for f in self.f])
+        # Soma ponta a ponta, na ordem da face: outra ordem muda a última casa decimal, e com ela
+        # o lado em que cai uma face bem em cima da linha de corte.
+        size = np.array([len(f) for f in self.f])
+        out = self.v[[f[0] for f in self.f]].copy()
+        for k in range(1, size.max()):
+            has = np.flatnonzero(size > k)
+            out[has] += self.v[[self.f[i][k] for i in has]]
+        return out / size[:, None]
 
     def drop(self, field):
         """Remove as faces em que field(centro) < 0."""
@@ -219,13 +226,14 @@ class Shell:
 
     def normals(self, pts):
         n = np.zeros_like(pts)
+        groups = {}
         for f in self.f:
-            p = pts[f]
-            c = np.zeros(3)
-            for k in range(1, len(f) - 1):
-                c += np.cross(p[k] - p[0], p[k + 1] - p[0])
-            for i in f:
-                n[i] += c
+            groups.setdefault(len(f), []).append(f)
+        for size, faces in groups.items():  # todas as faces de mesmo tamanho de uma vez
+            faces = np.array(faces)
+            p = pts[faces]
+            c = np.cross(p[:, 1:-1] - p[:, :1], p[:, 2:] - p[:, :1]).sum(1)
+            np.add.at(n, faces.ravel(), np.repeat(c, size, 0))
         return n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
     def finish(self):

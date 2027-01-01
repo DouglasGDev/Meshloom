@@ -214,7 +214,7 @@ const TOOLS = [
           base_color: {
             type: 'string',
             pattern: '^#[0-9A-Fa-f]{6}$',
-            description: 'Cor base sRGB em hex, ex.: #8B5A2B.',
+            description: 'Hex, ex.: #8B5A2B. Tinge textura baixada; #FFFFFF não.',
           },
           preset: {
             enum: [
@@ -263,7 +263,7 @@ const TOOLS = [
           bump_strength: { type: 'number', minimum: 0, maximum: 1 },
           image_path: {
             type: 'string',
-            description: 'Caminho local da imagem, obrigatório quando texture=image.',
+            description: 'Arquivo local, obrigatório com texture=image.',
           },
         },
       },
@@ -274,13 +274,13 @@ const TOOLS = [
     function: {
       name: 'assign_material',
       description:
-        'Atribui um material SN_Mat_* existente ao objeto inteiro ou a faces filtradas por normal/bbox em coordenadas de mundo. Sem faces, vira o único material do objeto; com faces, pinta só as faces selecionadas. Não cria material.',
+        'Atribui um material SN_Mat_* existente a um objeto, ou a uma lista deles numa chamada só. Sem faces, vira o único material; com faces, pinta só as filtradas por normal/bbox em coordenadas de mundo.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['object', 'material'],
         properties: {
-          object: { type: 'string' },
+          object: { type: ['string', 'array'] },
           material: { type: 'string', pattern: MAT_NAME_PATTERN },
           faces: {
             type: 'object',
@@ -316,13 +316,13 @@ const TOOLS = [
     function: {
       name: 'uv_unwrap',
       description:
-        'Gera UVs de um mesh por smart project (padrão) ou cube project. Use antes de textura de imagem; texturas procedurais não exigem UV.',
+        'Gera UVs de um mesh, ou de uma lista deles, por smart (padrão) ou cube project. Use antes de textura de imagem; a procedural não exige UV.',
       parameters: {
         type: 'object',
         additionalProperties: false,
         required: ['object'],
         properties: {
-          object: { type: 'string' },
+          object: { type: ['string', 'array'] },
           mode: { enum: ['smart', 'cube'] },
           margin: { type: 'number', minimum: 0, maximum: 0.2 },
         },

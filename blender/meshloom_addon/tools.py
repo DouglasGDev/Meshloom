@@ -1256,6 +1256,46 @@ def tool_import_model(args):
     return {"summary": summary, "data": data, "changed": changed}
 
 
+def _tinted(image, image_path, base_color):
+    """A textura baixada na cor pedida, ou None quando a cor é a da própria imagem.
+
+    Só vale para o que o app baixou: foto, logotipo e desenho do usuário nunca mudam de cor.
+    Os pixels saem prontos, e não por um node, porque a vista sólida e o GLB ignoram o node.
+    """
+    state = os.environ.get("MESHLOOM_STATE_DIR") or os.path.join(os.path.expanduser("~"), ".meshloom")
+    same = lambda p: os.path.normcase(os.path.realpath(p))
+    if _np is None or same(os.path.dirname(image_path)) != same(os.path.join(state, "textures")) or min(base_color[:3]) > 0.9:
+        return None
+    stem = os.path.splitext(os.path.basename(image_path))[0]
+    label = f"{stem}_{_linear_to_hex(base_color)[1:]}"
+    made = bpy.data.images.get(label)
+    if made is not None:
+        return made
+    copy = image.copy()
+    try:
+        width, height = copy.size
+        big = max(width, height)
+        if big > 2048:
+            width, height = max(1, width * 2048 // big), max(1, height * 2048 // big)
+            copy.scale(width, height)
+        pixels = _np.empty(width * height * 4, _np.float32)
+        copy.pixels.foreach_get(pixels)
+        is_float = copy.is_float
+    finally:
+        bpy.data.images.remove(copy)
+    pixels = pixels.reshape(-1, 4)
+    rgb = pixels[:, :3]
+    if not is_float:  # imagem de 8 bits chega em sRGB
+        rgb = _np.where(rgb <= 0.04045, rgb / 12.92, ((rgb + 0.055) / 1.055) ** 2.4)
+    rgb = _np.clip(rgb * _np.clip(_np.array(base_color[:3]) / _np.maximum(rgb.mean(0), 1e-3), 0.05, 6.0), 0.0, 1.0)
+    pixels[:, :3] = _np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * rgb ** (1 / 2.4) - 0.055)
+    made = bpy.data.images.new(label, width, height)
+    made.pixels.foreach_set(pixels.ravel())
+    made.update()
+    made.pack()
+    return made
+
+
 def _build_texture_nodes(node_tree, bsdf, base_color, kind, scale, bump_strength, image_path):
     nodes = node_tree.nodes
     links = node_tree.links
@@ -1277,9 +1317,20 @@ def _build_texture_nodes(node_tree, bsdf, base_color, kind, scale, bump_strength
                 "Use PNG/JPG/WebP válido.",
             )
         texture = nodes.new("ShaderNodeTexImage")
-        texture.image = image
+        texture.image = _tinted(image, image_path, base_color) or image
         texture.extension = "REPEAT"
         links.new(texture.outputs["Color"], bsdf.inputs["Base Color"])
+        if scale != 1.0:
+            where, grow = nodes.new("ShaderNodeTexCoord"), nodes.new("ShaderNodeMapping")
+            grow.inputs["Scale"].default_value = (scale, scale, scale)
+            links.new(where.outputs["UV"], grow.inputs["Vector"])
+            links.new(grow.outputs["Vector"], texture.inputs["Vector"])
+        if bump_strength > 0:
+            bump = nodes.new("ShaderNodeBump")
+            bump.inputs["Strength"].default_value = bump_strength
+            bump.inputs["Distance"].default_value = 0.002  # trama e veio, não calombo
+            links.new(texture.outputs["Color"], bump.inputs["Height"])
+            links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
         return "image"
 
     if kind == "noise":
@@ -1464,6 +1515,8 @@ def tool_create_material(args):
         raise ToolError("INVALID_PARAM", "texture_scale precisa ser número maior que zero.")
     bump_strength = _float_arg(args, "bump_strength", defaults["bump"])
     image_path = args.get("image_path")
+    if texture_kind == "image":  # a escala do preset é a do desenho procedural
+        scale = min(20.0, scale) if args.get("texture_scale") is not None else 1.0
     if texture_kind == "image":
         if not isinstance(image_path, str) or not os.path.isfile(image_path):
             raise ToolError(
@@ -1477,14 +1530,20 @@ def tool_create_material(args):
                 f"Extensão de imagem não suportada: {os.path.splitext(image_path)[1]}.",
                 "Use PNG, JPG, WebP, TIFF, BMP ou EXR.",
             )
-    if bpy.data.materials.get(name) is not None:
+    mat = bpy.data.materials.get(name)
+    if mat is not None and "meshloom_preset" not in mat:
         raise ToolError(
             "MATERIAL_EXISTS",
             f"Já existe um material chamado {name}.",
             "Use assign_material para aplicar o existente ou escolha outro nome.",
         )
-
-    mat = bpy.data.materials.new(name)
+    wearing = [] if mat is None else [o.name for o in scene.meshloom_objects() if o.type == "MESH" and mat.name in o.data.materials]
+    remade = mat is not None
+    if remade:
+        for key in [k for k in mat.keys() if k.startswith("meshloom_")]:
+            del mat[key]
+    else:
+        mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     node_tree = mat.node_tree
     node_tree.nodes.clear()
@@ -1497,6 +1556,8 @@ def tool_create_material(args):
     _set_node_input(bsdf, ("Roughness",), roughness)
     _set_node_input(bsdf, ("Metallic",), metallic)
     _set_node_input(bsdf, ("Sheen Weight", "Sheen"), sheen)
+    if preset != "hair":  # o brilho branco de fábrica desbotava tecido de cor
+        _set_node_input(bsdf, ("Sheen Tint",), sheen_tint(base_color))
     _set_node_input(bsdf, ("Specular IOR Level", "Specular"), specular)
     _set_node_input(bsdf, ("Transmission Weight", "Transmission"), transmission)
     if subsurface > 0.0:
@@ -1545,7 +1606,8 @@ def tool_create_material(args):
         mat["meshloom_image"] = os.path.basename(image_path)
     scene.bump()
     if texture_used == "image":
-        texture_text = f"imagem {os.path.basename(image_path)}"
+        used = next(n.image for n in node_tree.nodes if n.type == "TEX_IMAGE")
+        texture_text = f"imagem {os.path.basename(image_path)} " + ("já na cor pedida" if used.packed_file and not used.filepath else "com a cor dela mesma, não a de base_color")
     elif texture_used == "noise":
         texture_text = f"ruído procedimental (escala {_fmt(float(scale))})"
     elif texture_used == "wave":
@@ -1565,16 +1627,49 @@ def tool_create_material(args):
             f"{_fmt(anisotropic)}, coat {_fmt(coat)})"
         )
     summary = (
-        f"Material {name} criado: {_linear_to_hex(base_color)}, preset {preset}, "
+        f"Material {name} {'refeito' if remade else 'criado'}: {_linear_to_hex(base_color)}, preset {preset}, "
         f"roughness {_fmt(roughness)}, metallic {_fmt(metallic)}, {texture_text}."
     )
+    if wearing:
+        summary += f" {len(wearing)} peça(s) com ele já mudaram."
     data = scene.material_state(mat)
     data["nodes"] = len(node_tree.nodes)
     return {
         "summary": summary,
         "data": data,
-        "changed": {"added": [], "modified": [], "removed": []},
+        "changed": {"added": [], "modified": wearing, "removed": []},
     }
+
+
+def sheen_tint(color):
+    """A penugem do tecido na cor dele, só mais clara."""
+    return (*(max(0.0, c) ** 0.5 for c in color[:3]), 1.0)
+
+
+def _each_object(tool):
+    """Deixa object ser uma lista: a mesma ação em várias peças, numa chamada só."""
+
+    def run(args):
+        names = args.get("object")
+        if not isinstance(names, list):
+            return tool(args)
+        names = list(dict.fromkeys(names)) if all(isinstance(n, str) for n in names) else []
+        if not 1 <= len(names) <= 64:
+            raise ToolError("INVALID_PARAM", "object é um nome SN_* ou uma lista de 1 a 64 nomes.")
+        for name in names:  # confere todas antes de mexer na primeira
+            if _lookup(_check_name(name)).type != "MESH":
+                raise ToolError("INVALID_PARAM", f"{name} não é um mesh.", "Nada mudou. Tire esse nome da lista.")
+        results = [tool({**args, "object": name}) for name in names]
+        if len(results) == 1:
+            return results[0]
+        changed = {key: list(dict.fromkeys(n for r in results for n in r["changed"][key])) for key in ("added", "modified", "removed")}
+        return {
+            "summary": f"{len(names)} peças: " + results[0]["summary"] + f" O mesmo em {', '.join(names[1:])}.",
+            "data": {**results[0]["data"], "object": names[0], "objects": names},
+            "changed": changed,
+        }
+
+    return run
 
 
 def tool_assign_material(args):
@@ -8434,8 +8529,8 @@ HANDLERS = {
     "set_transform": tool_set_transform,
     "delete_object": tool_delete_object,
     "create_material": tool_create_material,
-    "assign_material": tool_assign_material,
-    "uv_unwrap": tool_uv_unwrap,
+    "assign_material": _each_object(tool_assign_material),
+    "uv_unwrap": _each_object(tool_uv_unwrap),
     "group_objects": tool_group_objects,
     "import_model": tool_import_model,
     "set_shading": tool_set_shading,
@@ -8696,7 +8791,7 @@ SCHEMAS = [
                     "base_color": {
                         "type": "string",
                         "pattern": "^#[0-9A-Fa-f]{6}$",
-                        "description": "Cor base sRGB em hex, ex.: #8B5A2B.",
+                        "description": "Cor em hex, ex.: #8B5A2B. Tinge textura baixada; #FFFFFF não.",
                     },
                     "preset": {
                         "enum": [
@@ -8783,7 +8878,7 @@ SCHEMAS = [
                 "additionalProperties": False,
                 "required": ["object", "material"],
                 "properties": {
-                    "object": {"type": "string"},
+                    "object": {"type": ["string", "array"], "description": "Nome SN_* ou lista de nomes."},
                     "material": {
                         "type": "string",
                         "pattern": MAT_NAME_PATTERN,
@@ -8828,7 +8923,7 @@ SCHEMAS = [
                 "additionalProperties": False,
                 "required": ["object"],
                 "properties": {
-                    "object": {"type": "string"},
+                    "object": {"type": ["string", "array"], "description": "Nome SN_* ou lista de nomes."},
                     "mode": {"enum": ["smart", "cube"]},
                     "margin": {
                         "type": "number",

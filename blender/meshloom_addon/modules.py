@@ -509,6 +509,24 @@ def _doors(raw, runs, letters):
     return chosen
 
 
+def _gates(doors, runs, letters, cell):
+    """Toda garagem ganha portão na rua, de preferência na frente; "G." em doors só diz quanto abre."""
+    gates, asked = {}, {}
+    for r, d in doors:
+        room = letters.get(r[5] if r[4] == "." else r[4]) if "." in (r[4], r[5]) else None
+        if room == "garagem" and not d.get("style"):  # com style é porta de gente, a pedido
+            asked[r] = d
+    for c in sorted({c for c, kind in letters.items() if kind == "garagem"}):
+        street = [r for r in runs if {r[4], r[5]} == {".", c}]
+        if not street:
+            continue
+        r = next((r for r in street if r in asked), None) or max(street, key=lambda r: (r[0] == "x" and r[4] == ".", r[3] - r[2]))
+        width = min(5.0, (r[3] - r[2]) * cell - 0.6)
+        if width >= 2.0 and not any(q is r and d.get("style") for q, d in doors):
+            gates[r] = (tools._num(asked.get(r, {}).get("width_m"), "doors.width_m", 2.0, width, width), asked.get(r, {}))
+    return gates, [(r, d) for r, d in doors if r not in gates]
+
+
 def tool_build_house(args):
     args = {k: v for k, v in args.items() if v is not None}
     tools._reject_unknown(args, HOUSE_KEYS, 'Ex.: {"name":"SN_Casa","plan":["QQQBB","SSSCC","SSSCC"],"cell_m":1.5}.')
@@ -570,6 +588,10 @@ def _house(args, name, parts=None):
     location = Vector(tools._vec(args.get("location_m", [0, 0, 0]), "location_m"))
     runs = _runs(grid)
     doors = _doors(args.get("doors"), runs, kinds)
+    asked = dict(kinds)  # o que a planta pediu, para contar no fim
+    gates, doors = _gates(doors, runs, kinds, cell)
+    # No andar de cima não entra carro: a garagem vira quarto.
+    upstairs = {c: (look[c] if kind != "garagem" else (_surface(None, None, (ROOMS["quarto"][0], None), "floor"), _surface("reboco", custom[c].get("color", ROOMS["quarto"][1]), None, "color"))) for c, kind in kinds.items()}
 
     rows, cols = len(grid), len(grid[0])
     ox, oy = -cols * cell / 2, -rows * cell / 2
@@ -600,7 +622,7 @@ def _house(args, name, parts=None):
         return out
 
     wall_mat = lambda c: outer if airy(c) else look[c][1]
-    summary_doors = []
+    summary_doors, summary_gates = [], []
     door_specs = {}
     for r, d in doors:
         door_specs.setdefault(r, []).append(d)
@@ -608,6 +630,8 @@ def _house(args, name, parts=None):
     windows = 0
     for level in range(floors):
         z0 = base + level * storey
+        if level == 1:
+            look, kinds = upstairs, {c: "quarto" if k == "garagem" else k for c, k in kinds.items()}
         walls = buildkit.Build()
         walls.world_uv = True
         a = Params("parede")
@@ -675,6 +699,9 @@ def _house(args, name, parts=None):
                 n = max(1, int((end - start) * cell / 2.8)) if outside and args.get("windows", True) else 1
                 slot = n // 2
                 openings.append({"kind": "porta", "x": e0 + (end - start) * cell * (slot + 0.5) / n, "w": w, "z": 0.0, "h": min(2.15, height - 0.2), "style": style, "leaf": False, "d": d})
+            if r in gates and level == 0:
+                w, h = gates[r][0], min(2.4, height - 0.25)
+                openings.append({"kind": "portao", "x": e0 + (end - start) * cell / 2, "w": w, "z": 0.0, "h": h, "open": tools._num(gates[r][1].get("open_deg"), "doors.open_deg", 0.0, 170.0, 0.0)})
             if outside and args.get("windows", True) and ROOMS[kinds[room]][2]:
                 (ww, wh), sill = ROOMS[kinds[room]][2:4]
                 span = (end - start) * cell
@@ -710,6 +737,20 @@ def _house(args, name, parts=None):
             with walls.at(place):
                 modules_build.pierced(walls, length, height, t, openings, front, back, a, caps=caps)
             for o in openings:
+                if o["kind"] == "portao":
+                    gate = Params("portao_garagem")
+                    gate.W, gate.D, gate.H, gate.open_deg = o["w"], t, o["h"], o["open"]
+                    gate.main, gate.side = ("metal_pintado", args.get("trim_color", gate.main[1])), trim
+                    leaf = buildkit.Build()
+                    gate.fn(leaf, gate)
+                    # O trilho corre para dentro: +Y do portão é o lado do cômodo.
+                    inward = (low == "." if axis == "x" else high == ".") != flip
+                    at = place @ buildkit.shift(o["x"], 0, 0) @ buildkit.turn(0 if inward else 180)
+                    tag = "Portao" + (str(len(summary_gates) + 1) if summary_gates else "")
+                    pieces.append((tag, leaf, at))
+                    if parts is not None:
+                        parts.append((tag, {"kind": "portao_garagem", "width_m": o["w"], "depth_m": t, "height_m": o["h"], "material": gate.main[0], "color": gate.main[1], "detail_material": trim[0], "detail_color": trim[1], "open_deg": o["open"]}, at))
+                    summary_gates.append({"name": f"{name}_{tag}", "between": low + high, "width_m": round(o["w"], 2)})
                 if o["kind"] != "porta":
                     continue
                 leaves = 2 if o["style"] == "dupla" or o["w"] > 1.3 else 1
@@ -787,7 +828,7 @@ def _house(args, name, parts=None):
         pieces.append(("Telhado", cover, None))
 
     if parts is not None:
-        return {"doors": summary_doors, "windows": windows, "storey_m": round(storey, 3), "size_m": [cols * cell, rows * cell], "top_m": top, "cells": {c: kinds[c] for c in used}}
+        return {"doors": summary_doors, "gates": summary_gates, "windows": windows, "storey_m": round(storey, 3), "size_m": [cols * cell, rows * cell], "top_m": top, "cells": {c: asked[c] for c in used}}
     total = sum(len(p[1].verts) for p in pieces)
     if total > MAX_VERTS * 2:
         raise _error(f"A casa passou de {MAX_VERTS * 2} vértices.", "Use menos andares ou window_style fixa.")
@@ -818,7 +859,7 @@ def _house(args, name, parts=None):
         x0, x1 = min(p[0] for p in cells), max(p[0] for p in cells) + 1
         y0, y1 = min(p[1] for p in cells), max(p[1] for p in cells) + 1
         info[c] = {
-            "type": kinds[c],
+            "type": asked[c],
             "x_m": [round(location.x + ox + v * cell, 2) for v in (x0, x1)],
             "y_m": [round(location.y + oy + v * cell, 2) for v in (y0, y1)],
             "floor_z_m": round(location.z + base, 3),
@@ -826,10 +867,11 @@ def _house(args, name, parts=None):
     lines = "; ".join(f"{c} {i['type']} X {i['x_m'][0]:g} a {i['x_m'][1]:g}, Y {i['y_m'][0]:g} a {i['y_m'][1]:g}" for c, i in info.items())
     text = (
         f"{name}: {cols * cell:g} × {rows * cell:g} m, {floors} andar(es), {len(summary_doors)} porta(s), {windows} janela(s), telhado {roof}. "
-        f"Piso interno em Z {location.z + base:g}. Cômodos: {lines}. Peças: {', '.join(names)}. "
-        f"Paredes, pisos, portas, janelas e varanda já estão prontos: não os refaça. Para ver ou mobiliar por dentro, esconda {name}_Telhado."
+        f"Piso interno em Z {location.z + base:g}; terreno em volta com o topo em Z {location.z:g}, senão entra na casa. Cômodos: {lines}. Peças: {', '.join(names)}. "
+        + (f"{summary_gates[0]['name']} é o portão da garagem ({summary_gates[0]['width_m']:g} m). " if summary_gates else "")
+        + f"Paredes, pisos, portas, janelas e varanda já estão prontos: não os refaça. Para ver ou mobiliar por dentro, esconda {name}_Telhado."
     )
-    result = _finish(before, [root], text, {"name": name, "objects": names, "rooms": info, "doors": summary_doors, "storey_m": round(storey, 3)})
+    result = _finish(before, [root], text, {"name": name, "objects": names, "rooms": info, "doors": summary_doors, "gates": summary_gates, "storey_m": round(storey, 3)})
     return result
 
 

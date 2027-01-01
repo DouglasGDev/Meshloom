@@ -342,9 +342,10 @@ ${hasRig ? '- Personagem ou objeto articulado com pedido de animação: add_arma
 - Textura real: find_texture {"query": "madeira escura"} devolve ids; download_texture {"id": "<id>"} baixa o difuso e devolve um path absoluto; passe esse path em create_material {"texture": "image", "image_path": "<path>"}. Nunca invente caminhos e nunca use path que não veio de download_texture. Se busca ou download falharem (sem rede, nada encontrado), caia para textura procedural e diga isso em uma frase.
 - Textura: texture "noise" para tecido/orgânico, "wave" para veios de madeira, "voronoi" para couro, "image" com o path devolvido por download_texture. texture_scale controla a escala; bump_strength (0–1) controla o relevo.
 - Valores PBR reais: tecido roughness 0.80–0.95 com sheen; madeira 0.35–0.55; couro 0.45–0.65; metal metallic 1.0 e roughness 0.15–0.35; metal pintado 0.4–0.6; vidro transmission 1.0 e roughness 0.05–0.15; pele subsurface 0.20–0.35 e roughness 0.35–0.55 (o preset já faz isso); cabelo roughness 0.20–0.40 com anisotropic 0.5–0.8 e coat 0.3–0.5.
+- Várias peças é UMA chamada: assign_material e uv_unwrap aceitam lista em object. create_material com nome que já existe refaz o material em todas.
 - assign_material sem faces aplica ao objeto inteiro. Com faces, use normal em coordenadas de mundo (ex.: [0,0,1] para o topo) e tolerance_deg, ou bbox_min/bbox_max; isso permite corpo e tampa com materiais diferentes.
-- Textura de imagem exige UV: chame uv_unwrap no objeto antes de assign_material (mode "cube" para caixas e móveis retos, "smart" para formas irregulares). Textura procedural usa coordenadas geradas e não exige UV.
-- Depois de atribuir material, chame set_shading com mode "material" e capture_viewport para conferir cor, textura e relevo. Em dúvida sobre um material existente, use o nome e os valores da lista abaixo; não recrie.
+- Textura de imagem exige UV: chame uv_unwrap no objeto antes de assign_material (mode "cube" para caixas e móveis retos, "smart" para formas irregulares).
+- Depois de atribuir material, chame set_shading com mode "material" e capture_viewport para conferir cor, textura e relevo.
 - Um material por zona, nomes SN_Mat_*; reutilize o que já existe.`
     : `MATERIAIS
 - O addon conectado não anunciou create_material/assign_material. Não afirme que aplicou material; se o pedido exigir material, diga em uma frase que é preciso reiniciar o Blender para carregar o addon atualizado.`
@@ -583,8 +584,8 @@ ${available.has('web_search') ? '- web_search: query (1–120), limit (1–8).\n
 ${available.has('find_model') ? '- find_model: query (1–80), limit (1–8).\n- download_model: id, size ("1k" ou "2k").' : ''}
 ${available.has('import_model') ? '- import_model: path, name, location_m, rotation_deg, scale.' : ''}
 ${available.has('generate_mesh') ? '- generate_mesh: name (SN_*), image, size_m (0–50), quality ("draft" | "standard" | "high"), remove_background, location_m, seed.' : ''}
-- assign_material: object, material, faces {normal, tolerance_deg, bbox_min, bbox_max}.
-- uv_unwrap: object, mode, margin.
+- assign_material: object (nome ou lista), material, faces {normal, tolerance_deg, bbox_min, bbox_max}.
+- uv_unwrap: object (nome ou lista), mode, margin.
 - set_shading: mode, overlays.
 - capture_viewport: view, width_px, overlays, hide_others, label.
 - update_plan: items [{id, title, status, stage, note}].

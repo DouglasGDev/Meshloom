@@ -227,7 +227,7 @@ for label, plan in PLANS.items():
         w, d = max(map(len, plan)) * 1.5, len(plan) * 1.5
         check(f"casa {label}, {roof}", all(healthy(o) for o in objs) and lo[0] <= -w / 2 and hi[0] >= w / 2 and lo[1] <= -d / 2 and hi[1] >= d / 2)
         if roof == "duas_aguas":
-            linked, todo = {"."}, [set(x["between"]) for x in out["data"]["doors"]]
+            linked, todo = {"."}, [set(x["between"]) for x in [*out["data"]["doors"], *out["data"]["gates"]]]
             for _ in todo:
                 for pair in todo:
                     if pair & linked:

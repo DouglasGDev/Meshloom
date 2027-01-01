@@ -761,6 +761,9 @@ def tool_boolean_op(args):
     bm.from_mesh(result)
     bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)
     _finish_normals(bm)
+    # Caixas que só se encostavam saem soldadas, com três faces na mesma quina, e a sombra da
+    # vista risca a tela inteira. Soltas, voltam a ser as peças vizinhas que eram.
+    bmesh.ops.split_edges(bm, edges=[e for e in bm.edges if len(e.link_faces) > 2])
     bm.to_mesh(result)
     faces = len(bm.faces)
     bm.free()
@@ -802,7 +805,8 @@ def tool_boolean_op(args):
     summary = f"{operation.lower()} de {cutter_name} em {obj.name}: {scene.triangles(obj)} tris"
     if volume is not None and volume_before:
         summary += f", volume {100 * (volume / volume_before - 1):+.1f}%"
-    summary += "." if open_edges == 0 else f"; {open_edges} arestas abertas."
+    # Peça que já era aberta (parede, folha) não ficou pior com o corte.
+    summary += f"; {open_edges} arestas abertas." if open_edges and volume_before is not None else "."
     return {
         "summary": summary,
         "data": {
